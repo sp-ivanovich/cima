@@ -1,7 +1,7 @@
 /** Promise-based client of the geometry kernel worker (single shared instance). */
 import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
-import type { BuildResponse, KernelRequest, KernelResponse } from './protocol'
+import type { AuditFinding, BuildResponse, KernelRequest, KernelResponse } from './protocol'
 
 type Pending = { resolve: (v: KernelResponse) => void; reject: (e: Error) => void }
 /** Distributive Omit so each request variant keeps its own fields. */
@@ -51,6 +51,14 @@ class KernelClient {
     if (!r.ok) throw new Error(r.error)
     if (r.type !== 'build') throw new Error('unexpected kernel response')
     return r.result
+  }
+
+  /** Audits a model against the user's request (dimensions, holes, geometry sanity). */
+  async audit(model: CadModel, overrides: ParamOverrides, request?: string): Promise<AuditFinding[]> {
+    const r = await this.send({ type: 'audit', model, overrides, request })
+    if (!r.ok) throw new Error(r.error)
+    if (r.type !== 'audit') throw new Error('unexpected kernel response')
+    return r.findings
   }
 
   async export(format: 'step' | 'stl', model: CadModel, overrides: ParamOverrides): Promise<Uint8Array> {

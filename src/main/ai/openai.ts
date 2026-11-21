@@ -54,8 +54,9 @@ import {
   type StreamEventBody,
 } from './common'
 import { extractModelFromText } from './extract'
-import { NO_TOOLS_ADDENDUM, SYSTEM_PROMPT } from './prompt'
-import { CAD_TOOL_DESCRIPTION, cadToolSchema } from './schema'
+import { NO_TOOLS_ADDENDUM, NO_TOOLS_TEMPLATE_ADDENDUM, SYSTEM_PROMPT, systemPromptFor } from './prompt'
+import { CAD_TOOL_DESCRIPTION, TEMPLATE_TOOL_DESCRIPTION, cadToolSchema, templateToolSchema } from './schema'
+import { TEMPLATE_TOOL_NAME } from '../../shared/templates'
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434/v1'
 const OPENAI_ID_MAX = 40
@@ -119,6 +120,19 @@ export function buildOpenAITool(kind: ProviderKind, strict: boolean): ChatComple
   return { type: 'function', function: { name: CAD_TOOL_NAME, description: CAD_TOOL_DESCRIPTION, parameters: cadToolSchema('compat') } }
 }
 
+export function buildOpenAITemplateTool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
+  const variant = kind === 'openai' ? (strict ? 'openai-strict' : 'openai') : 'compat'
+  return {
+    type: 'function',
+    function: {
+      name: TEMPLATE_TOOL_NAME,
+      description: TEMPLATE_TOOL_DESCRIPTION,
+      parameters: templateToolSchema(variant),
+      ...(kind === 'openai' && strict ? { strict: true } : {}),
+    },
+  }
+}
+
 function dataUrl(mediaType: string, data: string): string {
   return `data:${mediaType};base64,${data}`
 }
@@ -137,12 +151,16 @@ export interface OpenAIMessageOptions {
   model: string
   /** false when the model cannot use tools: tool calls/results are rendered as text. */
   tools: boolean
+  /** Template / audit options (default: both off = original prompt). */
+  ai?: { templates?: boolean; audit?: boolean }
 }
 
 /** Converts provider-neutral messages into Chat Completions messages (system prompt included). */
 export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAIMessageOptions): ChatCompletionMessageParam[] {
-  const out: ChatCompletionMessageParam[] = [{ role: 'system', content: SYSTEM_PROMPT }]
-  if (!o.tools) out.push({ role: 'system', content: NO_TOOLS_ADDENDUM })
+  const out: ChatCompletionMessageParam[] = [{ role: 'system', content: o.ai ? systemPromptFor(o.ai) : SYSTEM_PROMPT }]
+  if (!o.tools) {
+    out.push({ role: 'system', content: o.ai?.templates ? `${NO_TOOLS_ADDENDUM}\n${NO_TOOLS_TEMPLATE_ADDENDUM}` : NO_TOOLS_ADDENDUM })
+  }
   let pending: string[] = []
 
   const flushMissing = (answered: Set<string>) => {
@@ -250,12 +268,12 @@ export function isToolNudge(messages: ChatMessage[]): boolean {
 export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreateParamsStreaming {
   const params: ChatCompletionCreateParamsStreaming = {
     model: o.model,
-    messages: toOpenAIMessages(o.messages, { kind: o.kind, model: o.model, tools: o.tools }),
+    messages: toOpenAIMessages(o.messages, { kind: o.kind, model: o.model, tools: o.tools, ai: o.ai }),
     stream: true,
   }
   if (o.streamUsage) params.stream_options = { include_usage: true }
   if (o.tools) {
-    params.tools = [buildOpenAITool(o.kind, o.strict)]
+    params.tools = o.ai.templates ? [buildOpenAITool(o.kind, o.strict), buildOpenAITemplateTool(o.kind, o.strict)] : [buildOpenAITool(o.kind, o.strict)]
     if (o.kind === 'openai') params.parallel_tool_calls = false
     // After a text-only design answer the renderer nudges the model; force the tool on that turn.
     if (o.forceTool ?? isToolNudge(o.messages)) params.tool_choice = 'required'
@@ -356,8 +374,9 @@ export class OpenAIStreamMapper {
       const found = extractModelFromText(text)
       if (found) {
         const id = randomId('call_text')
-        toolCalls.push({ id, name: CAD_TOOL_NAME, input: found.model })
-        calls.push({ id, name: CAD_TOOL_NAME, args: JSON.stringify(found.model), extra: {} })
+        const toolName = found.kind === 'template' ? TEMPLATE_TOOL_NAME : CAD_TOOL_NAME
+        toolCalls.push({ id, name: toolName, input: found.model })
+        calls.push({ id, name: toolName, args: JSON.stringify(found.model), extra: {} })
         text = found.text
         synthetic = true
       }

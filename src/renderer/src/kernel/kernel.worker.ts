@@ -4,6 +4,7 @@ import opencascade from 'replicad-opencascadejs'
 import wasmUrl from 'replicad-opencascadejs/wasm?url'
 import { makeCompound, setOC, type Shape3D } from 'replicad'
 import { buildModel, errorMessage, modelToStep, placeShape, type ModelBuildResult } from '@kernel/builder'
+import { auditModel } from '@kernel/audit'
 import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
 import type { BuildResponse, BuiltPart, KernelRequest, KernelResponse } from './protocol'
@@ -24,9 +25,23 @@ function init(): Promise<void> {
 
 let cache: { key: string; built: ModelBuildResult } | null = null
 
+/** Cache key that ignores display colors (a color change must not rebuild the geometry). */
+function geometryKey(model: CadModel, overrides: ParamOverrides): string {
+  return JSON.stringify([model, overrides], (k, v) => (k === 'color' ? undefined : v))
+}
+
 function build(model: CadModel, overrides: ParamOverrides): ModelBuildResult {
-  const key = JSON.stringify([model, overrides])
-  if (cache?.key === key) return cache.built
+  const key = geometryKey(model, overrides)
+  if (cache?.key === key) {
+    // Same geometry: only refresh the colors of the placements from the new model.
+    const parts = new Map(model.parts.map((p) => [p.id, p]))
+    const insts = new Map((model.instances ?? []).map((i) => [i.id, i]))
+    cache.built.placements = cache.built.placements.map((pl) => ({
+      ...pl,
+      color: insts.get(pl.instanceId)?.color ?? parts.get(pl.partId)?.color,
+    }))
+    return cache.built
+  }
   const built = buildModel(model, overrides)
   cache = { key, built }
   return built
@@ -77,6 +92,10 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
       })
       const result: BuildResponse = { parts, placements: built.placements, errors: built.errors, durationMs: performance.now() - t0 }
       return reply({ id: req.id, ok: true, type: 'build', result }, transfer)
+    }
+    if (req.type === 'audit') {
+      const built = build(req.model, req.overrides)
+      return reply({ id: req.id, ok: true, type: 'audit', findings: auditModel(req.model, built, req.request) })
     }
     if (req.type === 'export') {
       const built = build(req.model, req.overrides)

@@ -727,7 +727,7 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
         '  CimaLog "warn", "3DEXPERIENCE: las piezas se han creado como 3D Shapes independientes. El ensamblaje (Physical Product) requiere licencia de autor de productos; importa el STEP del ensamblaje exportado desde CIMA o colócalas manualmente."',
       )
     } else {
-      run.push(...assemblyLines(model, resolution, saveDir))
+      run.push(...assemblyLines(model, resolution, saveDir, opts.applyColors))
     }
   } else if (saveDir && opts.exportStep) {
     const pn = catiaName(model.parts[0]!.name, model.parts[0]!.id)
@@ -800,7 +800,7 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
   return [...header, vbsRuntime(opts.flavor), ...subs, '', run.join('\r\n'), ...entry, ''].join('\r\n')
 }
 
-function assemblyLines(model: CadModel, resolution: ModelParameterResolution, saveDir: string | undefined): string[] {
+function assemblyLines(model: CadModel, resolution: ModelParameterResolution, saveDir: string | undefined, applyColors: boolean): string[] {
   const mctx = modelContext(model, resolution)
   const rootName = catiaName(model.name, 'Ensamblaje')
   const L: string[] = [
@@ -877,6 +877,17 @@ function assemblyLines(model: CadModel, resolution: ModelParameterResolution, sa
       ...comps.map((c, k) => `    arr(${k}) = ${vn(c)}`),
       '    inst.Position.SetComponents arr',
       `    If CimaErr("Position ${inst.id}") Then CimaLog "error", CIMA_LASTERR`,
+      ...(inst.color && applyColors
+        ? [
+            // Instance-level color override (assembly context), cosmetic: failures are only warnings.
+            '    Set G_SEL = pdoc.Selection',
+            '    G_SEL.Clear',
+            '    G_SEL.Add inst',
+            `    G_SEL.VisProperties.SetRealColor ${hexToRgb(inst.color).join(', ')}, 1`,
+            '    G_SEL.Clear',
+            `    If CimaErr("Color ${inst.id}") Then CimaLog "warn", "Color de instancia no aplicado: " & CIMA_LASTERR`,
+          ]
+        : []),
       ...(inst.fixed
         ? [
             '    Set cons = root.Connections("CATIAConstraints")',

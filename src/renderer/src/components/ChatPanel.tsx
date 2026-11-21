@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AssistantMessage, ImageMediaType, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
-import { CAD_TOOL_NAME } from '@shared/ai/types'
 import { EXAMPLES } from '@shared/model/examples'
 import { useChat, type Notice, type PendingImage } from '../store/chat'
 import { useModel, type UiVersion } from '../store/model'
 import { activeProvider, providerReady, useSettings } from '../store/settings'
 import { toast, useUi } from '../store/ui'
-import { isNudgeMessage, isRepairMessage, resultKind, splitUserText, userText } from '../lib/agent'
+import { isAuditRepair, isModelTool, isNudgeMessage, isRepairMessage, resultKind, splitUserText, userText } from '../lib/agent'
+import { AuditBadge, AuditList, problemCount } from './Audit'
 import { loadExample } from '../lib/actions'
 import { fmtBytes } from '../lib/params'
 import { uid } from '../lib/labels'
@@ -98,6 +98,7 @@ const KIND_LABEL: Record<ReturnType<typeof resultKind>, string> = {
   ok: 'Construido',
   invalid: 'Inválido',
   build_errors: 'Con errores',
+  audit: 'Revisión',
   cancelled: 'Cancelado',
   other: 'Aviso',
   pending: 'Procesando…',
@@ -108,8 +109,9 @@ function ModelCard({ call, result, version, index }: { call: ToolCall; result?: 
   const restore = useModel((s) => s.restoreVersion)
   const thumb = useModel((s) => (version ? s.thumbs[version.id] : undefined))
   const [open, setOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
   const kind = resultKind(result)
-  if (call.name !== CAD_TOOL_NAME) {
+  if (!isModelTool(call.name)) {
     return (
       <div className="model-card card-other">
         <div className="model-card-row">
@@ -134,13 +136,15 @@ function ModelCard({ call, result, version, index }: { call: ToolCall; result?: 
           </div>
           {m ? (
             <div className="model-card-meta">
+              {version?.note && <span className="card-note">{version.note} · </span>}
               {m.kind === 'assembly' ? `Ensamblaje · ${m.parts.length} piezas` : 'Pieza'} · {nFeat} operaciones · {nParams} parámetros
             </div>
           ) : (
             <div className="model-card-meta">La IA está corrigiendo el modelo</div>
           )}
           <div className="model-card-actions">
-            <span className={`badge badge-${kind}`}>{KIND_LABEL[kind]}</span>
+            {!(kind === 'audit' && version?.audit?.length) && <span className={`badge badge-${kind}`}>{KIND_LABEL[kind]}</span>}
+            {version?.audit && <AuditBadge findings={version.audit} open={auditOpen} onToggle={() => setAuditOpen(!auditOpen)} />}
             <div className="spacer" />
             {details && (
               <button className="btn btn-xs ghost" onClick={() => setOpen(!open)}>
@@ -155,6 +159,11 @@ function ModelCard({ call, result, version, index }: { call: ToolCall; result?: 
           </div>
         </div>
       </div>
+      {auditOpen && version?.audit && version.audit.length > 0 && (
+        <div className="card-audit-list">
+          <AuditList findings={version.audit} />
+        </div>
+      )}
       {open && details && <pre className="card-details">{details}</pre>}
     </div>
   )
@@ -207,11 +216,13 @@ function AssistantBlock({
 function RepairRow({ msg }: { msg: UserMessage }) {
   const [open, setOpen] = useState(false)
   const r = msg.toolResults ?? []
-  const n = r.reduce((acc, x) => acc + Math.max(0, x.content.split('\n').length - 1), 0)
+  const n = r.reduce((acc, x) => acc + problemCount(x.content), 0)
+  const audit = isAuditRepair(msg)
+  const what = `${n} problema${n === 1 ? '' : 's'} enviado${n === 1 ? '' : 's'} a la IA`
   return (
     <div className="repair-row">
-      <button className="repair-head" onClick={() => setOpen(!open)}>
-        <Icon name="refresh" size={12} /> Reparación automática · {n} problema{n === 1 ? '' : 's'} enviado{n === 1 ? '' : 's'} a la IA
+      <button className={`repair-head ${audit ? 'audit' : ''}`} onClick={() => setOpen(!open)}>
+        <Icon name={audit ? 'shield' : 'refresh'} size={12} /> {audit ? `Auditoría: ${what}` : `Reparación automática · ${what}`}
         <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
       </button>
       {open && <pre className="card-details">{r.map((x) => x.content).join('\n\n')}</pre>}
@@ -262,6 +273,7 @@ function EmptyState() {
   const ready = providerReady(provider)
   const openSettings = useUi((s) => s.setSettingsOpen)
   const insertPrompt = useUi((s) => s.insertPrompt)
+  const openTemplates = useUi((s) => s.setTemplatesOpen)
   return (
     <div className="chat-empty">
       <img className="empty-logo" src={logoUrl} alt="" />
@@ -287,8 +299,12 @@ function EmptyState() {
           ))}
         </div>
       )}
-      <div className="section-label">{ready ? 'O abre un ejemplo' : 'Ejemplos'}</div>
+      <div className="section-label">{ready ? 'O empieza desde un ejemplo o una plantilla' : 'Ejemplos y plantillas'}</div>
       <div className="pills">
+        <button className="pill-btn template-pill" onClick={() => openTemplates(true)}>
+          <Icon name="layers" size={12} />
+          Plantillas paramétricas
+        </button>
         {EXAMPLES.map((ex) => (
           <button key={ex.id} className="pill-btn example" onClick={() => loadExample(ex.id)} title={ex.prompt}>
             <Icon name="cube" size={12} />

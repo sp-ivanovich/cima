@@ -12,6 +12,7 @@
  *                    additionalProperties, `const` -> `enum`. The most widely understood subset.
  */
 import { z } from 'zod'
+import { TEMPLATES } from '../../shared/templates'
 import {
   CadModelSchema,
   Dir3Schema,
@@ -416,3 +417,41 @@ export const CAD_TOOL_DESCRIPTION =
   'atan2 sqrt abs min max round floor ceil, constant pi; trigonometric functions use degrees). ' +
   'The tool result reports "OK", "INVALID" (schema/semantic errors) or "BUILD_ERRORS" (geometry kernel failures); ' +
   'on INVALID or BUILD_ERRORS fix the problems and call the tool again with the full corrected model.'
+
+// ---------------------------------------------------------------------------
+// Template tool (small schema: easy even for weak models)
+// ---------------------------------------------------------------------------
+
+/** Tool description of use_cad_template. */
+export const TEMPLATE_TOOL_DESCRIPTION =
+  'Create the model from one of the proven parametric templates listed in the system prompt. Prefer this tool whenever a ' +
+  'template fits the request: give the template id, a model name and only the parameter values you want to change ' +
+  '(omitted parameters keep their defaults; out-of-range values are clamped). The tool result reports "OK", "INVALID", ' +
+  '"BUILD_ERRORS" or "AUDIT" like emit_cad_model.'
+
+/** Input schema of use_cad_template. `compat` drops additionalProperties (Gemini / local servers). */
+export function templateToolSchema(variant: SchemaVariant): JsonSchema {
+  const strictObj = variant === 'compat' ? {} : { additionalProperties: false }
+  return {
+    type: 'object',
+    ...strictObj,
+    required: ['template', 'name', 'params'],
+    properties: {
+      template: { type: 'string', enum: TEMPLATES.map((t) => t.id), description: 'Template id from the catalog.' },
+      name: { type: 'string', description: 'Name of the model (user language, underscores instead of spaces).' },
+      params: {
+        type: 'array',
+        description: 'Parameter values to set (by parameter name). Omitted parameters keep their defaults.',
+        items: {
+          type: 'object',
+          ...strictObj,
+          required: ['name', 'value'],
+          properties: {
+            name: { type: 'string', description: 'Template parameter name.' },
+            value: { anyOf: [{ type: 'number' }, { type: 'boolean' }, { type: 'string' }], description: 'Value (mm, degrees, count, true/false or option).' },
+          },
+        },
+      },
+    },
+  } as JsonSchema
+}

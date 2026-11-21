@@ -3,6 +3,9 @@ import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
 import type { RigidTransform } from '@shared/model/geometry'
 import type { FeatureBuildResult } from '@kernel/builder'
+import type { AuditFinding } from '@kernel/audit'
+
+export type { AuditFinding }
 
 export interface PartMesh {
   vertices: Float32Array
@@ -34,9 +37,12 @@ export type KernelRequest =
   | { id: number; type: 'init' }
   | { id: number; type: 'build'; model: CadModel; overrides: ParamOverrides }
   | { id: number; type: 'export'; format: 'step' | 'stl'; model: CadModel; overrides: ParamOverrides }
+  /** Audits a model (reuses the cached build) against the user's request text. */
+  | { id: number; type: 'audit'; model: CadModel; overrides: ParamOverrides; request?: string }
 
 export type KernelResponse =
   | { id: number; ok: true; type: 'init' }
   | { id: number; ok: true; type: 'build'; result: BuildResponse }
   | { id: number; ok: true; type: 'export'; data: ArrayBuffer }
+  | { id: number; ok: true; type: 'audit'; findings: AuditFinding[] }
   | { id: number; ok: false; error: string }

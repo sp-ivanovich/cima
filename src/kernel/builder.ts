@@ -58,6 +58,8 @@ export interface FeatureBuildResult {
   name?: string
   status: FeatureBuildStatus
   message?: string
+  /** Volume change produced by the feature (mm3), when measurable. */
+  volumeDelta?: number
 }
 
 export interface PartBuildResult {
@@ -66,7 +68,18 @@ export interface PartBuildResult {
   features: FeatureBuildResult[]
   /** Volume in mm3 (null when the part failed). */
   volume: number | null
+  /** Number of separate solids in the final shape (1 for a healthy part). */
+  solidCount?: number
   error?: string
+}
+
+const safeVolume = (s: Shape3D | null): number | null => {
+  if (!s) return 0
+  try {
+    return measureVolume(s)
+  } catch {
+    return null
+  }
 }
 
 export interface ModelBuildResult {
@@ -459,25 +472,34 @@ export function buildPart(model: CadModel, part: Part, resolution: ModelParamete
     }
     // replicad operations may invalidate their inputs: keep a private copy to roll back on failure.
     const snapshot = state.shape ? (state.shape.clone() as Shape3D) : null
+    const before = safeVolume(snapshot)
     try {
       buildFeature(f, ctx, `parts.${part.id}.features[${i}] (${f.id})`, state)
-      features.push({ ...base, status: 'ok' })
+      const after = safeVolume(state.shape)
+      features.push({ ...base, status: 'ok', ...(before !== null && after !== null ? { volumeDelta: after - before } : {}) })
     } catch (e) {
       state.shape = snapshot // keep building from the last valid solid
       features.push({ ...base, status: 'error', message: errorMessage(e) })
     }
   })
   let volume: number | null = null
+  let solidCount: number | undefined
   if (state.shape) {
     try {
       volume = measureVolume(state.shape)
     } catch {
       volume = null
     }
+    try {
+      solidCount = (state.shape as unknown as { solids: unknown[] }).solids.length
+    } catch {
+      solidCount = undefined
+    }
   }
   return {
     partId: part.id,
     shape: state.shape,
+    solidCount,
     features,
     volume,
     error: state.shape ? undefined : 'the part produced no solid',

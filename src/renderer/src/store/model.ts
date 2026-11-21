@@ -4,11 +4,17 @@ import type { CadModel } from '@shared/model/schema'
 import { applyOverridesAsDefaults, type ParamOverrides } from '@shared/model/evaluate'
 import type { ModelVersion } from '@shared/project'
 import { kernel } from '../kernel/client'
-import type { BuildResponse } from '../kernel/protocol'
+import type { AuditFinding, BuildResponse } from '../kernel/protocol'
 import { errorText, uid } from '../lib/labels'
 
 /** Version record; `toolCallId` links AI versions to the assistant tool call that produced them. */
-export type UiVersion = ModelVersion & { toolCallId?: string }
+export type UiVersion = ModelVersion & {
+  toolCallId?: string
+  /** Short origin note, e.g. "Plantilla: Brida circular". */
+  note?: string
+  /** Generation audit of this version (undefined = not audited). */
+  audit?: AuditFinding[]
+}
 
 export interface BuildState {
   status: 'idle' | 'building' | 'ok' | 'error'
@@ -36,13 +42,23 @@ interface ModelState {
   thumbs: Record<string, string>
 
   setThumb(versionId: string, url: string): void
-  addVersion(model: CadModel, source: ModelVersion['source'], opts?: { prompt?: string; toolCallId?: string; keepOverrides?: boolean }): UiVersion
+  addVersion(
+    model: CadModel,
+    source: ModelVersion['source'],
+    opts?: { prompt?: string; toolCallId?: string; keepOverrides?: boolean; note?: string },
+  ): UiVersion
+  setVersionAudit(versionId: string, findings: AuditFinding[]): void
   setOverride(key: string, value: number): void
   resetOverride(key: string): void
   resetOverrides(): void
   applyDefaults(): void
   restoreVersion(id: string): void
   toggleSuppress(partId: string, featureId: string): void
+  /**
+   * Changes display colors (cosmetic: no new version, the current version is updated in place).
+   * target 'model' = every part (and clears instance colors); color null = back to the default color.
+   */
+  setColor(target: { kind: 'model' } | { kind: 'part'; id: string } | { kind: 'instance'; id: string }, color: string | null): void
   select(instanceId: string | null): void
   setProjectName(name: string): void
   markDirty(): void
@@ -79,6 +95,7 @@ export const useModel = create<ModelState>((set, get) => ({
       model: structuredClone(model),
       ...(opts.prompt ? { prompt: opts.prompt } : {}),
       ...(opts.toolCallId ? { toolCallId: opts.toolCallId } : {}),
+      ...(opts.note ? { note: opts.note } : {}),
     }
     set((s) => ({
       model: v.model,
@@ -89,6 +106,9 @@ export const useModel = create<ModelState>((set, get) => ({
       selectedInstance: null,
     }))
     return v
+  },
+  setVersionAudit(versionId, findings) {
+    set((s) => ({ versions: s.versions.map((v) => (v.id === versionId ? { ...v, audit: findings } : v)) }))
   },
   setOverride(key, value) {
     if (!Number.isFinite(value)) return
@@ -123,6 +143,34 @@ export const useModel = create<ModelState>((set, get) => ({
     if (f.suppressed) delete f.suppressed
     else f.suppressed = true
     get().addVersion(copy, 'user', { keepOverrides: true })
+  },
+  setColor(target, color) {
+    const { model, currentVersionId } = get()
+    if (!model) return
+    const valid = color === null || /^#[0-9a-fA-F]{6}$/.test(color)
+    if (!valid) return
+    const copy = structuredClone(model)
+    const apply = (o: { color?: string }) => {
+      if (color === null) delete o.color
+      else o.color = color.toLowerCase()
+    }
+    if (target.kind === 'model') {
+      copy.parts.forEach(apply)
+      for (const inst of copy.instances ?? []) delete inst.color
+    } else if (target.kind === 'part') {
+      const p = copy.parts.find((x) => x.id === target.id)
+      if (!p) return
+      apply(p)
+    } else {
+      const inst = copy.instances?.find((x) => x.id === target.id)
+      if (!inst) return
+      apply(inst)
+    }
+    set((s) => ({
+      model: copy,
+      versions: s.versions.map((v) => (v.id === currentVersionId ? { ...v, model: structuredClone(copy) } : v)),
+      dirty: true,
+    }))
   },
   select(selectedInstance) {
     set({ selectedInstance })

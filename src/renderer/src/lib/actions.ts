@@ -3,6 +3,8 @@ import { PROJECT_FORMAT, PROJECT_VERSION, type CimaProject } from '@shared/proje
 import type { CatiaScriptOptions, CatiaStatus } from '@shared/catia/types'
 import type { AppSettings } from '@shared/settings'
 import { EXAMPLES } from '@shared/model/examples'
+import { instantiateTemplate, type CadTemplate, type TemplateValue } from '@shared/templates'
+import { validateModel } from '@shared/model/validate'
 import { cima } from './bridge'
 import { errorText } from './labels'
 import { kernel } from '../kernel/client'
@@ -85,6 +87,27 @@ export function loadExample(id: string): void {
   const m = useModel.getState()
   if (m.projectName === 'Proyecto sin título' && !m.projectPath) useModel.setState({ projectName: ex.title })
   useChat.getState().addNotice({ kind: 'info', text: `Ejemplo cargado: ${ex.title}` })
+}
+
+/** Creates a new version from a parametric template (works without AI). Returns false on failure. */
+export function createFromTemplate(t: CadTemplate, values: Record<string, TemplateValue>, name: string): boolean {
+  const inst = instantiateTemplate(t.id, values, name)
+  if (inst.errors.length || !inst.model) {
+    toast('error', `No se pudo crear la plantilla: ${inst.errors.join('; ') || 'sin modelo'}`)
+    return false
+  }
+  const v = validateModel(inst.model)
+  if (!v.ok || !v.model) {
+    toast('error', `La plantilla generó un modelo no válido: ${v.issues.map((i) => i.message).join('; ')}`)
+    return false
+  }
+  useModel.getState().addVersion(v.model, 'user', { prompt: `Plantilla: ${t.title}`, note: `Plantilla: ${t.title}` })
+  const m = useModel.getState()
+  if (m.projectName === 'Proyecto sin título' && !m.projectPath) useModel.setState({ projectName: v.model.name.replace(/_/g, ' ') })
+  useChat.getState().addNotice({ kind: 'info', text: `Modelo creado desde la plantilla «${t.title}».` })
+  if (inst.warnings.length) toast('warning', `Valores ajustados: ${inst.warnings.join('; ')}`)
+  else toast('success', `Plantilla «${t.title}» creada.`)
+  return true
 }
 
 export function catiaOptions(s: AppSettings, status: CatiaStatus | null, flavor: CatiaScriptOptions['flavor']): CatiaScriptOptions {

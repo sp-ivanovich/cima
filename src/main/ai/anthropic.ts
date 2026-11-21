@@ -40,8 +40,9 @@ import {
   type ProviderRunContext,
   type StreamEventBody,
 } from './common'
-import { SYSTEM_PROMPT } from './prompt'
-import { CAD_TOOL_DESCRIPTION, cadToolSchema } from './schema'
+import { systemPromptFor } from './prompt'
+import { CAD_TOOL_DESCRIPTION, TEMPLATE_TOOL_DESCRIPTION, cadToolSchema, templateToolSchema } from './schema'
+import { TEMPLATE_TOOL_NAME } from '../../shared/templates'
 
 export const ANTHROPIC_MAX_TOKENS = 64000
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -103,6 +104,16 @@ export function buildAnthropicTool(opts: { strict: boolean; eager: boolean }): B
   return tool
 }
 
+export function buildAnthropicTemplateTool(opts: { strict: boolean }): BetaTool {
+  const tool: BetaTool = {
+    name: TEMPLATE_TOOL_NAME,
+    description: TEMPLATE_TOOL_DESCRIPTION,
+    input_schema: templateToolSchema('anthropic') as BetaTool['input_schema'],
+  }
+  if (opts.strict) tool.strict = true
+  return tool
+}
+
 export interface AnthropicRequestOptions {
   model: string
   messages: ChatMessage[]
@@ -116,9 +127,11 @@ export function buildAnthropicParams(o: AnthropicRequestOptions): BetaMessageStr
   const params: BetaMessageStreamParams = {
     model: o.model,
     max_tokens: ANTHROPIC_MAX_TOKENS,
-    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    system: [{ type: 'text', text: systemPromptFor(o.ai), cache_control: { type: 'ephemeral' } }],
     messages: toAnthropicMessages(o.messages),
-    tools: [buildAnthropicTool({ strict: o.strict, eager: o.eager })],
+    tools: o.ai.templates
+      ? [buildAnthropicTool({ strict: o.strict, eager: o.eager }), buildAnthropicTemplateTool({ strict: o.strict })]
+      : [buildAnthropicTool({ strict: o.strict, eager: o.eager })],
     // Forced tool choice ("any"/"tool") is rejected by Opus 5.5 / Sonnet 5.5 / Fable: steer through the prompt.
     tool_choice: { type: 'auto' },
     cache_control: { type: 'ephemeral' },

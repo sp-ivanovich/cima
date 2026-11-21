@@ -25,6 +25,7 @@ interface UiState {
   rightTab: RightTab
   settingsOpen: boolean
   helpOpen: boolean
+  templatesOpen: boolean
   /** Text of the chat composer (shared so that Help can insert example prompts). */
   draft: string
   /** Incremented to ask the composer to take focus. */
@@ -37,6 +38,7 @@ interface UiState {
   setRightTab(t: RightTab): void
   setSettingsOpen(open: boolean): void
   setHelpOpen(open: boolean): void
+  setTemplatesOpen(open: boolean): void
   setDraft(text: string): void
   insertPrompt(text: string): void
   ask(opts: Omit<ConfirmState, 'resolve' | 'okLabel'> & { okLabel?: string }): Promise<boolean>
@@ -58,6 +60,7 @@ export const useUi = create<UiState>((set, get) => ({
   rightTab: 'params',
   settingsOpen: false,
   helpOpen: false,
+  templatesOpen: false,
   draft: '',
   focusTick: 0,
   confirm: null,
@@ -79,6 +82,9 @@ export const useUi = create<UiState>((set, get) => ({
   },
   setHelpOpen(helpOpen) {
     set({ helpOpen })
+  },
+  setTemplatesOpen(templatesOpen) {
+    set({ templatesOpen })
   },
   setDraft(draft) {
     set({ draft })

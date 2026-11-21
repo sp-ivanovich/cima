@@ -1,9 +1,18 @@
+import { useEffect, useState } from 'react'
 import { useModel } from '../store/model'
+import { useChat } from '../store/chat'
+import { kernel } from '../kernel/client'
+import type { AuditFinding } from '../kernel/protocol'
+import { lastUserRequest } from '../lib/agent'
+import { errorText } from '../lib/labels'
+import { toast } from '../store/ui'
+import { AuditList } from './Audit'
 import { FEATURE_GLYPHS, PALETTE, featureLabel } from '../lib/labels'
 import { fmtVolume } from '../lib/params'
 import type { FeatureType } from '@shared/model/schema'
 import { Icon } from './Icon'
 import { Section } from './Section'
+import { ColorSwatch } from './ColorSwatch'
 
 const SOURCE_LABEL = { ai: 'IA', user: 'Edición', example: 'Ejemplo', import: 'Importado' } as const
 
@@ -13,21 +22,81 @@ export function TreeTab() {
   const selected = useModel((s) => s.selectedInstance)
   const select = useModel((s) => s.select)
   const toggleSuppress = useModel((s) => s.toggleSuppress)
+  const setColor = useModel((s) => s.setColor)
   const versions = useModel((s) => s.versions)
   const thumbs = useModel((s) => s.thumbs)
   const currentVersionId = useModel((s) => s.currentVersionId)
   const restore = useModel((s) => s.restoreVersion)
+  const overrides = useModel((s) => s.overrides)
+  const [audit, setAudit] = useState<{ findings: AuditFinding[]; request: string } | null>(null)
+  const [auditing, setAuditing] = useState(false)
+
+  // A manual audit belongs to the model it was run on.
+  useEffect(() => setAudit(null), [model, overrides])
 
   if (!model) return <div className="tab-empty">No hay modelo.</div>
+
+  const runAudit = async () => {
+    setAuditing(true)
+    try {
+      const request = lastUserRequest(useChat.getState().messages)
+      const findings = await kernel.audit(model, overrides, request || undefined)
+      setAudit({ findings, request })
+    } catch (e) {
+      toast('error', `No se pudo auditar el modelo: ${errorText(e)}`)
+    } finally {
+      setAuditing(false)
+    }
+  }
 
   const placements = result?.placements ?? []
   return (
     <div className="tree-tab">
       <div className="tree-root">
-        <Icon name="layers" />
+        <ColorSwatch
+          color={model.parts[0]?.color ?? PALETTE[0]!}
+          onPick={(c) => setColor({ kind: 'model' }, c)}
+          onReset={() => setColor({ kind: 'model' }, null)}
+          title={model.kind === 'assembly' ? 'Color de todo el ensamblaje (clic derecho: colores por defecto)' : 'Color de la pieza (clic derecho: color por defecto)'}
+          size={16}
+        />
         <strong className="ellipsis">{model.name}</strong>
         <span className="tag">{model.kind === 'assembly' ? 'Ensamblaje' : 'Pieza'}</span>
+        <div className="spacer" />
+        <button
+          className="btn btn-xs pill"
+          disabled={auditing}
+          onClick={() => void runAudit()}
+          data-tip="Comprueba medidas pedidas, taladros y geometría"
+          data-tip-pos="bottom-end"
+        >
+          {auditing ? <span className="spinner sm" /> : <Icon name="shield" size={12} />} Auditar
+        </button>
       </div>
+      {audit && (
+        <Section
+          title="Auditoría"
+          count={audit.findings.length}
+          actions={
+            <button className="icon-btn ghost xs" onClick={() => setAudit(null)} data-tip="Cerrar" data-tip-pos="bottom-end" aria-label="Cerrar">
+              <Icon name="close" size={12} />
+            </button>
+          }
+          className="audit-section"
+        >
+          <div className="muted small">
+            {audit.request ? `Frente a la petición: «${audit.request.length > 120 ? `${audit.request.slice(0, 120)}…` : audit.request}»` : 'Sin petición de referencia: solo comprobaciones geométricas.'}
+          </div>
+          {audit.findings.length ? (
+            <AuditList findings={audit.findings} />
+          ) : (
+            <div className="audit-ok">
+              <Icon name="check" size={13} />{' '}
+              {audit.request ? 'Sin problemas: el modelo cumple las medidas pedidas y su geometría es coherente.' : 'Sin problemas geométricos.'}
+            </div>
+          )}
+        </Section>
+      )}
       {model.parts.map((part, pi) => {
         const built = result?.parts.find((p) => p.partId === part.id)
         const firstInstance = placements.find((p) => p.partId === part.id)?.instanceId
@@ -38,7 +107,16 @@ export function TreeTab() {
             className={isSel ? 'selected' : ''}
             title={
               <span className="part-title">
-                <span className="swatch" style={{ background: part.color ?? PALETTE[pi % PALETTE.length] }} />
+                <ColorSwatch
+                  color={part.color ?? PALETTE[pi % PALETTE.length]!}
+                  onPick={(c) => setColor({ kind: 'part', id: part.id }, c)}
+                  onReset={() => setColor({ kind: 'part', id: part.id }, null)}
+                  title={
+                    model.kind === 'assembly'
+                      ? 'Color de la pieza en todas sus instancias (clic derecho: por defecto)'
+                      : 'Color de la pieza (clic derecho: color por defecto)'
+                  }
+                />
                 {part.name}
               </span>
             }
@@ -103,9 +181,14 @@ export function TreeTab() {
             {(model.instances ?? []).map((inst) => {
               const part = model.parts.find((p) => p.id === inst.part)
               return (
-                <li key={inst.id}>
+                <li key={inst.id} className="instance-row">
+                  <ColorSwatch
+                    color={inst.color ?? part?.color ?? PALETTE[Math.max(0, model.parts.indexOf(part!)) % PALETTE.length]!}
+                    onPick={(c) => setColor({ kind: 'instance', id: inst.id }, c)}
+                    onReset={() => setColor({ kind: 'instance', id: inst.id }, null)}
+                    title="Color solo de esta instancia (clic derecho: usar el color de la pieza)"
+                  />
                   <button className={`instance ${selected === inst.id ? 'selected' : ''}`} onClick={() => select(selected === inst.id ? null : inst.id)}>
-                    <span className="swatch" style={{ background: inst.color ?? part?.color ?? '#9aa7b8' }} />
                     <span className="ellipsis">{inst.name ?? inst.id}</span>
                     <span className="muted small">{part?.name ?? inst.part}</span>
                     {inst.fixed && <span className="tag">fija</span>}
@@ -129,7 +212,7 @@ export function TreeTab() {
                   <div className="version-main">
                     <div className="version-title">
                       <span className="v-badge">v{n}</span>
-                      <span className="tag">{SOURCE_LABEL[v.source]}</span>
+                      <span className="tag">{v.note?.startsWith('Plantilla') ? 'Plantilla' : SOURCE_LABEL[v.source]}</span>
                       <span className="muted small">{new Date(v.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
                     <div className="muted small ellipsis" title={v.prompt}>

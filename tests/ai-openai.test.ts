@@ -57,7 +57,7 @@ function fakeTransports(script: (params: ChatCompletionCreateParamsStreaming) =>
 }
 
 function settingsFor(): AppSettings {
-  return { ...DEFAULT_SETTINGS, providers: DEFAULT_SETTINGS.providers.map((p) => ({ ...p, hasApiKey: true })) }
+  return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, providers: DEFAULT_SETTINGS.providers.map((p) => ({ ...p, hasApiKey: true })) }
 }
 
 async function runChat(transports: AiTransports, providerId: string, opts: { messages?: ChatMessage[]; cancelAfterMs?: number; key?: string | null } = {}) {
@@ -159,7 +159,7 @@ describe('toOpenAIMessages', () => {
 })
 
 describe('buildOpenAIParams', () => {
-  const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: DEFAULT_SETTINGS.ai, tools: true, reasoning: true, streamUsage: true }
+  const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, tools: true, reasoning: true, streamUsage: true }
 
   it('OpenAI: strict function with the strict schema, reasoning effort, no parallel calls', () => {
     const p = buildOpenAIParams({ ...base, kind: 'openai', model: 'gpt-5.1', strict: true })

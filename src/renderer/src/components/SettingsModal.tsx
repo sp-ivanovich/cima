@@ -282,6 +282,21 @@ export function SettingsModal() {
                 <input type="checkbox" checked={settings.ai.showThinking} onChange={(e) => void update({ ai: { showThinking: e.target.checked } })} />
                 Mostrar el razonamiento en el chat
               </label>
+              <label />
+              <label className="check">
+                <input type="checkbox" checked={settings.ai.templates} onChange={(e) => void update({ ai: { templates: e.target.checked } })} />
+                Usar plantillas paramétricas (recomendado para modelos pequeños)
+              </label>
+              <label />
+              <label className="check">
+                <input type="checkbox" checked={settings.ai.audit} onChange={(e) => void update({ ai: { audit: e.target.checked } })} />
+                Auditar el modelo frente a la petición
+              </label>
+              <label />
+              <p className="muted small settings-hint">
+                Las plantillas permiten a la IA crear piezas habituales con unos pocos valores. La auditoría comprueba medidas, taladros y
+                geometría tras cada generación y pide a la IA que corrija lo que no cumpla (cuenta como intento de reparación).
+              </p>
             </div>
           )}
           {section === 'viewer' && (

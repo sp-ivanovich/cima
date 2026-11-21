@@ -86,7 +86,14 @@ function createMock(): CimaApi {
       requestId: id,
       type: 'done',
       stopReason: 'tool_use',
-      message: { role: 'assistant', text: reply, toolCalls: [{ id: `call_${id}`, name: CAD_TOOL_NAME, input: ex.model }] },
+      message: {
+        role: 'assistant',
+        text: reply,
+        // "plantilla" in the prompt exercises the template tool path of the agent loop.
+        toolCalls: text.includes('plantilla')
+          ? [{ id: `call_${id}`, name: 'use_cad_template', input: { template: 'flange', name: 'Brida_plantilla', params: [{ name: 'bolt_count', value: 8 }] } }]
+          : [{ id: `call_${id}`, name: CAD_TOOL_NAME, input: ex.model }],
+      },
     })
   }
 

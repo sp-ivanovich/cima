@@ -3,6 +3,7 @@
  * so providers can cache it (Anthropic: explicit cache_control breakpoint; OpenAI: automatic prefix cache).
  */
 import { CAD_TOOL_NAME } from '../../shared/ai/types'
+import { TEMPLATE_TOOL_NAME, templateCatalogText } from '../../shared/templates'
 import { EXAMPLE_ASSEMBLY, EXAMPLE_FLANGE } from '../../shared/model/examples'
 
 const ROLE = `You are CIMA, an expert mechanical design engineer and CATIA V5/3DEXPERIENCE power user embedded in a desktop application.
@@ -159,13 +160,55 @@ ${JSON.stringify(EXAMPLE_FLANGE)}
 ## Example 2 — an assembly (two plates joined by four columns), complete tool input:
 ${JSON.stringify(EXAMPLE_ASSEMBLY)}`
 
-/** Builds the static system prompt (pure function: the result is identical on every call). */
-export function buildSystemPrompt(): string {
-  return [ROLE, PROTOCOL, MODEL_SEMANTICS, GUIDANCE, EXAMPLES].join('\n\n')
+const AUDIT_PROTOCOL = `# Automatic audit
+After a successful build the application audits the model against the user's request (overall dimensions written as
+"AxBxC", number of holes, requested diameters and thicknesses) and checks its geometry (disconnected solids, features that
+add no material, interfering or floating assembly instances). Problems come back as a tool result starting with "AUDIT"
+followed by a list. Fix every listed problem and send the corrected model again (full model or new template values).
+If a finding is a false alarm (the request was really different), explain why in one sentence instead of changing the model.`
+
+const TEMPLATES_SECTION = `# Parametric templates (prefer them when they fit)
+A library of proven, always-valid parametric templates is available through the tool "${TEMPLATE_TOOL_NAME}". When the
+request matches one of them, even approximately, call "${TEMPLATE_TOOL_NAME}" with the template id, a model name and the
+values of the parameters you need (omit the others to keep their defaults). This is faster and more reliable than writing
+the full JSON. Use "${CAD_TOOL_NAME}" only when no template fits, or when the user asks for changes that the template
+parameters cannot express: then start from the <current_model> JSON and send the complete modified model.
+Available templates (id: description, then parameters):
+${templateCatalogText()}`
+
+export interface PromptOptions {
+  /** Offer the template tool (adds the template catalog). */
+  templates?: boolean
+  /** Explain AUDIT tool results. */
+  audit?: boolean
 }
 
-/** Cached system prompt. */
+/**
+ * Builds the system prompt (pure function: identical output for identical options, so it stays cacheable).
+ * Without options it is exactly the original prompt.
+ */
+export function buildSystemPrompt(opts: PromptOptions = {}): string {
+  const parts = [ROLE, PROTOCOL, MODEL_SEMANTICS, GUIDANCE]
+  if (opts.audit) parts.push(AUDIT_PROTOCOL)
+  if (opts.templates) parts.push(TEMPLATES_SECTION)
+  parts.push(EXAMPLES)
+  return parts.join('\n\n')
+}
+
+/** Cached system prompt (templates and audit disabled). */
 export const SYSTEM_PROMPT: string = buildSystemPrompt()
+
+const promptCache = new Map<string, string>()
+/** System prompt for the current AI settings (cached per option combination). */
+export function systemPromptFor(ai: { templates?: boolean; audit?: boolean }): string {
+  const key = `${!!ai.templates}|${!!ai.audit}`
+  let p = promptCache.get(key)
+  if (!p) {
+    p = buildSystemPrompt({ templates: !!ai.templates, audit: !!ai.audit })
+    promptCache.set(key, p)
+  }
+  return p
+}
 
 /**
  * Appended (as a separate system message) when the provider/model cannot use tools: the model must then put the JSON in
@@ -175,3 +218,7 @@ export const NO_TOOLS_ADDENDUM = `# Tool calling is unavailable for this model
 You cannot call "${CAD_TOOL_NAME}" directly. Instead, after your short explanation, write the COMPLETE model JSON (the exact
 object you would pass as the tool input) in a single fenced code block that starts with \`\`\`json and ends with \`\`\`.
 Write nothing after that block. Tool results will arrive as user messages starting with "Tool result:".`
+
+/** Extra no-tools instruction when templates are enabled. */
+export const NO_TOOLS_TEMPLATE_ADDENDUM = `To use a template instead, write in that block an object of the form
+{"template": "<template id>", "name": "<model name>", "params": [{"name": "<parameter>", "value": <value>}]}.`

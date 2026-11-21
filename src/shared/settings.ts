@@ -11,6 +11,10 @@ export interface AiSettings {
   refusalFallback: boolean
   /** Show summarized reasoning in the chat when the provider returns it. */
   showThinking: boolean
+  /** Offer the parametric template library to the AI (tool use_cad_template). */
+  templates: boolean
+  /** Audit generated models against the request (dimensions, holes...) and geometric sanity. */
+  audit: boolean
 }
 
 export interface CatiaSettings {
@@ -101,7 +105,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: 'es',
   activeProviderId: 'anthropic',
   providers: DEFAULT_PROVIDERS,
-  ai: { effort: 'high', maxRepairAttempts: 3, refusalFallback: true, showThinking: true },
+  ai: { effort: 'high', maxRepairAttempts: 3, refusalFallback: true, showThinking: true, templates: true, audit: true },
   catia: {
     target: 'auto',
     connect: 'attach',

@@ -15,6 +15,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   { id: 'capacidades', title: 'Qué puede hacer' },
   { id: 'prompts', title: 'Escribir buenos prompts' },
   { id: 'parametros', title: 'Parámetros y versiones' },
+  { id: 'plantillas', title: 'Plantillas y auditoría' },
   { id: 'catia', title: 'Conector CATIA' },
   { id: 'proveedores', title: 'Proveedores de IA y claves' },
   { id: 'exportar', title: 'Exportar' },
@@ -84,6 +85,20 @@ export const PARAMS_TEXT = [
   'Cada respuesta de la IA, edición del JSON o activación/desactivación de una operación en el **Árbol** crea una versión (v1, v2…). Puedes **restaurar** cualquiera desde su tarjeta en el chat o desde el Árbol.',
   'La pestaña **JSON** muestra el modelo completo: puedes editarlo, validarlo y aplicarlo como versión nueva.',
 ]
+
+export const TEMPLATES_TEXT = {
+  templates: [
+    'Las **plantillas paramétricas** son modelos probados (brida, placa con taladros, escuadra, eje escalonado, caja, soporte de rodamiento, casquillo, separador hexagonal y ensamblaje de placas con columnas) que se generan a partir de unas pocas medidas.',
+    'Úsalas sin IA desde **Plantillas** (barra superior o pantalla de inicio): eliges la plantilla, ajustas las medidas y pulsas **Crear**. Las medidas quedan como parámetros editables.',
+    'La IA también puede usarlas: cuando tu petición encaja con una plantilla, solo envía los valores en lugar del modelo completo. Es más rápido y fiable, sobre todo con **modelos pequeños o locales** (Gemini Flash, Ollama).',
+  ],
+  audit: [
+    'La **auditoría** revisa cada modelo generado frente a tu petición: medidas generales escritas como `AxBxC`, número de taladros, diámetros y espesores pedidos, y la geometría (sólidos separados, operaciones sin efecto, interferencias o piezas flotando en ensamblajes).',
+    'Si algo no cumple, CIMA se lo envía a la IA para que lo corrija automáticamente (cuenta como intento de reparación). La tarjeta de cada versión muestra **Auditoría OK** o los avisos encontrados.',
+    'En la pestaña **Árbol**, el botón **Auditar** revisa el modelo actual cuando lo editas a mano.',
+  ],
+  toggle: 'Ambas funciones se activan o desactivan en **Ajustes › Opciones de IA**.',
+}
 
 export const CATIA_TEXT = {
   intro:
@@ -165,6 +180,10 @@ export const FAQ: Array<{ q: string; a: string }> = [
   {
     q: '¿Mis datos salen del equipo?',
     a: 'Solo los mensajes (y las imágenes adjuntas) que envías al proveedor de IA elegido. Los proyectos, el modelo y CATIA se quedan en tu equipo. Con Ollama todo es 100 % local.',
+  },
+  {
+    q: '¿Qué hace la auditoría?',
+    a: 'Tras cada generación compara el modelo con tu petición (medidas generales, número de taladros, diámetros y espesores) y comprueba la geometría. Lo que no cumple se envía a la IA para que lo corrija; el resto se muestra como aviso en la tarjeta de la versión. Puedes desactivarla en Ajustes › Opciones de IA.',
   },
   {
     q: '¿Qué hago si el modelo sale con errores?',

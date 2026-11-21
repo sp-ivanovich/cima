@@ -64,6 +64,7 @@ export function TopBar() {
   const setName = useModel((s) => s.setProjectName)
   const openSettings = useUi((s) => s.setSettingsOpen)
   const openHelp = useUi((s) => s.setHelpOpen)
+  const openTemplates = useUi((s) => s.setTemplatesOpen)
   return (
     <header className="topbar">
       <div className="logo">
@@ -88,6 +89,9 @@ export function TopBar() {
           <Icon name="saveAs" />
         </button>
       </div>
+      <button className="btn btn-sm pill" onClick={() => openTemplates(true)} data-tip="Crear un modelo desde una plantilla paramétrica">
+        <Icon name="layers" size={14} /> Plantillas
+      </button>
       <ExportMenu />
       <div className="spacer" />
       <div className="topbar-brand" title="Airbus Defence & Space · Métodos, Procesos y Herramientas CAD">

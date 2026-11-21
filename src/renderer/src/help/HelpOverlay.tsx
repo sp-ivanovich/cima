@@ -17,6 +17,7 @@ import {
   PROVIDERS,
   SHORTCUTS,
   STEPS,
+  TEMPLATES_TEXT,
 } from './content'
 
 function HeroArt() {
@@ -185,6 +186,32 @@ export function HelpOverlay() {
               {PARAMS_TEXT.map((t) => (
                 <Markdown key={t} text={t} />
               ))}
+            </section>
+
+            <section id="plantillas">
+              <h2>Plantillas y auditoría</h2>
+              <div className="two-col">
+                <div className="cap-card">
+                  <Icon name="layers" size={18} />
+                  <h3>Plantillas paramétricas</h3>
+                  {TEMPLATES_TEXT.templates.map((t) => (
+                    <Markdown key={t} text={t} />
+                  ))}
+                </div>
+                <div className="cap-card">
+                  <Icon name="shield" size={18} />
+                  <h3>Auditoría de la generación</h3>
+                  {TEMPLATES_TEXT.audit.map((t) => (
+                    <Markdown key={t} text={t} />
+                  ))}
+                </div>
+              </div>
+              <div className="info-card">
+                <h3>
+                  <Icon name="gear" size={14} /> Activar o desactivar
+                </h3>
+                <Markdown text={TEMPLATES_TEXT.toggle} />
+              </div>
             </section>
 
             <section id="catia">

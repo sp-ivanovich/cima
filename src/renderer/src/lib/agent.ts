@@ -4,13 +4,17 @@
  * Tool-result formats sent back to the LLM (always in the NEXT user message's toolResults):
  *   INVALID\n- path: message\n...            (isError: true)  -> automatic repair turn
  *   BUILD_ERRORS\n- part/feature (type): msg  (isError: true)  -> automatic repair turn (model still shown)
- *   OK\nModel built: ...                       (isError: false) -> loop stops
+ *   AUDIT\n- [code] message                    (isError: true)  -> automatic repair turn (audit enabled only)
+ *   OK\nModel built: ...[\nNotes:\n- ...]      (isError: false) -> loop stops
+ * Template calls (use_cad_template) are instantiated first and then follow the same path; their warnings
+ * and non-blocking audit findings are appended as "Notes:".
  */
 import type { ChatContentPart, ChatMessage, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
 import { CAD_TOOL_NAME, TOOL_NUDGE_TEXT } from '../../../shared/ai/types'
 import type { Issue } from '@shared/model/validate'
 import type { CadModel } from '@shared/model/schema'
-import type { BuildResponse } from '../kernel/protocol'
+import type { AuditFinding, BuildResponse } from '../kernel/protocol'
+import { TEMPLATE_TOOL_NAME } from '../../../shared/templates/index'
 
 export const CURRENT_MODEL_OPEN = '<current_model>'
 export const CURRENT_MODEL_CLOSE = '</current_model>'
@@ -40,8 +44,108 @@ export function userText(msg: UserMessage): string {
     .join('\n')
 }
 
+/** Repair text used after a template call (the model may fix the values or switch to the full JSON). */
+export const REPAIR_TEXT_TEMPLATE =
+  `The tool result above reports problems. Fix every reported problem: call ${TEMPLATE_TOOL_NAME} again with corrected ` +
+  `values, or call ${CAD_TOOL_NAME} with the complete corrected model (start from the <current_model> JSON).`
+
 export function isRepairMessage(msg: ChatMessage): boolean {
-  return msg.role === 'user' && !!msg.toolResults?.length && userText(msg) === REPAIR_TEXT
+  if (msg.role !== 'user' || !msg.toolResults?.length) return false
+  const t = splitUserText(userText(msg)).text
+  return t === REPAIR_TEXT || t === REPAIR_TEXT_TEMPLATE
+}
+
+/** True when the repair turn was triggered by the generation audit. */
+export function isAuditRepair(msg: ChatMessage): boolean {
+  return isRepairMessage(msg) && msg.role === 'user' && !!msg.toolResults?.some((r) => r.content.startsWith('AUDIT\n'))
+}
+
+/** Tools through which the model delivers a CAD model. */
+export function isModelTool(name: string): boolean {
+  return name === CAD_TOOL_NAME || name === TEMPLATE_TOOL_NAME
+}
+
+/**
+ * Text of the latest real user request (not repair / nudge turns), without the attached <current_model>.
+ * Used as the reference for the generation audit.
+ */
+export function lastUserRequest(messages: ReadonlyArray<ChatMessage>): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!
+    if (m.role !== 'user' || isRepairMessage(m) || isNudgeMessage(m)) continue
+    const t = splitUserText(userText(m)).text.trim()
+    if (t) return t
+  }
+  return ''
+}
+
+export interface TemplateCall {
+  template: string
+  name?: string
+  params: Array<{ name: string; value: unknown }> | Record<string, unknown>
+}
+
+/**
+ * Parses the input of a use_cad_template call. Tolerant: the input may be a JSON string, the id may come as
+ * "template" / "template_id" / "id", and params may be an array of {name, value}, an object map or a JSON string.
+ */
+export function parseTemplateCall(input: unknown): TemplateCall | { error: string } {
+  let raw = input
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw)
+    } catch (e) {
+      return { error: `input is not valid JSON: ${(e as Error).message}` }
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'input must be an object {template, name, params}' }
+  const o = raw as Record<string, unknown>
+  const id = [o.template, o.template_id, o.templateId, o.id].find((x) => typeof x === 'string' && x.trim()) as string | undefined
+  if (!id) return { error: 'missing "template" (template id)' }
+  let params: unknown = o.params ?? o.parameters ?? o.values ?? []
+  if (typeof params === 'string') {
+    try {
+      params = JSON.parse(params)
+    } catch {
+      return { error: '"params" is not valid JSON' }
+    }
+  }
+  let out: TemplateCall['params']
+  if (Array.isArray(params)) {
+    out = params
+      .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
+      .map((p) => ({ name: String(p.name ?? p.param ?? ''), value: p.value }))
+      .filter((p) => p.name)
+  } else if (params && typeof params === 'object') {
+    out = { ...(params as Record<string, unknown>) }
+  } else {
+    out = []
+  }
+  const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim() : undefined
+  return { template: id.trim(), ...(name ? { name } : {}), params: out }
+}
+
+export function templateErrorResult(toolCallId: string, errors: string[]): ToolResult {
+  return { toolCallId, isError: true, content: `INVALID\n${errors.map((e) => `- template: ${e}`).join('\n')}` }
+}
+
+/** Same format as auditText() in src/kernel/audit.ts (kept here so the renderer does not bundle the kernel). */
+export function auditLines(findings: ReadonlyArray<Pick<AuditFinding, 'code' | 'llm'>>): string {
+  return findings
+    .filter((f) => f.llm)
+    .map((f) => `- [${f.code}] ${f.llm}`)
+    .join('\n')
+}
+
+export function auditResult(toolCallId: string, findings: ReadonlyArray<AuditFinding>): ToolResult {
+  return { toolCallId, isError: true, content: `AUDIT\n${auditLines(findings)}` }
+}
+
+/** Appends "Notes:" (template warnings, non-blocking audit findings) to a tool result. */
+export function withNotes(r: ToolResult, notes: ReadonlyArray<string>): ToolResult {
+  const list = notes.map((n) => n.trim()).filter(Boolean)
+  if (!list.length) return r
+  return { ...r, content: `${r.content}\nNotes:\n${list.map((n) => (n.startsWith('- ') ? n : `- ${n}`)).join('\n')}` }
 }
 
 /** Automatic "call the tool now" follow-up (see TOOL_NUDGE_TEXT). */
@@ -113,7 +217,10 @@ export function ignoredToolResult(call: ToolCall): ToolResult {
   return {
     toolCallId: call.id,
     isError: true,
-    content: `IGNORED\nOnly one ${CAD_TOOL_NAME} call per turn is processed; this call was ignored.`,
+    content:
+      call.name === CAD_TOOL_NAME
+        ? `IGNORED\nOnly one ${CAD_TOOL_NAME} call per turn is processed; this call was ignored.`
+        : `IGNORED\nOnly one model call (${CAD_TOOL_NAME} or ${TEMPLATE_TOOL_NAME}) per turn is processed; this call was ignored.`,
   }
 }
 
@@ -131,10 +238,11 @@ export function completeToolResults(messages: ReadonlyArray<ChatMessage>, pendin
 }
 
 /** Result kind as shown in the UI. */
-export function resultKind(r: ToolResult | undefined): 'ok' | 'invalid' | 'build_errors' | 'cancelled' | 'other' | 'pending' {
+export function resultKind(r: ToolResult | undefined): 'ok' | 'invalid' | 'build_errors' | 'audit' | 'cancelled' | 'other' | 'pending' {
   if (!r) return 'pending'
   const head = r.content.split('\n', 1)[0]
   if (head === 'OK') return 'ok'
+  if (head === 'AUDIT') return 'audit'
   if (head === 'INVALID') return 'invalid'
   if (head === 'BUILD_ERRORS') return 'build_errors'
   if (head === 'CANCELLED') return 'cancelled'

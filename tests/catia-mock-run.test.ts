@@ -11,6 +11,7 @@ import path from 'node:path'
 import { generateScript } from '../src/main/catia/generator'
 import { parseLine } from '../src/main/catia/runner'
 import { EXAMPLES } from '../src/shared/model/examples'
+import { TEMPLATES, instantiateTemplate } from '../src/shared/templates'
 import type { CatiaScriptEvent } from '../src/shared/catia/types'
 
 const isWin = process.platform === 'win32'
@@ -72,4 +73,41 @@ describe.skipIf(!isWin)('generated scripts run against a CATIA mock', () => {
       expect(logErrors, out).toEqual([])
     })
   }
+})
+
+describe.skipIf(!isWin)('template models generate valid CATIA scripts', () => {
+  for (const t of TEMPLATES) {
+    it(t.id, () => {
+      const inst = instantiateTemplate(t.id, {})
+      const model = inst.model!
+      const opts = { target: 'v5' as const, connect: 'attach' as const, createParameters: true, createFormulas: true, applyColors: true }
+      // Macro flavor must compile too (inside-CATIA VBScript).
+      const macro = generateScript({ model, overrides: {}, options: { ...opts, flavor: 'catscript' } })
+      expect(macro).toContain('Sub CATMain()')
+      const { events, report, out } = runWithMock(`tpl-${t.id}`, generateScript({ model, overrides: {}, options: { ...opts, flavor: 'vbs' } }))
+      expect(report.problems, out).toEqual([])
+      expect(events.find((e) => e.t === 'end'), out).toBeTruthy()
+      const typeOf = new Map<string, string>()
+      for (const p of model.parts) for (const f of p.features) typeOf.set(`${p.id}/${f.id}`, f.type)
+      for (const f of events.filter((e): e is Extract<CatiaScriptEvent, { t: 'feature' }> => e.t === 'feature')) {
+        const type = typeOf.get(`${f.part}/${f.feature.split(/[.#]/)[0]!}`)
+        if (!(type && TOPOLOGY.has(type))) expect(f.status, `${f.part}/${f.feature}: ${f.msg}`).toBe('ok')
+      }
+      expect(events.filter((e) => e.t === 'log' && e.level === 'error'), out).toEqual([])
+      if (model.kind === 'assembly') expect(report.positions).toBe(model.instances!.length)
+    })
+  }
+})
+
+describe.skipIf(!isWin)('instance colors reach CATIA', () => {
+  it('colored instance runs cleanly', () => {
+    const ex = EXAMPLES.find((e) => e.id === 'assembly')!
+    const model = structuredClone(ex.model)
+    model.instances!.find((i) => i.id === 'top')!.color = '#2bb3a3'
+    const vbs = generateScript({ model, overrides: {}, options: { target: 'v5', flavor: 'vbs', connect: 'attach', createParameters: true, createFormulas: true, applyColors: true } })
+    expect(vbs).toContain('G_SEL.VisProperties.SetRealColor 43, 179, 163, 1')
+    const { events, report, out } = runWithMock('inst-color', vbs)
+    expect(report.problems, out).toEqual([])
+    expect(events.filter((e) => e.t === 'log' && e.level !== 'info'), out).toEqual([])
+  })
 })

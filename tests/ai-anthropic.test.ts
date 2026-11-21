@@ -123,7 +123,7 @@ function fakeTransports(script: Script, calls: BetaMessageStreamParams[]): AiTra
 function settingsWith(ai: Partial<AppSettings['ai']> = {}): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
-    ai: { ...DEFAULT_SETTINGS.ai, ...ai },
+    ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false, ...ai },
     providers: DEFAULT_SETTINGS.providers.map((p) => ({ ...p, hasApiKey: p.id === 'anthropic' })),
   }
 }
@@ -231,7 +231,7 @@ describe('toAnthropicMessages', () => {
 })
 
 describe('buildAnthropicParams', () => {
-  const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: DEFAULT_SETTINGS.ai }
+  const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false } }
 
   it('uses adaptive summarized thinking, effort, caching, a strict eager tool and auto tool choice', () => {
     const p = buildAnthropicParams({ ...base, model: 'claude-opus-5-5', strict: true, eager: true, fallbacks: true })
