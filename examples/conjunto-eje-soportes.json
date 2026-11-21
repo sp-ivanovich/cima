@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "name": "Conjunto_eje_soportes",
+  "description": "Placa base con dos soportes de rodamiento atornillados y un eje pasante.",
+  "units": "mm",
+  "kind": "assembly",
+  "parameters": [
+    { "name": "plate_t", "value": 15, "unit": "mm", "min": 8, "max": 30, "step": 1, "description": "Espesor de la placa base" },
+    { "name": "block_span", "value": 220, "unit": "mm", "min": 120, "max": 400, "step": 5, "description": "Distancia entre soportes" },
+    { "name": "block_L", "value": 140, "unit": "mm", "min": 90, "max": 200, "step": 1, "description": "Longitud de la base del soporte" },
+    { "name": "axis_h", "value": 55, "unit": "mm", "min": 35, "max": 100, "step": 1, "description": "Altura del eje sobre la placa" },
+    { "name": "shaft_d", "value": 35, "unit": "mm", "min": 15, "max": 60, "step": 0.5, "description": "Diámetro del eje / alojamiento" },
+    { "name": "shaft_L", "value": 360, "unit": "mm", "min": 150, "max": 600, "step": 5, "description": "Longitud del eje" }
+  ],
+  "parts": [
+    {
+      "id": "base_plate",
+      "name": "Placa_base",
+      "material": "Acero S275",
+      "color": "#8a94a6",
+      "parameters": [
+        { "name": "plate_L", "value": 0, "unit": "mm", "description": "Longitud de la placa", "expression": "block_span + 100" },
+        { "name": "plate_W", "value": 170, "unit": "mm", "min": 100, "max": 260, "step": 5, "description": "Anchura de la placa" },
+        { "name": "tap_d", "value": 8.5, "unit": "mm", "min": 5, "max": 14, "step": 0.1, "description": "Taladro roscado (M10)" }
+      ],
+      "features": [
+        {
+          "id": "plate",
+          "name": "Placa",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "XY" },
+            "profiles": [{ "type": "rectangle", "center": [0, 0], "width": "plate_L", "height": "plate_W", "cornerRadius": 10 }]
+          },
+          "length": "plate_t"
+        },
+        {
+          "id": "block_holes",
+          "name": "Taladros soportes",
+          "type": "hole",
+          "plane": { "type": "origin", "base": "XY", "offset": "plate_t" },
+          "positions": [["-block_span/2", "-(block_L/2 - 16)"]],
+          "repeat": { "type": "linear", "count": 2, "step": ["block_span", 0], "count2": 2, "step2": [0, "block_L - 32"] },
+          "diameter": "tap_d",
+          "depth": 12,
+          "thread": { "size": "M10", "depth": 10 }
+        },
+        {
+          "id": "corner_holes",
+          "name": "Taladros anclaje placa",
+          "type": "hole",
+          "plane": { "type": "origin", "base": "XY", "offset": "plate_t" },
+          "positions": [["-plate_L/2 + 20", "-plate_W/2 + 20"]],
+          "repeat": { "type": "linear", "count": 2, "step": ["plate_L - 40", 0], "count2": 2, "step2": [0, "plate_W - 40"] },
+          "diameter": 13.5,
+          "throughAll": true
+        }
+      ]
+    },
+    {
+      "id": "pillow_block",
+      "name": "Soporte_rodamiento",
+      "material": "Aluminio 6082-T6",
+      "color": "#7fa7d9",
+      "parameters": [
+        { "name": "base_W", "value": 50, "unit": "mm", "min": 30, "max": 90, "step": 1, "description": "Anchura de la base (Y)" },
+        { "name": "base_T", "value": 12, "unit": "mm", "min": 6, "max": 25, "step": 0.5, "description": "Espesor de la base" },
+        { "name": "housing_d", "value": 62, "unit": "mm", "min": 40, "max": 100, "step": 1, "description": "Diámetro exterior del alojamiento" },
+        { "name": "housing_w", "value": 36, "unit": "mm", "min": 20, "max": 60, "step": 1, "description": "Anchura del alojamiento" },
+        { "name": "bolt_d", "value": 11, "unit": "mm", "min": 6, "max": 18, "step": 0.5, "description": "Taladro de anclaje (M10)" },
+        { "name": "bolt_x", "value": 0, "unit": "mm", "description": "Posición de los taladros", "expression": "block_L/2 - 16" },
+        { "name": "rib_t", "value": 8, "unit": "mm", "min": 4, "max": 15, "step": 0.5, "description": "Espesor de los nervios" }
+      ],
+      "features": [
+        {
+          "id": "base",
+          "name": "Base",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "XY" },
+            "profiles": [{ "type": "rectangle", "center": [0, 0], "width": "block_L", "height": "base_W", "cornerRadius": 6 }]
+          },
+          "length": "base_T"
+        },
+        {
+          "id": "web",
+          "name": "Alma",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "ZX" },
+            "profiles": [{ "type": "rectangle", "center": ["(base_T + axis_h)/2", 0], "width": "axis_h - base_T", "height": "housing_d" }]
+          },
+          "length": "housing_w",
+          "direction": "symmetric"
+        },
+        {
+          "id": "housing",
+          "name": "Alojamiento",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "ZX" },
+            "profiles": [{ "type": "circle", "center": ["axis_h", 0], "diameter": "housing_d" }]
+          },
+          "length": "housing_w",
+          "direction": "symmetric"
+        },
+        {
+          "id": "ribs",
+          "name": "Nervios",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "YZ" },
+            "profiles": [
+              { "type": "polygon", "points": [["housing_w/2", "base_T"], ["base_W/2", "base_T"], ["housing_w/2", "axis_h - 6"]] },
+              { "type": "polygon", "points": [["-housing_w/2", "base_T"], ["-housing_w/2", "axis_h - 6"], ["-base_W/2", "base_T"]] }
+            ]
+          },
+          "length": "rib_t",
+          "direction": "symmetric"
+        },
+        {
+          "id": "bore",
+          "name": "Alojamiento eje",
+          "type": "pocket",
+          "sketch": {
+            "plane": { "type": "origin", "base": "ZX" },
+            "profiles": [{ "type": "circle", "center": ["axis_h", 0], "diameter": "shaft_d" }]
+          },
+          "throughAll": true,
+          "direction": "symmetric"
+        },
+        {
+          "id": "anchor_holes",
+          "name": "Taladros de anclaje",
+          "type": "hole",
+          "plane": { "type": "origin", "base": "XY", "offset": "base_T" },
+          "positions": [["-bolt_x", 0], ["bolt_x", 0]],
+          "diameter": "bolt_d",
+          "throughAll": true,
+          "kind": "counterbored",
+          "headDiameter": "bolt_d + 7",
+          "headDepth": 4
+        }
+      ]
+    },
+    {
+      "id": "shaft",
+      "name": "Eje",
+      "material": "Acero C45",
+      "color": "#c9a45c",
+      "parameters": [
+        { "name": "end_chamfer", "value": 1.5, "unit": "mm", "min": 0.5, "max": 4, "step": 0.5, "description": "Chaflán de los extremos" }
+      ],
+      "features": [
+        {
+          "id": "body",
+          "name": "Cuerpo",
+          "type": "shaft",
+          "sketch": {
+            "plane": { "type": "origin", "base": "ZX" },
+            "profiles": [{ "type": "polygon", "points": [[0, 0], [0, "shaft_d/2"], ["shaft_L", "shaft_d/2"], ["shaft_L", 0]] }]
+          },
+          "axis": "u"
+        },
+        {
+          "id": "chamfers",
+          "name": "Chaflanes",
+          "type": "chamfer",
+          "edges": { "curve": "circle", "radius": "shaft_d/2" },
+          "distance": "end_chamfer"
+        }
+      ]
+    }
+  ],
+  "instances": [
+    { "id": "plate", "part": "base_plate", "name": "Placa base", "position": [0, 0, 0], "fixed": true },
+    {
+      "id": "block_left",
+      "part": "pillow_block",
+      "name": "Soporte izquierdo",
+      "position": ["-block_span/2", 0, "plate_t"],
+      "rotations": [{ "axis": "Z", "angle": 90 }]
+    },
+    {
+      "id": "block_right",
+      "part": "pillow_block",
+      "name": "Soporte derecho",
+      "position": ["block_span/2", 0, "plate_t"],
+      "rotations": [{ "axis": "Z", "angle": 90 }]
+    },
+    {
+      "id": "shaft",
+      "part": "shaft",
+      "name": "Eje",
+      "position": ["-shaft_L/2", 0, "plate_t + axis_h"],
+      "rotations": [{ "axis": "Y", "angle": 90 }]
+    }
+  ]
+}
