@@ -28,6 +28,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions/completions'
 import {
+  TOOL_NUDGE_TEXT,
   CAD_TOOL_NAME,
   type AssistantMessage,
   type ChatMessage,
@@ -228,6 +229,15 @@ export interface OpenAIRequestOptions {
   tools: boolean
   reasoning: boolean
   streamUsage: boolean
+  /** Force tool_choice "required" (default: only when the last user message is the tool nudge). */
+  forceTool?: boolean
+}
+
+/** True when the last message is the renderer's automatic "call the tool now" follow-up. */
+export function isToolNudge(messages: ChatMessage[]): boolean {
+  const last = messages[messages.length - 1]
+  if (!last || last.role !== 'user') return false
+  return last.content.some((p) => p.type === 'text' && p.text.startsWith(TOOL_NUDGE_TEXT))
 }
 
 export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreateParamsStreaming {
@@ -240,6 +250,8 @@ export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreate
   if (o.tools) {
     params.tools = [buildOpenAITool(o.kind, o.strict)]
     if (o.kind === 'openai') params.parallel_tool_calls = false
+    // After a text-only design answer the renderer nudges the model; force the tool on that turn.
+    if (o.forceTool ?? isToolNudge(o.messages)) params.tool_choice = 'required'
   }
   if (o.kind === 'openai') params.prompt_cache_key = 'cima-cad-v1'
   if (o.reasoning && supportsReasoningEffort(o.kind, o.model)) params.reasoning_effort = mapReasoningEffort(o.ai.effort)
@@ -437,12 +449,14 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
   let reasoning = !quirks.has('no-reasoning', provider.id, model)
   let streamUsage = kind !== 'openai-compatible' && !quirks.has('no-stream-usage', provider.id, model)
 
+  let forceTool = isToolNudge(ctx.request.messages) && !quirks.has('no-tool-choice', provider.id, model)
+
   emit({ type: 'start', model })
 
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const mapper = new OpenAIStreamMapper(emit, settings.ai.showThinking)
     try {
-      const params = buildOpenAIParams({ kind, model, messages: ctx.request.messages, ai: settings.ai, strict, tools, reasoning, streamUsage })
+      const params = buildOpenAIParams({ kind, model, messages: ctx.request.messages, ai: settings.ai, strict, tools, reasoning, streamUsage, forceTool })
       const stream = await transport.stream(params, { signal })
       for await (const chunk of stream) mapper.handle(chunk)
       if (signal.aborted) throw new APIUserAbortError()
@@ -455,6 +469,12 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
       }
       if (!mapper.started && (err instanceof BadRequestError || err instanceof UnprocessableEntityError || err instanceof NotFoundError)) {
         const text = errorText(err)
+        if (forceTool && /tool_choice|required/i.test(text)) {
+          // Server does not support forcing the tool: rely on the nudge text alone.
+          forceTool = false
+          quirks.set('no-tool-choice', provider.id, model)
+          continue
+        }
         if (tools && looksLikeNoToolsSupport(text)) {
           tools = false
           quirks.set('no-tools', provider.id, model)

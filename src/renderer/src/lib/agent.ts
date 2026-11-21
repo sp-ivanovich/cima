@@ -7,7 +7,7 @@
  *   OK\nModel built: ...                       (isError: false) -> loop stops
  */
 import type { ChatContentPart, ChatMessage, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
-import { CAD_TOOL_NAME } from '../../../shared/ai/types'
+import { CAD_TOOL_NAME, TOOL_NUDGE_TEXT } from '../../../shared/ai/types'
 import type { Issue } from '@shared/model/validate'
 import type { CadModel } from '@shared/model/schema'
 import type { BuildResponse } from '../kernel/protocol'
@@ -42,6 +42,24 @@ export function userText(msg: UserMessage): string {
 
 export function isRepairMessage(msg: ChatMessage): boolean {
   return msg.role === 'user' && !!msg.toolResults?.length && userText(msg) === REPAIR_TEXT
+}
+
+/** Automatic "call the tool now" follow-up (see TOOL_NUDGE_TEXT). */
+export function isNudgeMessage(msg: ChatMessage): boolean {
+  return msg.role === 'user' && userText(msg).startsWith(TOOL_NUDGE_TEXT)
+}
+
+/**
+ * True when an assistant answer without tool call looks like a finished design description rather than
+ * a clarifying question for the user (in that case the renderer nudges the model to emit the model).
+ */
+export function looksLikeDesignWithoutModel(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 40) return false
+  const lastPart = t.slice(-300)
+  // Clarifying questions end with "?" or contain an opening "¿" near the end.
+  if (/[?？]\s*$/.test(t) || /¿[^¿]*\?/.test(lastPart)) return false
+  return true
 }
 
 export function invalidResult(toolCallId: string, issues: Issue[]): ToolResult {

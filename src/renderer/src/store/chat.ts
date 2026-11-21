@@ -18,11 +18,13 @@ import type {
   UserMessage,
   AssistantMessage,
 } from '@shared/ai/types'
-import { CAD_TOOL_NAME } from '@shared/ai/types'
+import { CAD_TOOL_NAME, TOOL_NUDGE_TEXT } from '@shared/ai/types'
 import { validateModel } from '@shared/model/validate'
 import { cima } from '../lib/bridge'
 import {
   REPAIR_TEXT,
+  isNudgeMessage,
+  looksLikeDesignWithoutModel,
   buildErrorsResult,
   buildFailures,
   cancelledResult,
@@ -149,6 +151,22 @@ export const useChat = create<ChatState>((set, get) => {
       notice({ kind: 'warning', text: 'El modelo devolvió una respuesta vacía.', retry: true })
     }
     if (!calls.length) {
+      // Some models (e.g. "lite" ones) describe the design and stop without emitting it: insist once,
+      // the provider layer forces the tool call on that follow-up where supported.
+      const lastUser = [...get().messages].reverse().find((m) => m.role === 'user')
+      const alreadyNudged = !!lastUser && isNudgeMessage(lastUser)
+      if (stored && stopReason === 'end_turn' && !alreadyNudged && looksLikeDesignWithoutModel(message.text)) {
+        append({ role: 'user', content: [{ type: 'text', text: TOOL_NUDGE_TEXT }] })
+        await runTurn()
+        return
+      }
+      if (stored && alreadyNudged) {
+        notice({
+          kind: 'warning',
+          text: 'La IA no ha entregado el modelo 3D. Prueba a pedirlo de nuevo («genera el modelo») o usa un modelo más capaz.',
+          retry: true,
+        })
+      }
       set({ busy: false, repairing: 0 })
       return
     }

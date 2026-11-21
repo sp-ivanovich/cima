@@ -6,7 +6,7 @@ import { useChat, type Notice, type PendingImage } from '../store/chat'
 import { useModel, type UiVersion } from '../store/model'
 import { activeProvider, providerReady, useSettings } from '../store/settings'
 import { toast, useUi } from '../store/ui'
-import { isRepairMessage, resultKind, splitUserText, userText } from '../lib/agent'
+import { isNudgeMessage, isRepairMessage, resultKind, splitUserText, userText } from '../lib/agent'
 import { loadExample } from '../lib/actions'
 import { fmtBytes } from '../lib/params'
 import { uid } from '../lib/labels'
@@ -494,7 +494,19 @@ export function ChatPanel() {
     messages.forEach((m, i) => {
       out.push(...noticesAt(i))
       if (m.role === 'user') {
-        out.push(isRepairMessage(m) ? <RepairRow key={i} msg={m} /> : <UserBubble key={i} msg={m} />)
+        out.push(
+          isRepairMessage(m) ? (
+            <RepairRow key={i} msg={m} />
+          ) : isNudgeMessage(m) ? (
+            <div key={i} className="repair-row">
+              <span className="repair-head">
+                <Icon name="refresh" size={12} /> La IA no entregó el modelo: CIMA se lo ha pedido automáticamente
+              </span>
+            </div>
+          ) : (
+            <UserBubble key={i} msg={m} />
+          ),
+        )
       } else {
         const next = messages[i + 1]
         const results = next && next.role === 'user' ? (next.toolResults ?? []) : i === messages.length - 1 ? pending : []
@@ -515,7 +527,9 @@ export function ChatPanel() {
     <div className="chat-panel">
       <div className="panel-header">
         <span className="panel-title">Asistente</span>
-        <span className="muted small">{countLabel(messages.filter((m) => m.role === 'user' && !isRepairMessage(m)).length)}</span>
+        <span className="muted small">
+          {countLabel(messages.filter((m) => m.role === 'user' && !isRepairMessage(m) && !isNudgeMessage(m)).length)}
+        </span>
       </div>
       <div
         className={`chat-list ${empty ? 'is-empty' : ''}`}

@@ -102,3 +102,11 @@ export type ChatStreamEvent =
 
 /** Name of the single tool through which the LLM emits a CIMA model. */
 export const CAD_TOOL_NAME = 'emit_cad_model'
+
+/**
+ * Automatic follow-up sent by the renderer when the model described a design but did not call the
+ * tool. Providers that support it force the tool call on the request whose last user message is this text.
+ */
+export const TOOL_NUDGE_TEXT =
+  `You described the design but did not call ${CAD_TOOL_NAME}. Call ${CAD_TOOL_NAME} now with the COMPLETE model ` +
+  '(all parameters, parts and features). Do not answer with text only.'

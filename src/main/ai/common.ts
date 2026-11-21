@@ -25,7 +25,7 @@ export class SessionQuirks {
   }
 }
 
-export type QuirkFlag = 'no-strict' | 'no-fallbacks' | 'no-tools' | 'no-reasoning' | 'no-stream-usage' | 'no-eager-streaming'
+export type QuirkFlag = 'no-strict' | 'no-fallbacks' | 'no-tools' | 'no-reasoning' | 'no-stream-usage' | 'no-eager-streaming' | 'no-tool-choice'
 
 export interface ProviderRunContext {
   request: ChatRequest
