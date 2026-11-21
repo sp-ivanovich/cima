@@ -7,6 +7,7 @@ import { StatusBar } from './components/StatusBar'
 import { SettingsModal } from './components/SettingsModal'
 import { ConfirmDialog, Toasts } from './components/Modal'
 import { HelpOverlay } from './help/HelpOverlay'
+import { SplashScreen } from './branding/Brand'
 import { useSettings } from './store/settings'
 import { startKernel } from './store/model'
 import { startChatEvents } from './store/chat'
@@ -104,6 +105,7 @@ export function App() {
       <SettingsModal />
       <ConfirmDialog />
       <Toasts />
+      <SplashScreen />
     </div>
   )
 }

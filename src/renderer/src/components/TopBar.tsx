@@ -5,6 +5,7 @@ import { useCatia } from '../store/catia'
 import { useUi } from '../store/ui'
 import { exportAs, newProject, openProject, saveProject, type ExportKind } from '../lib/actions'
 import { Icon } from './Icon'
+import { AirbusLogo } from '../branding/Brand'
 import logoUrl from '../assets/logo.png'
 
 const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
@@ -89,6 +90,9 @@ export function TopBar() {
       </div>
       <ExportMenu />
       <div className="spacer" />
+      <div className="topbar-brand" title="Airbus Defence & Space · Métodos, Procesos y Herramientas CAD">
+        <AirbusLogo height={16} />
+      </div>
       <button className="tb-btn icon" onClick={() => openHelp(true)} data-tip="Ayuda (F1)" data-tip-pos="bottom-end" aria-label="Ayuda">
         <Icon name="help" />
       </button>

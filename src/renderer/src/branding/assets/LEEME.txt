@@ -1,0 +1,8 @@
+Coloca aquí el logotipo OFICIAL de Airbus en blanco (fondo transparente), obtenido del portal de marca
+corporativo, con uno de estos nombres:
+
+  airbus-logo.svg   (preferido: se ve nítido a cualquier tamaño)
+  airbus-logo.png   (mínimo 800 px de ancho)
+
+Después recompila la aplicación (npm run dist). Se usa en la pantalla de bienvenida y en la cabecera.
+Mientras no exista el archivo, CIMA muestra la palabra "AIRBUS" en texto como sustituto.

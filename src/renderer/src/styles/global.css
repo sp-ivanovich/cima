@@ -2856,3 +2856,87 @@ input[type='range']:focus {
   text-align: center;
   padding-top: 30px;
 }
+
+/* ------------------------------------------------------------------ branding / splash */
+
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 10px;
+  margin-right: 4px;
+  border-right: 1px solid var(--line-2, #3b3b3b);
+  height: 22px;
+  color: #fff;
+  opacity: 0.92;
+  user-select: none;
+}
+.brand-wordmark {
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #fff;
+  white-space: nowrap;
+}
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 40%, rgba(40, 90, 200, 0.28), transparent 70%),
+    linear-gradient(180deg, #0a1633 0%, #050b1c 100%);
+  color: #fff;
+  cursor: default;
+  opacity: 1;
+  transition: opacity 0.5s ease;
+}
+.splash-fade {
+  opacity: 0;
+  pointer-events: none;
+}
+.splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: splash-in 0.9s ease-out both;
+}
+.splash-logo {
+  margin-bottom: 40px;
+}
+.splash-content .brand-wordmark.splash-logo {
+  letter-spacing: 0.18em;
+}
+.splash-division {
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.splash-department {
+  margin-top: 14px;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
+}
+.splash-footer {
+  position: absolute;
+  bottom: 28px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.45);
+}
+@keyframes splash-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
