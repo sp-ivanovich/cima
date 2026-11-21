@@ -1,5 +1,21 @@
+# Dependencias y salidas de compilación (se regeneran con npm install / npm run dist)
 node_modules/
 out/
 release/
+dist/
+.vite/
 *.log
-smoke.png
+*.tsbuildinfo
+
+# Capturas de las pruebas de humo
+smoke*.png
+
+# Logotipo oficial de Airbus: marca registrada, no se publica en el repositorio.
+# Se coloca a mano en cada equipo (ver src/renderer/src/branding/assets/LEEME.txt).
+src/renderer/src/branding/assets/airbus-logo.*
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

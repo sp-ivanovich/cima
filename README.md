@@ -96,6 +96,31 @@ que la pieza quede consistente.
 - Las cotas de los bocetos se escriben como valores numéricos (las fórmulas se aplican a las cotas de
   las operaciones: longitudes, profundidades, diámetros, radios, espesores, ángulos).
 
+## Montarlo en otro equipo (desde GitHub)
+
+```powershell
+git clone https://github.com/sp-ivanovich/cima.git
+```
+
+```powershell
+cd cima; npm ci
+```
+
+```powershell
+npm run dist
+```
+
+El instalador (`CIMA-Setup-<versión>.exe`) y el portable (`CIMA-<versión>-portable.exe`) quedan en
+`release/`. El repositorio no incluye ejecutables ni `node_modules`: `npm ci` instala las versiones
+exactas de `package-lock.json` y `npm run dist` compila y empaqueta. La primera vez electron-builder
+descarga Electron y NSIS (requiere Internet).
+
+- **Logotipo de Airbus**: no está en el repositorio (marca registrada). Copia el logo oficial blanco a
+  `src/renderer/src/branding/assets/airbus-logo.svg` (o `.png`) antes de `npm run dist`; sin él se
+  muestra el texto «AIRBUS».
+- **Modelo de prueba**: `examples/soporte-rodamiento.json` se puede pegar en la pestaña **JSON** →
+  «Validar» → «Aplicar».
+
 ## Desarrollo
 
 Requisitos: Windows 10/11 x64, **Node.js ≥ 22.12** (con Node 22.11 ejecuta antes

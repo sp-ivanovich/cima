@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "name": "Soporte_rodamiento",
+  "description": "Soporte de rodamiento tipo puente con base atornillable, alojamiento cilíndrico y nervios.",
+  "units": "mm",
+  "kind": "part",
+  "parameters": [],
+  "parts": [
+    {
+      "id": "pillow_block",
+      "name": "Soporte_rodamiento",
+      "material": "Aluminio 6082-T6",
+      "color": "#7fa7d9",
+      "parameters": [
+        {
+          "name": "base_L",
+          "value": 140,
+          "unit": "mm",
+          "min": 90,
+          "max": 220,
+          "step": 1,
+          "description": "Longitud de la base (X)"
+        },
+        {
+          "name": "base_W",
+          "value": 50,
+          "unit": "mm",
+          "min": 30,
+          "max": 90,
+          "step": 1,
+          "description": "Anchura de la base (Y)"
+        },
+        {
+          "name": "base_T",
+          "value": 12,
+          "unit": "mm",
+          "min": 6,
+          "max": 25,
+          "step": 0.5,
+          "description": "Espesor de la base"
+        },
+        {
+          "name": "axis_h",
+          "value": 55,
+          "unit": "mm",
+          "min": 35,
+          "max": 100,
+          "step": 1,
+          "description": "Altura del eje"
+        },
+        {
+          "name": "housing_d",
+          "value": 62,
+          "unit": "mm",
+          "min": 40,
+          "max": 100,
+          "step": 1,
+          "description": "Diámetro exterior del alojamiento"
+        },
+        {
+          "name": "housing_w",
+          "value": 36,
+          "unit": "mm",
+          "min": 20,
+          "max": 60,
+          "step": 1,
+          "description": "Anchura del alojamiento (Y)"
+        },
+        {
+          "name": "bore_d",
+          "value": 35,
+          "unit": "mm",
+          "min": 15,
+          "max": 70,
+          "step": 0.5,
+          "description": "Diámetro del alojamiento del rodamiento"
+        },
+        {
+          "name": "bolt_d",
+          "value": 11,
+          "unit": "mm",
+          "min": 6,
+          "max": 18,
+          "step": 0.5,
+          "description": "Diámetro de taladros de anclaje (M10)"
+        },
+        {
+          "name": "bolt_x",
+          "value": 0,
+          "unit": "mm",
+          "description": "Posición X de los taladros",
+          "expression": "base_L/2 - 16"
+        },
+        {
+          "name": "rib_t",
+          "value": 8,
+          "unit": "mm",
+          "min": 4,
+          "max": 15,
+          "step": 0.5,
+          "description": "Espesor de los nervios"
+        }
+      ],
+      "features": [
+        {
+          "id": "base",
+          "name": "Base",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "XY"
+            },
+            "profiles": [
+              {
+                "type": "rectangle",
+                "center": [
+                  0,
+                  0
+                ],
+                "width": "base_L",
+                "height": "base_W",
+                "cornerRadius": 6
+              }
+            ]
+          },
+          "length": "base_T"
+        },
+        {
+          "id": "web",
+          "name": "Alma",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "rectangle",
+                "center": [
+                  "(base_T + axis_h)/2",
+                  0
+                ],
+                "width": "axis_h - base_T",
+                "height": "housing_d"
+              }
+            ]
+          },
+          "length": "housing_w",
+          "direction": "symmetric"
+        },
+        {
+          "id": "housing",
+          "name": "Alojamiento",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "circle",
+                "center": [
+                  "axis_h",
+                  0
+                ],
+                "diameter": "housing_d"
+              }
+            ]
+          },
+          "length": "housing_w",
+          "direction": "symmetric"
+        },
+        {
+          "id": "ribs",
+          "name": "Nervios",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "YZ"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "housing_w/2",
+                    "base_T"
+                  ],
+                  [
+                    "base_W/2",
+                    "base_T"
+                  ],
+                  [
+                    "housing_w/2",
+                    "axis_h - 6"
+                  ]
+                ]
+              },
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "-housing_w/2",
+                    "base_T"
+                  ],
+                  [
+                    "-housing_w/2",
+                    "axis_h - 6"
+                  ],
+                  [
+                    "-base_W/2",
+                    "base_T"
+                  ]
+                ]
+              }
+            ]
+          },
+          "length": "rib_t",
+          "direction": "symmetric"
+        },
+        {
+          "id": "bore",
+          "name": "Alojamiento rodamiento",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "circle",
+                "center": [
+                  "axis_h",
+                  0
+                ],
+                "diameter": "bore_d"
+              }
+            ]
+          },
+          "throughAll": true,
+          "direction": "symmetric"
+        },
+        {
+          "id": "anchor_holes",
+          "name": "Taladros de anclaje",
+          "type": "hole",
+          "plane": {
+            "type": "origin",
+            "base": "XY",
+            "offset": "base_T"
+          },
+          "positions": [
+            [
+              "-bolt_x",
+              0
+            ],
+            [
+              "bolt_x",
+              0
+            ]
+          ],
+          "diameter": "bolt_d",
+          "throughAll": true,
+          "kind": "counterbored",
+          "headDiameter": "bolt_d + 7",
+          "headDepth": 4
+        },
+        {
+          "id": "bore_chamfer",
+          "name": "Chaflán alojamiento",
+          "type": "chamfer",
+          "edges": {
+            "curve": "circle",
+            "radius": "bore_d/2"
+          },
+          "distance": 1
+        }
+      ]
+    }
+  ]
+}
