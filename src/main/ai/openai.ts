@@ -169,13 +169,20 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
         pending = (replay.tool_calls ?? []).map((t) => t.id)
         continue
       }
-      const toolCalls: ChatCompletionMessageFunctionToolCall[] = (m.toolCalls ?? []).map((tc) => ({
-        id: sanitizeToolId(tc.id, OPENAI_ID_MAX),
-        type: 'function',
-        function: { name: tc.name, arguments: argumentsString(tc.input) },
-      }))
-      if (!m.text.trim() && toolCalls.length === 0) continue
-      const msg: ChatCompletionAssistantMessageParam = { role: 'assistant', content: m.text.trim() ? m.text : null }
+      // Models that arrived as text (synthetic calls) go back as text, not as function calls.
+      const textCalls = (m.toolCalls ?? []).filter((tc) => tc.id.startsWith('call_text'))
+      const toolCalls: ChatCompletionMessageFunctionToolCall[] = (m.toolCalls ?? [])
+        .filter((tc) => !tc.id.startsWith('call_text'))
+        .map((tc) => ({
+          id: sanitizeToolId(tc.id, OPENAI_ID_MAX),
+          type: 'function',
+          function: { name: tc.name, arguments: argumentsString(tc.input) },
+        }))
+      const content = [m.text.trim() ? m.text : '', ...textCalls.map((tc) => '```json\n' + argumentsString(tc.input) + '\n```')]
+        .filter(Boolean)
+        .join('\n\n')
+      if (!content && toolCalls.length === 0) continue
+      const msg: ChatCompletionAssistantMessageParam = { role: 'assistant', content: content || null }
       if (toolCalls.length > 0) msg.tool_calls = toolCalls
       out.push(msg)
       pending = toolCalls.map((t) => t.id)
@@ -358,8 +365,11 @@ export class OpenAIStreamMapper {
     const message: AssistantMessage = { role: 'assistant', text }
     if (this.showThinking && this.reasoning) message.thinking = this.reasoning
     if (toolCalls.length > 0) message.toolCalls = toolCalls
-    const rawMsg: ChatCompletionAssistantMessageParam = { role: 'assistant', content: text || null }
-    if (calls.length > 0) {
+    // A model written as text (synthetic tool call) is replayed as that same text, never as a function call:
+    // providers such as Gemini 3 reject replayed function calls they did not issue (thought signatures).
+    // Its tool result then travels as a "Tool result:" text in the next user message.
+    const rawMsg: ChatCompletionAssistantMessageParam = { role: 'assistant', content: (synthetic ? this.text : text) || null }
+    if (calls.length > 0 && !synthetic) {
       rawMsg.tool_calls = calls.map(
         (c) => ({ ...c.extra, id: c.id, type: 'function', function: { name: c.name || CAD_TOOL_NAME, arguments: c.args } }) as ChatCompletionMessageFunctionToolCall,
       )
@@ -449,7 +459,12 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
   let reasoning = !quirks.has('no-reasoning', provider.id, model)
   let streamUsage = kind !== 'openai-compatible' && !quirks.has('no-stream-usage', provider.id, model)
 
-  let forceTool = isToolNudge(ctx.request.messages) && !quirks.has('no-tool-choice', provider.id, model)
+  // Nudge turn (the model described a design without emitting it): force the tool call. Servers that
+  // cannot force it (e.g. Gemini: "schema produces a constraint that has too many states") get the
+  // request without tools instead, so the model writes the JSON in a fenced block (text fallback).
+  const nudge = isToolNudge(ctx.request.messages)
+  let forceTool = nudge && tools && !quirks.has('no-tool-choice', provider.id, model)
+  if (nudge && quirks.has('no-tool-choice', provider.id, model)) tools = false
 
   emit({ type: 'start', model })
 
@@ -469,9 +484,11 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
       }
       if (!mapper.started && (err instanceof BadRequestError || err instanceof UnprocessableEntityError || err instanceof NotFoundError)) {
         const text = errorText(err)
-        if (forceTool && /tool_choice|required/i.test(text)) {
-          // Server does not support forcing the tool: rely on the nudge text alone.
+        if (forceTool) {
+          // The server cannot force the tool (unsupported tool_choice, or constrained decoding of the large
+          // CAD schema rejected): retry this nudge turn without tools -> JSON in a fenced text block.
           forceTool = false
+          tools = false
           quirks.set('no-tool-choice', provider.id, model)
           continue
         }

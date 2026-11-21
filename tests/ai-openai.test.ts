@@ -7,7 +7,7 @@ import { extractModelFromText } from '../src/main/ai/extract'
 import { createAiServiceWithTransports, type AiTransports } from '../src/main/ai'
 import { NO_TOOLS_ADDENDUM, SYSTEM_PROMPT } from '../src/main/ai/prompt'
 import { cadToolSchema } from '../src/main/ai/schema'
-import { CAD_TOOL_NAME, type ChatMessage, type ChatStreamEvent, type ProviderConfig } from '../src/shared/ai/types'
+import { CAD_TOOL_NAME, TOOL_NUDGE_TEXT, type ChatMessage, type ChatStreamEvent, type ProviderConfig } from '../src/shared/ai/types'
 import { EXAMPLE_ASSEMBLY, EXAMPLE_FLANGE } from '../src/shared/model/examples'
 import { DEFAULT_SETTINGS, type AppSettings } from '../src/shared/settings'
 
@@ -309,6 +309,46 @@ describe('OpenAI-compatible streaming chat', () => {
     expect(calls2[1]!.tools).toBeUndefined()
     expect(calls2[1]!.messages[1]).toEqual({ role: 'system', content: NO_TOOLS_ADDENDUM })
     expect(doneOf(events2).message.text).toBe('hola')
+  })
+
+  it('nudge turn: when Gemini cannot force the tool ("too many states"), retries without tools and extracts the JSON', async () => {
+    const calls: ChatCompletionCreateParamsStreaming[] = []
+    const text = `Aquí está.\n\`\`\`json\n${JSON.stringify(EXAMPLE_FLANGE)}\n\`\`\``
+    const messages: ChatMessage[] = [
+      { role: 'user', content: [{ type: 'text', text: 'Una brida' }] },
+      { role: 'assistant', text: 'He diseñado una brida de 160 mm con seis taladros.' },
+      { role: 'user', content: [{ type: 'text', text: TOOL_NUDGE_TEXT }] },
+    ]
+    const events = await runChat(
+      fakeTransports((p) => {
+        if (p.tool_choice === 'required') {
+          return {
+            chunks: [],
+            throwFirst: APIError.generate(400, { error: { message: 'The specified schema produces a constraint that has too many states for serving.' } }, undefined, new Headers()),
+          }
+        }
+        return { chunks: [...splitArgs(text, 80).map((c) => chunk({ content: c })), chunk({}, 'stop')] }
+      }, calls),
+      'gemini',
+      { messages },
+    )
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.tool_choice).toBe('required')
+    expect(calls[1]!.tools).toBeUndefined()
+    expect(calls[1]!.messages[1]).toEqual({ role: 'system', content: NO_TOOLS_ADDENDUM })
+    const done = doneOf(events)
+    expect(done.message.toolCalls![0]!.input).toEqual(EXAMPLE_FLANGE)
+    // The model written as text is replayed as text, never as a function call Gemini did not issue.
+    const raw = done.message.raw!.content as { tool_calls?: unknown; content: string }
+    expect(raw.tool_calls).toBeUndefined()
+    expect(raw.content).toContain('```json')
+    const replay = toOpenAIMessages([...messages, done.message, { role: 'user', content: [{ type: 'text', text: 'más alta' }], toolResults: [{ toolCallId: done.message.toolCalls![0]!.id, content: 'OK', isError: false }] }], {
+      kind: 'gemini',
+      model: 'other-model',
+      tools: true,
+    })
+    expect(replay.some((m) => m.role === 'tool')).toBe(false)
+    expect(JSON.stringify(replay.at(-1))).toContain('Tool result')
   })
 
   it('maps errors and content filter, cancels cleanly', async () => {
