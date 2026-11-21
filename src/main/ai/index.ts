@@ -32,7 +32,7 @@ export interface AiTransports {
   openai: OpenAITransportFactory
 }
 
-export const TEST_TIMEOUT_MS = 20_000
+export const TEST_TIMEOUT_MS = 60_000
 
 export function createAiService(deps: AiServiceDeps): AiService {
   return createAiServiceWithTransports(deps, { anthropic: sdkAnthropicTransport, openai: sdkOpenAITransport })

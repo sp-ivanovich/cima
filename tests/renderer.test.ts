@@ -158,3 +158,19 @@ describe('slider ranges', () => {
     expect(fmt(-0.0001)).toBe('0')
   })
 })
+
+describe('placed bounds', () => {
+  it('applies placements (rotation + translation) to part boxes', async () => {
+    const { placedBounds } = await import('../src/renderer/src/lib/bounds')
+    const b = placedBounds({
+      parts: [{ partId: 'p', features: [], volume: 1, mesh: null, bbox: [[0, 0, 0], [10, 20, 30]] }],
+      placements: [
+        { instanceId: 'a', partId: 'p', name: 'a', transform: identity },
+        // 90° about Z, moved +100 in X
+        { instanceId: 'b', partId: 'p', name: 'b', transform: { R: [0, -1, 0, 1, 0, 0, 0, 0, 1], t: [100, 0, 0] } },
+      ],
+    })
+    expect(b).toEqual({ min: [0, 0, 0], max: [100, 20, 30] })
+    expect(placedBounds({ parts: [], placements: [] })).toBeNull()
+  })
+})

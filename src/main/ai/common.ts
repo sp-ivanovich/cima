@@ -120,8 +120,13 @@ export function messageForStatus(status: number | undefined, providerLabel: stri
       return { code: 'bad_request', message: `${providerLabel} no pudo procesar la petición (422).${d}`, retryable: false }
     case 429:
       return { code: 'rate_limit', message: `Límite de uso de ${providerLabel} alcanzado. Espera unos segundos y vuelve a intentarlo.`, retryable: true }
+    case 503:
     case 529:
-      return { code: 'overloaded', message: `${providerLabel} está sobrecargado en este momento. Inténtalo de nuevo en unos segundos.`, retryable: true }
+      return {
+        code: 'overloaded',
+        message: `${providerLabel} está sobrecargado en este momento (${status}); CIMA ya lo ha reintentado varias veces. Pulsa Reintentar en unos segundos o elige otro modelo en Ajustes (p. ej. uno «flash-lite» o «2.5-flash» en Gemini).`,
+        retryable: true,
+      }
     default:
       if (status !== undefined && status >= 500) {
         return { code: 'server', message: `Error del servidor de ${providerLabel} (${status}). Inténtalo de nuevo.`, retryable: true }

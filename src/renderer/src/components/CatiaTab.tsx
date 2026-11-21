@@ -11,6 +11,7 @@ import { errorText } from '../lib/labels'
 import { fmt } from '../lib/params'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
+import { Section } from './Section'
 
 function StatusCard() {
   const status = useCatia((s) => s.status)
@@ -54,7 +55,7 @@ function StatusCard() {
           </div>
         )}
       </div>
-      <button className="icon-btn" onClick={() => void refresh()} disabled={checking} title="Actualizar">
+      <button className="icon-btn ghost" onClick={() => void refresh()} disabled={checking} data-tip="Actualizar estado" aria-label="Actualizar estado">
         <Icon name="refresh" className={checking ? 'spin' : ''} />
       </button>
     </div>
@@ -161,7 +162,7 @@ function ScriptModal({ onClose }: { onClose: () => void }) {
               VBScript (.vbs)
             </button>
             <button className={flavor === 'catscript' ? 'on' : ''} onClick={() => setFlavor('catscript')}>
-              CATScript
+              Macro CATIA (.catvbs)
             </button>
           </div>
           <div className="spacer" />
@@ -214,14 +215,10 @@ function Inspector() {
   })
 
   return (
-    <section className="catia-section">
-      <div className="group-title">
-        Documento activo
-        <div className="spacer" />
-        <button className="btn btn-sm" onClick={() => void inspect()} disabled={inspecting}>
-          <Icon name="refresh" size={14} className={inspecting ? 'spin' : ''} /> Leer documento activo
-        </button>
-      </div>
+    <Section title="Documento activo" count={inspection?.ok ? inspection.parameters.length : undefined} defaultOpen={false}>
+      <button className="btn btn-sm" onClick={() => void inspect()} disabled={inspecting}>
+        <Icon name="refresh" size={13} className={inspecting ? 'spin' : ''} /> Leer documento activo
+      </button>
       {inspection && !inspection.ok && <div className="inline-error">{inspection.error ?? 'No se pudo leer el documento.'}</div>}
       {inspection?.ok && (
         <>
@@ -268,7 +265,7 @@ function Inspector() {
           </button>
         </>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -295,10 +292,9 @@ export function CatiaTab() {
   return (
     <div className="catia-tab">
       <StatusCard />
-      <section className="catia-section">
-        <div className="group-title">Opciones</div>
+      <Section title="Opciones de envío">
         <Options />
-      </section>
+      </Section>
 
       <div className="push-row">
         {jobId ? (
@@ -317,28 +313,29 @@ export function CatiaTab() {
         )}
       </div>
       <div className="btn-row">
-        <button className="btn btn-sm" disabled={!model} onClick={() => setShowScript(true)}>
-          <Icon name="code" size={14} /> Ver script
+        <button className="btn btn-sm pill" disabled={!model} onClick={() => setShowScript(true)}>
+          <Icon name="code" size={13} /> Ver script
         </button>
-        <button className="btn btn-sm" disabled={!model} onClick={() => void exportAs('catscript', settings, status)}>
-          <Icon name="download" size={14} /> .CATScript
+        <button className="btn btn-sm pill" disabled={!model} onClick={() => void exportAs('catscript', settings, status)} data-tip="Macro para ejecutar dentro de CATIA">
+          <Icon name="download" size={13} /> .catvbs
         </button>
-        <button className="btn btn-sm" disabled={!model} onClick={() => void exportAs('vbs', settings, status)}>
-          <Icon name="download" size={14} /> .vbs
+        <button className="btn btn-sm pill" disabled={!model} onClick={() => void exportAs('vbs', settings, status)} data-tip="Script externo (cscript)">
+          <Icon name="download" size={13} /> .vbs
         </button>
       </div>
 
       {(log.length > 0 || result) && (
-        <section className="catia-section">
-          <div className="group-title">
-            Registro
-            <div className="spacer" />
-            {!jobId && (
-              <button className="icon-btn ghost xs" onClick={clearLog} title="Limpiar">
-                <Icon name="trash" size={13} />
+        <Section
+          title="Registro"
+          count={log.length}
+          actions={
+            !jobId && (
+              <button className="icon-btn ghost xs" onClick={clearLog} data-tip="Limpiar registro" aria-label="Limpiar registro">
+                <Icon name="trash" size={12} />
               </button>
-            )}
-          </div>
+            )
+          }
+        >
           {result && (
             <div className={`result-summary ${result.ok ? 'ok' : 'error'}`}>
               <Icon name={result.ok ? 'check' : 'error'} />
@@ -373,7 +370,7 @@ export function CatiaTab() {
               </div>
             ))}
           </div>
-        </section>
+        </Section>
       )}
 
       <Inspector />

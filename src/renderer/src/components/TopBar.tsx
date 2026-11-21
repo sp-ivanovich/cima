@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useModel } from '../store/model'
-import { activeProvider, useSettings } from '../store/settings'
+import { useSettings } from '../store/settings'
 import { useCatia } from '../store/catia'
 import { useUi } from '../store/ui'
 import { exportAs, newProject, openProject, saveProject, type ExportKind } from '../lib/actions'
 import { Icon } from './Icon'
+import logoUrl from '../assets/logo.png'
 
-const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string }> = [
-  { kind: 'step', label: 'STEP', ext: '.step' },
-  { kind: 'stl', label: 'STL', ext: '.stl' },
-  { kind: 'catscript', label: 'Macro CATScript', ext: '.CATScript' },
-  { kind: 'vbs', label: 'Script VBS', ext: '.vbs' },
-  { kind: 'json', label: 'Modelo JSON', ext: '.json' },
+const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
+  { kind: 'step', label: 'STEP', ext: '.step', hint: 'Sólido B-rep para cualquier CAD' },
+  { kind: 'stl', label: 'STL', ext: '.stl', hint: 'Malla para impresión 3D' },
+  { kind: 'catscript', label: 'Macro de CATIA (VBScript)', ext: '.catvbs', hint: 'Se ejecuta dentro de CATIA' },
+  { kind: 'vbs', label: 'Script VBS', ext: '.vbs', hint: 'Script externo (cscript)' },
+  { kind: 'json', label: 'Modelo JSON', ext: '.json', hint: 'Modelo paramétrico CIMA' },
 ]
 
 function ExportMenu() {
@@ -30,8 +31,8 @@ function ExportMenu() {
   }, [open])
   return (
     <div className="menu-wrap" ref={ref}>
-      <button className="tb-btn" disabled={!hasModel} onClick={() => setOpen(!open)} title="Exportar el modelo actual">
-        <Icon name="export" /> Exportar <Icon name="chevronDown" size={12} />
+      <button className="btn btn-sm pill" disabled={!hasModel} onClick={() => setOpen(!open)}>
+        <Icon name="export" size={14} /> Exportar <Icon name="chevronDown" size={11} />
       </button>
       {open && (
         <div className="menu">
@@ -43,46 +44,15 @@ function ExportMenu() {
                 void exportAs(x.kind, settings, status)
               }}
             >
-              <span>{x.label}</span>
-              <span className="muted small">{x.ext}</span>
+              <span className="menu-main">
+                <span>{x.label}</span>
+                <span className="muted small">{x.hint}</span>
+              </span>
+              <span className="menu-ext mono">{x.ext}</span>
             </button>
           ))}
         </div>
       )}
-    </div>
-  )
-}
-
-function ProviderPicker() {
-  const settings = useSettings((s) => s.settings)
-  const update = useSettings((s) => s.update)
-  const provider = activeProvider(settings)
-  const [model, setModel] = useState(provider?.model ?? '')
-  useEffect(() => setModel(provider?.model ?? ''), [provider?.model, provider?.id])
-  const enabled = settings.providers.filter((p) => p.enabled)
-  return (
-    <div className="provider-picker" title="Proveedor y modelo de IA">
-      <select value={provider?.id ?? ''} onChange={(e) => void update({ activeProviderId: e.target.value })}>
-        {enabled.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.label}
-            {p.requiresApiKey && !p.hasApiKey ? ' (sin clave)' : ''}
-          </option>
-        ))}
-      </select>
-      <input
-        value={model}
-        list="topbar-models"
-        spellCheck={false}
-        onChange={(e) => setModel(e.target.value)}
-        onBlur={() => provider && model.trim() && model.trim() !== provider.model && void update({ providers: [{ id: provider.id, model: model.trim() }] })}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      />
-      <datalist id="topbar-models">
-        {provider?.models.map((m) => (
-          <option key={m} value={m} />
-        ))}
-      </datalist>
     </div>
   )
 }
@@ -92,36 +62,37 @@ export function TopBar() {
   const dirty = useModel((s) => s.dirty)
   const setName = useModel((s) => s.setProjectName)
   const openSettings = useUi((s) => s.setSettingsOpen)
+  const openHelp = useUi((s) => s.setHelpOpen)
   return (
     <header className="topbar">
       <div className="logo">
-        <span className="logo-mark">
-          <Icon name="cube" size={15} />
-        </span>
-        CIMA
+        <img src={logoUrl} alt="" />
+        <span>CIMA</span>
       </div>
       <div className="project-name">
-        <input value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} title="Nombre del proyecto" />
-        {dirty && <span className="dirty-dot" title="Cambios sin guardar" />}
+        <input value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} aria-label="Nombre del proyecto" />
+        {dirty && <span className="dirty-dot" data-tip="Cambios sin guardar" />}
       </div>
       <div className="tb-group">
-        <button className="tb-btn" onClick={() => void newProject()} title="Nuevo proyecto (Ctrl+N)">
-          <Icon name="plus" /> Nuevo
+        <button className="tb-btn icon" onClick={() => void newProject()} data-tip="Nuevo (Ctrl+N)" aria-label="Nuevo">
+          <Icon name="plus" />
         </button>
-        <button className="tb-btn" onClick={() => void openProject()} title="Abrir proyecto (Ctrl+O)">
-          <Icon name="open" /> Abrir
+        <button className="tb-btn icon" onClick={() => void openProject()} data-tip="Abrir (Ctrl+O)" aria-label="Abrir">
+          <Icon name="open" />
         </button>
-        <button className="tb-btn" onClick={() => void saveProject(false)} title="Guardar (Ctrl+S)">
-          <Icon name="save" /> Guardar
+        <button className="tb-btn icon" onClick={() => void saveProject(false)} data-tip="Guardar (Ctrl+S)" aria-label="Guardar">
+          <Icon name="save" />
         </button>
-        <button className="tb-btn" onClick={() => void saveProject(true)} title="Guardar como (Ctrl+Mayús+S)">
-          <Icon name="saveAs" /> Guardar como
+        <button className="tb-btn icon" onClick={() => void saveProject(true)} data-tip="Guardar como (Ctrl+Mayús+S)" aria-label="Guardar como">
+          <Icon name="saveAs" />
         </button>
-        <ExportMenu />
       </div>
+      <ExportMenu />
       <div className="spacer" />
-      <ProviderPicker />
-      <button className="tb-btn icon" onClick={() => openSettings(true)} title="Ajustes">
+      <button className="tb-btn icon" onClick={() => openHelp(true)} data-tip="Ayuda (F1)" data-tip-pos="bottom-end" aria-label="Ayuda">
+        <Icon name="help" />
+      </button>
+      <button className="tb-btn icon" onClick={() => openSettings(true)} data-tip="Ajustes" data-tip-pos="bottom-end" aria-label="Ajustes">
         <Icon name="gear" />
       </button>
     </header>

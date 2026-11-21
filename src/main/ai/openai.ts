@@ -71,7 +71,9 @@ export interface OpenAITransport {
 export type OpenAITransportFactory = (config: { apiKey: string; baseURL?: string }) => OpenAITransport
 
 export const sdkOpenAITransport: OpenAITransportFactory = ({ apiKey, baseURL }) => {
-  const client = new OpenAI({ apiKey, baseURL: baseURL || undefined })
+  // Chat streams retry transient failures (429 / 503 "model overloaded", common on Gemini's free
+  // tier) with the SDK's exponential backoff; the connection test uses maxRetries 0.
+  const client = new OpenAI({ apiKey, baseURL: baseURL || undefined, maxRetries: 5 })
   return {
     stream: (params, options) => client.chat.completions.create(params, options),
     create: (params, options) => client.chat.completions.create(params, { ...options, maxRetries: 0 }),

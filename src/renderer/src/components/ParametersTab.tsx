@@ -3,6 +3,7 @@ import { resolveModelParameters, type ResolvedParameter } from '@shared/model/ev
 import { useModel } from '../store/model'
 import { fmt, sliderRange, unitLabel } from '../lib/params'
 import { Icon } from './Icon'
+import { Section } from './Section'
 
 function NumberInput({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
   const [text, setText] = useState(fmt(value, 4))
@@ -18,6 +19,7 @@ function NumberInput({ value, onCommit }: { value: number; onCommit: (v: number)
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
+      onFocus={(e) => e.target.select()}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         if (e.key === 'Escape') setText(fmt(value, 4))
@@ -26,50 +28,57 @@ function NumberInput({ value, onCommit }: { value: number; onCommit: (v: number)
   )
 }
 
+function ParamLabel({ p }: { p: ResolvedParameter }) {
+  const title = [p.name, p.def.description, p.scope === 'part' ? `Clave: ${p.key}` : undefined].filter(Boolean).join('\n')
+  return (
+    <div className="param-label" title={title}>
+      <span className="param-desc">{p.def.description || p.name}</span>
+      {p.def.description && <span className="param-name">{p.name}</span>}
+    </div>
+  )
+}
+
 function ParamRow({ p, overridden }: { p: ResolvedParameter; overridden: boolean }) {
   const setOverride = useModel((s) => s.setOverride)
   const resetOverride = useModel((s) => s.resetOverride)
   const range = sliderRange(p.def, p.value)
   const unit = unitLabel(p.unit)
-  const title = [p.def.description, p.scope === 'part' ? `Clave: ${p.key}` : undefined].filter(Boolean).join('\n')
   if (p.derived) {
     return (
-      <div className="param-row derived" title={title}>
-        <div className="param-head">
-          <span className="param-name">{p.name}</span>
-          <span className="param-desc">{p.def.description}</span>
-          <span className="param-value">
-            {fmt(p.value)} <span className="unit">{unit}</span>
-          </span>
+      <div className="param-row derived">
+        <ParamLabel p={p} />
+        <div className="param-expr mono" title={`= ${p.def.expression}`}>
+          = {p.def.expression}
         </div>
-        <div className="param-expr mono">= {p.def.expression}</div>
+        <span className="param-value mono">{fmt(p.value)}</span>
+        <span className="unit">{unit}</span>
+        <span />
       </div>
     )
   }
   const clamped = Math.min(range.max, Math.max(range.min, p.value))
+  const pct = ((clamped - range.min) / (range.max - range.min)) * 100
   return (
-    <div className={`param-row ${overridden ? 'modified' : ''}`} title={title}>
-      <div className="param-head">
-        <span className="param-name">{p.name}</span>
-        <span className="param-desc">{p.def.description}</span>
-        {overridden && (
-          <button className="icon-btn ghost xs" title={`Restablecer (${fmt(p.def.value)})`} onClick={() => resetOverride(p.key)}>
-            <Icon name="reset" size={12} />
-          </button>
-        )}
-      </div>
-      <div className="param-controls">
-        <input
-          type="range"
-          min={range.min}
-          max={range.max}
-          step={range.step}
-          value={clamped}
-          onChange={(e) => setOverride(p.key, Number(e.target.value))}
-        />
-        <NumberInput value={p.value} onCommit={(v) => setOverride(p.key, v)} />
-        <span className="unit">{unit}</span>
-      </div>
+    <div className={`param-row ${overridden ? 'modified' : ''}`}>
+      <ParamLabel p={p} />
+      <input
+        type="range"
+        min={range.min}
+        max={range.max}
+        step={range.step}
+        value={clamped}
+        style={{ ['--pct' as string]: `${pct}%` }}
+        onChange={(e) => setOverride(p.key, Number(e.target.value))}
+      />
+      <NumberInput value={p.value} onCommit={(v) => setOverride(p.key, v)} />
+      <span className="unit">{unit}</span>
+      {overridden ? (
+        <button className="icon-btn ghost xs reset" data-tip={`Restablecer (${fmt(p.def.value)})`} aria-label="Restablecer" onClick={() => resetOverride(p.key)}>
+          <Icon name="reset" size={12} />
+        </button>
+      ) : (
+        <span />
+      )}
     </div>
   )
 }
@@ -93,14 +102,6 @@ export function ParametersTab() {
 
   return (
     <div className="params-tab">
-      <div className="tab-actions">
-        <button className="btn btn-sm" disabled={!nOverrides} onClick={resetOverrides} title="Volver a los valores por defecto del modelo">
-          <Icon name="reset" size={14} /> Restablecer todo
-        </button>
-        <button className="btn btn-sm btn-primary" disabled={!nOverrides} onClick={applyDefaults} title="Crea una nueva versión con estos valores como valores por defecto">
-          <Icon name="check" size={14} /> Aplicar como valores por defecto
-        </button>
-      </div>
       {res.errors.length > 0 && (
         <div className="inline-error">
           {res.errors.map((e, i) => (
@@ -110,16 +111,26 @@ export function ParametersTab() {
       )}
       {groups.length === 0 && <div className="tab-empty">Este modelo no tiene parámetros.</div>}
       {groups.map((g) => (
-        <section key={g.id} className="param-group">
-          <div className="group-title">
-            {g.title}
-            <span className="muted small">{g.params.length}</span>
-          </div>
+        <Section key={g.id} title={g.title} count={g.params.length}>
           {g.params.map((p) => (
             <ParamRow key={p.key} p={p} overridden={overrides[p.key] !== undefined && overrides[p.key] !== p.def.value} />
           ))}
-        </section>
+        </Section>
       ))}
+      <div className="panel-footer">
+        <button className="btn btn-sm" disabled={!nOverrides} onClick={resetOverrides} data-tip="Volver a los valores del modelo" data-tip-pos="top">
+          <Icon name="reset" size={13} /> Restablecer todo
+        </button>
+        <button
+          className="btn btn-sm btn-primary grow"
+          disabled={!nOverrides}
+          onClick={applyDefaults}
+          data-tip="Aplicar como valores por defecto (nueva versión)"
+          data-tip-pos="top"
+        >
+          <Icon name="check" size={13} /> Aplicar por defecto
+        </button>
+      </div>
     </div>
   )
 }

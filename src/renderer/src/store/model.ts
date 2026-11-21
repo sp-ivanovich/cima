@@ -32,7 +32,10 @@ interface ModelState {
   projectPath: string | null
   createdAt: string
   dirty: boolean
+  /** Viewport thumbnails per version id (session only, not saved). */
+  thumbs: Record<string, string>
 
+  setThumb(versionId: string, url: string): void
   addVersion(model: CadModel, source: ModelVersion['source'], opts?: { prompt?: string; toolCallId?: string; keepOverrides?: boolean }): UiVersion
   setOverride(key: string, value: number): void
   resetOverride(key: string): void
@@ -63,7 +66,11 @@ export const useModel = create<ModelState>((set, get) => ({
   projectPath: null,
   createdAt: new Date().toISOString(),
   dirty: false,
+  thumbs: {},
 
+  setThumb(versionId, url) {
+    set((s) => ({ thumbs: { ...s.thumbs, [versionId]: url } }))
+  },
   addVersion(model, source, opts = {}) {
     const v: UiVersion = {
       id: uid('v'),

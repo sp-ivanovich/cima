@@ -6,6 +6,7 @@ import { RightPanel } from './components/RightPanel'
 import { StatusBar } from './components/StatusBar'
 import { SettingsModal } from './components/SettingsModal'
 import { ConfirmDialog, Toasts } from './components/Modal'
+import { HelpOverlay } from './help/HelpOverlay'
 import { useSettings } from './store/settings'
 import { startKernel } from './store/model'
 import { startChatEvents } from './store/chat'
@@ -61,6 +62,12 @@ export function App() {
   useEffect(() => {
     boot()
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F1') {
+        e.preventDefault()
+        const ui = useUi.getState()
+        ui.setHelpOpen(!ui.helpOpen)
+        return
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 's') {
@@ -79,7 +86,7 @@ export function App() {
   }, [])
 
   return (
-    <div className="app" style={{ gridTemplateColumns: `${leftWidth}px 0px minmax(0, 1fr) 0px ${rightWidth}px` }}>
+    <div className="app" style={{ gridTemplateColumns: `8px ${leftWidth}px 8px minmax(0, 1fr) 8px ${rightWidth}px 8px` }}>
       <TopBar />
       <aside className="left">
         <ChatPanel />
@@ -93,6 +100,7 @@ export function App() {
         <RightPanel />
       </aside>
       <StatusBar />
+      <HelpOverlay />
       <SettingsModal />
       <ConfirmDialog />
       <Toasts />

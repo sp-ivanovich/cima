@@ -24,6 +24,11 @@ interface UiState {
   toasts: Toast[]
   rightTab: RightTab
   settingsOpen: boolean
+  helpOpen: boolean
+  /** Text of the chat composer (shared so that Help can insert example prompts). */
+  draft: string
+  /** Incremented to ask the composer to take focus. */
+  focusTick: number
   confirm: ConfirmState | null
   leftWidth: number
   rightWidth: number
@@ -31,6 +36,9 @@ interface UiState {
   dismissToast(id: string): void
   setRightTab(t: RightTab): void
   setSettingsOpen(open: boolean): void
+  setHelpOpen(open: boolean): void
+  setDraft(text: string): void
+  insertPrompt(text: string): void
   ask(opts: Omit<ConfirmState, 'resolve' | 'okLabel'> & { okLabel?: string }): Promise<boolean>
   closeConfirm(ok: boolean): void
   setWidths(w: { left?: number; right?: number }): void
@@ -49,6 +57,9 @@ export const useUi = create<UiState>((set, get) => ({
   toasts: [],
   rightTab: 'params',
   settingsOpen: false,
+  helpOpen: false,
+  draft: '',
+  focusTick: 0,
   confirm: null,
   leftWidth: loadWidth('cima.leftWidth', 400),
   rightWidth: loadWidth('cima.rightWidth', 360),
@@ -65,6 +76,15 @@ export const useUi = create<UiState>((set, get) => ({
   },
   setSettingsOpen(settingsOpen) {
     set({ settingsOpen })
+  },
+  setHelpOpen(helpOpen) {
+    set({ helpOpen })
+  },
+  setDraft(draft) {
+    set({ draft })
+  },
+  insertPrompt(text) {
+    set((s) => ({ draft: text, helpOpen: false, focusTick: s.focusTick + 1 }))
   },
   ask(opts) {
     get().confirm?.resolve(false)

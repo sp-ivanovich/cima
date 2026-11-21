@@ -132,7 +132,7 @@ function createMock(): CimaApi {
         return () => catiaListeners.delete(l)
       },
       exportMacro: async (req, name) =>
-        download(`${name}.${req.options.flavor === 'catscript' ? 'CATScript' : 'vbs'}`, `' ${req.model.name}\n`, 'text/plain'),
+        download(`${name}.${req.options.flavor === 'catscript' ? 'catvbs' : 'vbs'}`, `' ${req.model.name}\n`, 'text/plain'),
       inspect: async () => unavailable(),
       setParameters: async () => unavailable(),
     },

@@ -12,9 +12,13 @@ import { fmtBytes } from '../lib/params'
 import { uid } from '../lib/labels'
 import { Markdown } from './Markdown'
 import { Icon } from './Icon'
+import logoUrl from '../assets/logo.png'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const IMAGE_TYPES: ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp']
+
+/** Quick edit suggestions shown above the composer once a model exists. */
+const EDIT_SUGGESTIONS = ['Aumenta el espesor un 20 %', 'Redondea las aristas exteriores', 'Añade un taladro pasante centrado']
 
 function readImage(file: File): Promise<PendingImage> {
   return new Promise((resolve, reject) => {
@@ -47,20 +51,20 @@ function NoticeRow({ n }: { n: Notice }) {
         {(n.retry || n.openSettings) && (
           <div className="notice-actions">
             {n.retry && (
-              <button className="btn btn-sm" disabled={busy} onClick={() => void retry()}>
-                <Icon name="refresh" size={14} /> Reintentar
+              <button className="btn btn-sm pill" disabled={busy} onClick={() => void retry()}>
+                <Icon name="refresh" size={13} /> Reintentar
               </button>
             )}
             {n.openSettings && (
-              <button className="btn btn-sm" onClick={() => openSettings(true)}>
-                <Icon name="gear" size={14} /> Abrir ajustes
+              <button className="btn btn-sm pill" onClick={() => openSettings(true)}>
+                <Icon name="gear" size={13} /> Abrir ajustes
               </button>
             )}
           </div>
         )}
       </div>
-      <button className="icon-btn ghost" title="Descartar" onClick={() => dismiss(n.id)}>
-        <Icon name="close" size={14} />
+      <button className="icon-btn ghost xs" data-tip="Descartar" aria-label="Descartar" onClick={() => dismiss(n.id)}>
+        <Icon name="close" size={12} />
       </button>
     </div>
   )
@@ -82,7 +86,7 @@ function UserBubble({ msg }: { msg: UserMessage }) {
         {text && <div className="user-text">{text}</div>}
         {hasModel && (
           <div className="attach-chip" title="Se adjuntó el modelo actual (con los valores de los deslizadores) para que la IA lo modifique">
-            <Icon name="cube" size={12} /> modelo actual adjunto
+            <Icon name="cube" size={11} /> modelo actual adjunto
           </div>
         )}
       </div>
@@ -93,7 +97,7 @@ function UserBubble({ msg }: { msg: UserMessage }) {
 const KIND_LABEL: Record<ReturnType<typeof resultKind>, string> = {
   ok: 'Construido',
   invalid: 'Inválido',
-  build_errors: 'Errores de construcción',
+  build_errors: 'Con errores',
   cancelled: 'Cancelado',
   other: 'Aviso',
   pending: 'Procesando…',
@@ -102,50 +106,54 @@ const KIND_LABEL: Record<ReturnType<typeof resultKind>, string> = {
 function ModelCard({ call, result, version, index }: { call: ToolCall; result?: ToolResult; version?: UiVersion; index: number }) {
   const currentId = useModel((s) => s.currentVersionId)
   const restore = useModel((s) => s.restoreVersion)
+  const thumb = useModel((s) => (version ? s.thumbs[version.id] : undefined))
   const [open, setOpen] = useState(false)
   const kind = resultKind(result)
   if (call.name !== CAD_TOOL_NAME) {
     return (
       <div className="model-card card-other">
-        <Icon name="warn" size={14} /> Herramienta desconocida: <code>{call.name}</code>
+        <div className="model-card-row">
+          <Icon name="warn" size={14} /> Herramienta desconocida: <code>{call.name}</code>
+        </div>
       </div>
     )
   }
   const m = version?.model
   const nFeat = m?.parts.reduce((n, p) => n + p.features.length, 0) ?? 0
+  const nParams = m ? m.parameters.length + m.parts.reduce((n, p) => n + p.parameters.length, 0) : 0
   const details = result && result.isError ? result.content.split('\n').slice(1).join('\n') : ''
+  const active = !!version && currentId === version.id
   return (
-    <div className={`model-card card-${kind}`}>
-      <div className="model-card-head">
-        <Icon name="cube" />
-        <div className="model-card-title">
-          {version ? (
-            <>
-              <strong>Versión {index}</strong> <span className="muted">— {m?.name}</span>
-            </>
+    <div className={`model-card card-${kind} ${active ? 'active' : ''}`}>
+      <div className="model-card-row">
+        <div className="model-thumb">{thumb ? <img src={thumb} alt="" /> : <Icon name="cube" size={20} />}</div>
+        <div className="model-card-main">
+          <div className="model-card-title">
+            <span className="ellipsis">{version ? m?.name : 'Modelo no válido'}</span>
+            {version && <span className="v-badge">v{index}</span>}
+          </div>
+          {m ? (
+            <div className="model-card-meta">
+              {m.kind === 'assembly' ? `Ensamblaje · ${m.parts.length} piezas` : 'Pieza'} · {nFeat} operaciones · {nParams} parámetros
+            </div>
           ) : (
-            <strong>Modelo no válido</strong>
+            <div className="model-card-meta">La IA está corrigiendo el modelo</div>
           )}
+          <div className="model-card-actions">
+            <span className={`badge badge-${kind}`}>{KIND_LABEL[kind]}</span>
+            <div className="spacer" />
+            {details && (
+              <button className="btn btn-xs ghost" onClick={() => setOpen(!open)}>
+                Detalles <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
+              </button>
+            )}
+            {version && (
+              <button className="btn btn-xs pill" disabled={active} onClick={() => restore(version.id)}>
+                {active ? 'Actual' : 'Restaurar'}
+              </button>
+            )}
+          </div>
         </div>
-        <span className={`badge badge-${kind}`}>{KIND_LABEL[kind]}</span>
-      </div>
-      {m && (
-        <div className="model-card-meta">
-          {m.kind === 'assembly' ? `Ensamblaje · ${m.parts.length} piezas · ${m.instances?.length ?? 0} instancias` : 'Pieza'} · {nFeat} operaciones ·{' '}
-          {m.parameters.length + m.parts.reduce((n, p) => n + p.parameters.length, 0)} parámetros
-        </div>
-      )}
-      <div className="model-card-actions">
-        {version && (
-          <button className="btn btn-sm" disabled={currentId === version.id} onClick={() => restore(version.id)}>
-            <Icon name="undo" size={14} /> {currentId === version.id ? 'Versión actual' : 'Restaurar'}
-          </button>
-        )}
-        {details && (
-          <button className="btn btn-sm ghost" onClick={() => setOpen(!open)}>
-            <Icon name={open ? 'chevronDown' : 'chevron'} size={14} /> Detalles
-          </button>
-        )}
       </div>
       {open && details && <pre className="card-details">{details}</pre>}
     </div>
@@ -157,10 +165,19 @@ function Thinking({ text, live }: { text: string; live?: boolean }) {
   return (
     <div className={`thinking ${open ? 'open' : ''}`}>
       <button className="thinking-head" onClick={() => setOpen(!open)}>
-        <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
-        <Icon name="brain" size={14} /> {live ? 'Razonando…' : 'Razonamiento'}
+        <Icon name="brain" size={13} /> {live ? 'Razonando…' : 'Razonamiento'}
+        <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
       </button>
       {open && <div className="thinking-body">{text}</div>}
+    </div>
+  )
+}
+
+function AssistantShell({ children, live }: { children: ReactNode; live?: boolean }) {
+  return (
+    <div className={`msg msg-assistant ${live ? 'streaming' : ''}`}>
+      <img className="avatar" src={logoUrl} alt="" />
+      <div className="assistant-body">{children}</div>
     </div>
   )
 }
@@ -176,14 +193,14 @@ function AssistantBlock({
 }) {
   const showThinking = useSettings((s) => s.settings.ai.showThinking)
   return (
-    <div className="msg msg-assistant">
+    <AssistantShell>
       {showThinking && msg.thinking && <Thinking text={msg.thinking} />}
       {msg.text.trim() && <Markdown text={msg.text} />}
       {msg.toolCalls?.map((tc) => {
         const { v, index } = versionFor(tc)
         return <ModelCard key={tc.id} call={tc} result={results.find((r) => r.toolCallId === tc.id)} version={v} index={index} />
       })}
-    </div>
+    </AssistantShell>
   )
 }
 
@@ -194,8 +211,8 @@ function RepairRow({ msg }: { msg: UserMessage }) {
   return (
     <div className="repair-row">
       <button className="repair-head" onClick={() => setOpen(!open)}>
-        <Icon name="refresh" size={13} /> Reparación automática: {n} problema{n === 1 ? '' : 's'} enviado{n === 1 ? '' : 's'} a la IA
-        <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
+        <Icon name="refresh" size={12} /> Reparación automática · {n} problema{n === 1 ? '' : 's'} enviado{n === 1 ? '' : 's'} a la IA
+        <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
       </button>
       {open && <pre className="card-details">{r.map((x) => x.content).join('\n\n')}</pre>}
     </div>
@@ -208,17 +225,23 @@ function StreamingBlock() {
   const showThinking = useSettings((s) => s.settings.ai.showThinking)
   if (!stream) return null
   return (
-    <div className="msg msg-assistant streaming">
+    <AssistantShell live>
       {repairing > 0 && <div className="repair-tag">Reparación automática {repairing}</div>}
       {showThinking && stream.thinking && <Thinking text={stream.thinking} live={!stream.text && !stream.toolActive} />}
       {stream.text && <Markdown text={stream.text} />}
       {stream.toolActive ? (
-        <div className="tool-progress">
-          <div className="tool-progress-label">
-            <Icon name="cube" size={14} /> Generando modelo CAD… <span className="muted">{fmtBytes(stream.toolBytes)}</span>
-          </div>
-          <div className="progress indeterminate">
-            <div />
+        <div className="model-card active tool-progress">
+          <div className="model-card-row">
+            <div className="model-thumb building">
+              <Icon name="cube" size={20} />
+            </div>
+            <div className="model-card-main">
+              <div className="model-card-title">Construyendo CAD…</div>
+              <div className="model-card-meta">{fmtBytes(stream.toolBytes)} recibidos</div>
+              <div className="progress indeterminate">
+                <div />
+              </div>
+            </div>
           </div>
         </div>
       ) : (
@@ -230,52 +253,46 @@ function StreamingBlock() {
           </div>
         )
       )}
-    </div>
+    </AssistantShell>
   )
 }
 
-function EmptyState({ onPrompt }: { onPrompt: (t: string) => void }) {
+function EmptyState() {
   const provider = useSettings((s) => activeProvider(s.settings))
   const ready = providerReady(provider)
   const openSettings = useUi((s) => s.setSettingsOpen)
+  const insertPrompt = useUi((s) => s.insertPrompt)
   return (
     <div className="chat-empty">
-      <div className="empty-logo">
-        <Icon name="cube" size={30} />
-      </div>
-      <h2>¿Qué quieres diseñar?</h2>
-      <p className="muted">
-        Describe una pieza o un ensamblaje. CIMA genera un modelo paramétrico, lo previsualiza en 3D y lo envía a CATIA V5 o 3DEXPERIENCE.
-      </p>
+      <img className="empty-logo" src={logoUrl} alt="" />
+      <h1>¿Qué diseñamos hoy?</h1>
+      <p className="muted">Describe una pieza o un ensamblaje. CIMA genera un modelo paramétrico, lo previsualiza y lo envía a CATIA.</p>
       {!ready && (
         <div className="demo-banner">
           <Icon name="info" size={14} />
           <span>
-            Sin clave API para <strong>{provider?.label ?? 'el proveedor'}</strong>. Puedes cargar un ejemplo para probar el visor y CATIA.
+            Sin clave API para <strong>{provider?.label ?? 'el proveedor'}</strong>. Carga un ejemplo para probar el visor y CATIA.
           </span>
-          <button className="btn btn-sm" onClick={() => openSettings(true)}>
+          <button className="btn btn-xs pill" onClick={() => openSettings(true)}>
             Configurar
           </button>
         </div>
       )}
       {ready && (
-        <>
-          <div className="section-label">Prueba a pedir</div>
-          <div className="chips">
-            {EXAMPLES.map((ex) => (
-              <button key={ex.id} className="chip" onClick={() => onPrompt(ex.prompt)}>
-                {ex.prompt}
-              </button>
-            ))}
-          </div>
-        </>
+        <div className="pills">
+          {EXAMPLES.map((ex) => (
+            <button key={ex.id} className="pill-btn" onClick={() => insertPrompt(ex.prompt)} title={ex.prompt}>
+              {ex.prompt}
+            </button>
+          ))}
+        </div>
       )}
-      <div className="section-label">{ready ? 'O carga un ejemplo' : 'Ejemplos'}</div>
-      <div className="example-grid">
+      <div className="section-label">{ready ? 'O abre un ejemplo' : 'Ejemplos'}</div>
+      <div className="pills">
         {EXAMPLES.map((ex) => (
-          <button key={ex.id} className="example-card" onClick={() => loadExample(ex.id)} title={ex.prompt}>
-            <Icon name="cube" size={14} />
-            <span>{ex.title}</span>
+          <button key={ex.id} className="pill-btn example" onClick={() => loadExample(ex.id)} title={ex.prompt}>
+            <Icon name="cube" size={12} />
+            {ex.title}
           </button>
         ))}
       </div>
@@ -283,10 +300,47 @@ function EmptyState({ onPrompt }: { onPrompt: (t: string) => void }) {
   )
 }
 
-function Composer({ draft, setDraft }: { draft: string; setDraft: (t: string) => void }) {
+function ModelSelect() {
+  const settings = useSettings((s) => s.settings)
+  const update = useSettings((s) => s.update)
+  const provider = activeProvider(settings)
+  const value = provider ? `${provider.id}::${provider.model}` : ''
+  return (
+    <label className="model-select" data-tip={provider ? `${provider.label} · ${provider.model}` : 'Proveedor de IA'} data-tip-pos="top">
+      <Icon name="brain" size={13} />
+      <span className="model-select-text">{provider?.model || 'Elegir modelo'}</span>
+      <Icon name="chevronDown" size={11} />
+      <select
+        value={value}
+        onChange={(e) => {
+          const [id, model] = e.target.value.split('::')
+          if (!id) return
+          void update({ activeProviderId: id, providers: model ? [{ id, model }] : undefined })
+        }}
+      >
+        {settings.providers
+          .filter((p) => p.enabled)
+          .map((p) => (
+            <optgroup key={p.id} label={`${p.label}${p.requiresApiKey && !p.hasApiKey ? ' (sin clave)' : ''}`}>
+              {[...new Set([p.model, ...p.models].filter(Boolean))].map((m) => (
+                <option key={m} value={`${p.id}::${m}`}>
+                  {m}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+      </select>
+    </label>
+  )
+}
+
+function Composer() {
   const busy = useChat((s) => s.busy)
   const send = useChat((s) => s.send)
   const stop = useChat((s) => s.stop)
+  const draft = useUi((s) => s.draft)
+  const setDraft = useUi((s) => s.setDraft)
+  const focusTick = useUi((s) => s.focusTick)
   const [images, setImages] = useState<PendingImage[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
@@ -297,6 +351,14 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (t: string) =>
     ta.style.height = 'auto'
     ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`
   }, [draft])
+
+  useEffect(() => {
+    if (!focusTick) return
+    const ta = taRef.current
+    if (!ta) return
+    ta.focus()
+    ta.setSelectionRange(ta.value.length, ta.value.length)
+  }, [focusTick])
 
   const addFiles = async (files: Iterable<File>) => {
     for (const f of files) {
@@ -345,7 +407,7 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (t: string) =>
           {images.map((im) => (
             <div key={im.id} className="composer-thumb" title={`${im.name} · ${fmtBytes(im.size)}`}>
               <img src={`data:${im.mediaType};base64,${im.data}`} alt={im.name} />
-              <button className="thumb-remove" onClick={() => setImages(images.filter((x) => x.id !== im.id))} title="Quitar">
+              <button className="thumb-remove" onClick={() => setImages(images.filter((x) => x.id !== im.id))} aria-label="Quitar">
                 <Icon name="close" size={10} />
               </button>
             </div>
@@ -356,13 +418,13 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (t: string) =>
         ref={taRef}
         value={draft}
         rows={2}
-        placeholder="Describe la pieza o el cambio… (Intro para enviar, Mayús+Intro para nueva línea)"
+        placeholder="Describe la pieza o el cambio…"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKey}
         onPaste={onPaste}
       />
       <div className="composer-bar">
-        <button className="icon-btn" title="Adjuntar imagen (PNG, JPEG, WebP ≤ 5 MB)" onClick={() => fileRef.current?.click()}>
+        <button className="icon-btn ghost" data-tip="Adjuntar imagen (PNG, JPEG, WebP ≤ 5 MB)" data-tip-pos="top" onClick={() => fileRef.current?.click()}>
           <Icon name="image" />
         </button>
         <input
@@ -376,14 +438,23 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (t: string) =>
             e.target.value = ''
           }}
         />
+        <span className="composer-hint">Intro envía · Mayús+Intro nueva línea</span>
         <div className="spacer" />
+        <ModelSelect />
         {busy ? (
-          <button className="btn btn-danger" onClick={stop} title="Detener">
-            <Icon name="stop" size={14} /> Detener
+          <button className="send-btn stop" onClick={stop} data-tip="Detener" data-tip-pos="top" aria-label="Detener">
+            <Icon name="stop" size={13} />
           </button>
         ) : (
-          <button className="btn btn-primary" disabled={!draft.trim() && !images.length} onClick={() => void submit()}>
-            Enviar <Icon name="send" size={14} />
+          <button
+            className="send-btn"
+            disabled={!draft.trim() && !images.length}
+            onClick={() => void submit()}
+            data-tip="Enviar (Intro)"
+            data-tip-pos="top"
+            aria-label="Enviar"
+          >
+            <Icon name="arrowUp" size={15} />
           </button>
         )}
       </div>
@@ -402,8 +473,10 @@ export function ChatPanel() {
   const pending = useChat((s) => s.pendingToolResults)
   const notices = useChat((s) => s.notices)
   const stream = useChat((s) => s.stream)
+  const busy = useChat((s) => s.busy)
   const versions = useModel((s) => s.versions)
-  const [draft, setDraft] = useState('')
+  const hasModel = useModel((s) => !!s.model)
+  const insertPrompt = useUi((s) => s.insertPrompt)
   const listRef = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -437,6 +510,7 @@ export function ChatPanel() {
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items, stream])
 
+  const empty = messages.length === 0 && !stream
   return (
     <div className="chat-panel">
       <div className="panel-header">
@@ -444,18 +518,27 @@ export function ChatPanel() {
         <span className="muted small">{countLabel(messages.filter((m) => m.role === 'user' && !isRepairMessage(m)).length)}</span>
       </div>
       <div
-        className="chat-list"
+        className={`chat-list ${empty ? 'is-empty' : ''}`}
         ref={listRef}
         onScroll={(e) => {
           const el = e.currentTarget
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        {messages.length === 0 && !stream && <EmptyState onPrompt={setDraft} />}
+        {empty && <EmptyState />}
         {items}
         <StreamingBlock />
       </div>
-      <Composer draft={draft} setDraft={setDraft} />
+      {hasModel && !busy && messages.length > 0 && (
+        <div className="suggestions">
+          {EDIT_SUGGESTIONS.map((s) => (
+            <button key={s} className="pill-btn sm" onClick={() => insertPrompt(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      <Composer />
     </div>
   )
 }

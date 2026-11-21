@@ -6,6 +6,8 @@
  *
  * Optional: SMOKE_CLICK="text 1;text 2" clicks those texts in order (after SMOKE_TEXT appears),
  * waiting SMOKE_CLICK_WAIT ms (default 1500) after each click.
+ * Optional: SMOKE_USER_DATA=<dir> runs with a separate profile (lets the smoke run while another CIMA is open).
+ * Optional: SMOKE_KEY="F1" presses those keys (";"-separated, Playwright names) after the clicks.
  */
 import { _electron as electron } from 'playwright-core'
 import path from 'node:path'
@@ -16,9 +18,10 @@ const shot = path.resolve(process.env.SMOKE_SHOT ?? 'smoke.png')
 const waitText = process.env.SMOKE_TEXT ?? 'CIMA'
 const require = (await import('node:module')).createRequire(import.meta.url)
 
+const extraArgs = process.env.SMOKE_USER_DATA ? [`--user-data-dir=${path.resolve(process.env.SMOKE_USER_DATA)}`] : []
 const app = exe
-  ? await electron.launch({ executablePath: exe, args: [] })
-  : await electron.launch({ executablePath: require('electron'), args: ['.'], cwd: process.cwd() })
+  ? await electron.launch({ executablePath: exe, args: extraArgs })
+  : await electron.launch({ executablePath: require('electron'), args: ['.', ...extraArgs], cwd: process.cwd() })
 
 const errors = []
 const page = await app.firstWindow()
@@ -38,6 +41,10 @@ for (const t of (process.env.SMOKE_CLICK ?? '').split(';').map((x) => x.trim()).
   } catch (e) {
     errors.push(`SMOKE_CLICK failed for "${t}": ${String(e.message).split('\n')[0]}`)
   }
+  await page.waitForTimeout(Number(process.env.SMOKE_CLICK_WAIT ?? 1500))
+}
+for (const k of (process.env.SMOKE_KEY ?? '').split(';').map((x) => x.trim()).filter(Boolean)) {
+  await page.keyboard.press(k)
   await page.waitForTimeout(Number(process.env.SMOKE_CLICK_WAIT ?? 1500))
 }
 await page.waitForTimeout(Number(process.env.SMOKE_WAIT ?? 4000))

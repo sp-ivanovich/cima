@@ -72,7 +72,7 @@ export interface CimaApi {
     push(request: CatiaPushRequest): Promise<CatiaJobResult>
     cancel(jobId: string): Promise<void>
     onEvent(listener: (event: CatiaJobEvent) => void): () => void
-    /** Saves the macro (.CATScript or .vbs according to request.options.flavor). */
+    /** Saves the macro (.catvbs or .vbs according to request.options.flavor). */
     exportMacro(request: CatiaScriptRequest, suggestedName: string): Promise<SaveResult>
     /** Reads name, type and parameters of the active CATIA document. */
     inspect(): Promise<CatiaInspection>

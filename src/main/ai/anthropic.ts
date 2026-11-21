@@ -66,7 +66,9 @@ export type AnthropicTransportFactory = (apiKey: string) => AnthropicTransport
 
 /** Real SDK transport: a client per request with the stored key. */
 export const sdkAnthropicTransport: AnthropicTransportFactory = (apiKey) => {
-  const client = new Anthropic({ apiKey })
+  // Chat streams retry transient failures (429 / 5xx "overloaded") with the SDK's exponential
+  // backoff, honouring retry-after; the connection test uses maxRetries 0.
+  const client = new Anthropic({ apiKey, maxRetries: 5 })
   return {
     stream: (params, options) => client.beta.messages.stream(params, options),
     create: (params, options) => client.beta.messages.create(params, { ...options, maxRetries: 0 }),
