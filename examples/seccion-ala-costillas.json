@@ -1,0 +1,493 @@
+{
+  "schemaVersion": 1,
+  "name": "Seccion_ala_costillas",
+  "description": "Sección de ala tipo maqueta: 7 costillas con perfil NACA 2412 aproximado y aligeramientos, dos largueros tubulares de carbono, larguero de borde de salida y alerón.",
+  "units": "mm",
+  "kind": "assembly",
+  "parameters": [
+    {
+      "name": "chord",
+      "value": 200,
+      "unit": "mm",
+      "min": 120,
+      "max": 400,
+      "step": 5,
+      "description": "Cuerda del perfil"
+    },
+    {
+      "name": "pitch",
+      "value": 70,
+      "unit": "mm",
+      "min": 30,
+      "max": 150,
+      "step": 1,
+      "description": "Paso entre costillas"
+    },
+    {
+      "name": "rib_t",
+      "value": 3,
+      "unit": "mm",
+      "min": 1.5,
+      "max": 8,
+      "step": 0.5,
+      "description": "Espesor de costilla"
+    },
+    {
+      "name": "spar_d",
+      "value": 8,
+      "unit": "mm",
+      "min": 4,
+      "max": 14,
+      "step": 0.5,
+      "description": "Diámetro de los largueros"
+    },
+    {
+      "name": "spar_id",
+      "value": 6,
+      "unit": "mm",
+      "min": 2,
+      "max": 12,
+      "step": 0.5,
+      "description": "Diámetro interior del tubo de carbono"
+    },
+    {
+      "name": "overhang",
+      "value": 15,
+      "unit": "mm",
+      "min": 0,
+      "max": 60,
+      "step": 1,
+      "description": "Sobresaliente de los largueros"
+    },
+    {
+      "name": "te_w",
+      "value": 6,
+      "unit": "mm",
+      "min": 3,
+      "max": 15,
+      "step": 0.5,
+      "description": "Anchura del larguero de borde de salida"
+    },
+    {
+      "name": "span",
+      "value": 0,
+      "unit": "mm",
+      "description": "Envergadura de la sección",
+      "expression": "6*pitch + rib_t"
+    }
+  ],
+  "parts": [
+    {
+      "id": "rib",
+      "name": "Costilla",
+      "material": "Contrachapado de abedul 3 mm",
+      "color": "#f2f2f2",
+      "parameters": [],
+      "features": [
+        {
+          "id": "rib_body",
+          "name": "Costilla",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "chord*0.0375",
+                    "chord*0.8"
+                  ],
+                  [
+                    "chord*0.0518",
+                    "chord*0.7"
+                  ],
+                  [
+                    "chord*0.0636",
+                    "chord*0.6"
+                  ],
+                  [
+                    "chord*0.0724",
+                    "chord*0.5"
+                  ],
+                  [
+                    "chord*0.078",
+                    "chord*0.4"
+                  ],
+                  [
+                    "chord*0.0788",
+                    "chord*0.3"
+                  ],
+                  [
+                    "chord*0.0767",
+                    "chord*0.25"
+                  ],
+                  [
+                    "chord*0.0726",
+                    "chord*0.2"
+                  ],
+                  [
+                    "chord*0.0661",
+                    "chord*0.15"
+                  ],
+                  [
+                    "chord*0.0563",
+                    "chord*0.1"
+                  ],
+                  [
+                    "chord*0.0496",
+                    "chord*0.075"
+                  ],
+                  [
+                    "chord*0.0413",
+                    "chord*0.05"
+                  ],
+                  [
+                    "chord*0.0299",
+                    "chord*0.025"
+                  ],
+                  [
+                    "chord*0.0215",
+                    "chord*0.0125"
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    "chord*-0.0165",
+                    "chord*0.0125"
+                  ],
+                  [
+                    "chord*-0.0227",
+                    "chord*0.025"
+                  ],
+                  [
+                    "chord*-0.0301",
+                    "chord*0.05"
+                  ],
+                  [
+                    "chord*-0.0346",
+                    "chord*0.075"
+                  ],
+                  [
+                    "chord*-0.0375",
+                    "chord*0.1"
+                  ],
+                  [
+                    "chord*-0.041",
+                    "chord*0.15"
+                  ],
+                  [
+                    "chord*-0.0423",
+                    "chord*0.2"
+                  ],
+                  [
+                    "chord*-0.0422",
+                    "chord*0.25"
+                  ],
+                  [
+                    "chord*-0.0412",
+                    "chord*0.3"
+                  ],
+                  [
+                    "chord*-0.038",
+                    "chord*0.4"
+                  ],
+                  [
+                    "chord*-0.0334",
+                    "chord*0.5"
+                  ],
+                  [
+                    "chord*-0.0276",
+                    "chord*0.6"
+                  ],
+                  [
+                    "chord*-0.0214",
+                    "chord*0.7"
+                  ],
+                  [
+                    "chord*-0.015",
+                    "chord*0.8"
+                  ]
+                ]
+              },
+              {
+                "type": "circle",
+                "center": [
+                  "chord*0.011",
+                  "chord*0.12"
+                ],
+                "diameter": "chord*0.05"
+              },
+              {
+                "type": "circle",
+                "center": [
+                  "chord*0.0173",
+                  "chord*0.25"
+                ],
+                "diameter": "spar_d"
+              },
+              {
+                "type": "circle",
+                "center": [
+                  "chord*0.02",
+                  "chord*0.4"
+                ],
+                "diameter": "chord*0.07"
+              },
+              {
+                "type": "circle",
+                "center": [
+                  "chord*0.0188",
+                  "chord*0.55"
+                ],
+                "diameter": "spar_d"
+              },
+              {
+                "type": "circle",
+                "center": [
+                  "chord*0.0152",
+                  "chord*0.7"
+                ],
+                "diameter": "chord*0.04"
+              }
+            ]
+          },
+          "length": "rib_t"
+        }
+      ]
+    },
+    {
+      "id": "spar",
+      "name": "Larguero_carbono",
+      "material": "Tubo de fibra de carbono",
+      "color": "#2b2b2b",
+      "parameters": [],
+      "features": [
+        {
+          "id": "tube",
+          "name": "Tubo",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "circle",
+                "center": [
+                  0,
+                  0
+                ],
+                "diameter": "spar_d"
+              },
+              {
+                "type": "circle",
+                "center": [
+                  0,
+                  0
+                ],
+                "diameter": "spar_id"
+              }
+            ]
+          },
+          "length": "span + 2*overhang"
+        }
+      ]
+    },
+    {
+      "id": "te_strip",
+      "name": "Larguero_borde_salida",
+      "material": "Balsa",
+      "color": "#c8a26a",
+      "parameters": [],
+      "features": [
+        {
+          "id": "strip",
+          "name": "Listón",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "rectangle",
+                "center": [
+                  "chord*0.01125",
+                  "chord*0.8 + te_w/2"
+                ],
+                "width": "chord*0.0525",
+                "height": "te_w"
+              }
+            ]
+          },
+          "length": "span"
+        }
+      ]
+    },
+    {
+      "id": "aileron",
+      "name": "Aleron",
+      "material": "Balsa entelada",
+      "color": "#e9e9e9",
+      "parameters": [],
+      "features": [
+        {
+          "id": "panel",
+          "name": "Alerón",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "-chord*0.015",
+                    "chord*0.8 + te_w"
+                  ],
+                  [
+                    "chord*0.0375",
+                    "chord*0.8 + te_w"
+                  ],
+                  [
+                    "chord*0.0013",
+                    "chord"
+                  ],
+                  [
+                    "-chord*0.0013",
+                    "chord"
+                  ]
+                ]
+              }
+            ]
+          },
+          "length": "span"
+        }
+      ]
+    }
+  ],
+  "instances": [
+    {
+      "id": "rib_1",
+      "part": "rib",
+      "name": "Costilla 1",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "fixed": true
+    },
+    {
+      "id": "rib_2",
+      "part": "rib",
+      "name": "Costilla 2",
+      "position": [
+        0,
+        "1*pitch",
+        0
+      ]
+    },
+    {
+      "id": "rib_3",
+      "part": "rib",
+      "name": "Costilla 3",
+      "position": [
+        0,
+        "2*pitch",
+        0
+      ]
+    },
+    {
+      "id": "rib_4",
+      "part": "rib",
+      "name": "Costilla 4",
+      "position": [
+        0,
+        "3*pitch",
+        0
+      ]
+    },
+    {
+      "id": "rib_5",
+      "part": "rib",
+      "name": "Costilla 5",
+      "position": [
+        0,
+        "4*pitch",
+        0
+      ]
+    },
+    {
+      "id": "rib_6",
+      "part": "rib",
+      "name": "Costilla 6",
+      "position": [
+        0,
+        "5*pitch",
+        0
+      ]
+    },
+    {
+      "id": "rib_7",
+      "part": "rib",
+      "name": "Costilla 7",
+      "position": [
+        0,
+        "6*pitch",
+        0
+      ]
+    },
+    {
+      "id": "spar_front",
+      "part": "spar",
+      "name": "Larguero delantero",
+      "position": [
+        "chord*0.25",
+        "-overhang",
+        "chord*0.0173"
+      ]
+    },
+    {
+      "id": "spar_rear",
+      "part": "spar",
+      "name": "Larguero trasero",
+      "position": [
+        "chord*0.55",
+        "-overhang",
+        "chord*0.0188"
+      ]
+    },
+    {
+      "id": "te",
+      "part": "te_strip",
+      "name": "Borde de salida",
+      "position": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "aileron",
+      "part": "aileron",
+      "name": "Alerón",
+      "position": [
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -96,6 +96,27 @@ que la pieza quede consistente.
 - Las cotas de los bocetos se escriben como valores numéricos (las fórmulas se aplican a las cotas de
   las operaciones: longitudes, profundidades, diámetros, radios, espesores, ángulos).
 
+## Incorporar vuestros casos (plantillas y macros VBA)
+
+Guía completa: [docs/casos-propios-y-macros-vba.md](docs/casos-propios-y-macros-vba.md).
+
+1. **Piezas tipo → plantillas (disponible).** Añadid vuestras piezas normalizadas en
+   `src/shared/templates/catalog.ts`. Cada una define parámetros, rangos y cómo se construye. La IA
+   las usa rellenando valores, que es mucho más fiable con modelos pequeños, y el usuario las tiene en
+   la galería «Plantillas». Validadlas con `npx vitest run tests/templates.test.ts`.
+2. **Macros VBA → catálogo de herramientas (en preparación).** El ejecutor de macros aún no está
+   implementado, pero el formato está definido para que el trabajo de revisión sirva tal cual:
+   1. Inventariad y clasificad cada macro: útil / necesita adaptación / descartable; V5 o 3DX;
+      solo lectura o modifica.
+   2. Adaptadla: un punto de entrada `CimaEntry(...)` sin `UserForm`/`MsgBox`, con los datos como
+      parámetros y el resultado escrito en un archivo.
+   3. Escribid su ficha `macro.yaml`: qué hace, cuándo usarla, entradas, efecto y cómo se ejecuta.
+   4. Guardadlas en una carpeta `macros/v5/<id>/` en un repositorio interno o privado, **nunca en
+      uno público**.
+
+   Con las primeras 10–20 macros preparadas se implementa el catálogo: formulario en la pestaña
+   CATIA, uso por la IA y servidor MCP.
+
 ## Montarlo en otro equipo (desde GitHub)
 
 ```powershell
@@ -118,8 +139,8 @@ descarga Electron y NSIS (requiere Internet).
 - **Logotipo de Airbus**: no está en el repositorio (marca registrada). Copia el logo oficial blanco a
   `src/renderer/src/branding/assets/airbus-logo.svg` (o `.png`) antes de `npm run dist`; sin él se
   muestra el texto «AIRBUS».
-- **Modelo de prueba**: `examples/soporte-rodamiento.json` se puede pegar en la pestaña **JSON** →
-  «Validar» → «Aplicar».
+- **Modelos de prueba** (`examples/`): `soporte-rodamiento.json`, `conjunto-eje-soportes.json` y
+  `seccion-ala-costillas.json`. Se pegan en la pestaña **JSON** → «Validar» → «Aplicar».
 
 ## Desarrollo
 

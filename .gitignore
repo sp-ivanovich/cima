@@ -19,3 +19,6 @@ src/renderer/src/branding/assets/airbus-logo.*
 Thumbs.db
 .vscode/
 .idea/
+
+# Macros VBA del departamento: propiedad interna, nunca en el repositorio público
+macros/
