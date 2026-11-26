@@ -11,6 +11,8 @@ const PATHS: Record<string, string> = {
   stop: 'M4.5 4.5h7v7h-7z',
   image: 'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3M10.5 6.2a.7.7 0 1 0 0 .1',
   close: 'M4 4l8 8M12 4l-8 8',
+  paperclip: 'M10.5 5.5l-4.2 4.2a1.2 1.2 0 0 0 1.7 1.7l4.6-4.6a2.6 2.6 0 0 0-3.7-3.7L4.3 7.7a4 4 0 0 0 5.7 5.7l3.5-3.5',
+  file: 'M4 1.8h5l3 3v9.4H4zM9 1.8v3h3M6 8h4M6 10.5h4',
   chevron: 'M6 4l4 4-4 4',
   chevronDown: 'M4 6l4 4 4-4',
   refresh: 'M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3',

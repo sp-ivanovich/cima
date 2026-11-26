@@ -161,6 +161,14 @@ function createMock(): CimaApi {
           ? { ok: true, path: options.path }
           : download(`${project.name || 'proyecto'}.cima`, JSON.stringify(project, null, 2), 'application/json'),
       saveFile: async (req) => download(req.defaultName, req.data),
+      // Browser mode: plain text files only (Word/PDF extraction runs in the desktop app).
+      extractDocument: async (name, data) => {
+        if (!/\.(txt|md|csv|json|xml|ini|log|tsv)$/i.test(name)) return { ok: false, error: `${name}: en modo navegador solo se admiten archivos de texto.` }
+        const text = new TextDecoder().decode(data).trim()
+        return text
+          ? { ok: true, document: { type: 'document', name, format: 'txt', text: text.slice(0, 60000), chars: text.length, truncated: text.length > 60000 || undefined } }
+          : { ok: false, error: `${name}: el documento está vacío.` }
+      },
     },
   }
 }

@@ -1,5 +1,6 @@
 /** Registers every ipcMain handler of the window.cima bridge. */
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { extractDocument } from './documents'
 import { IPC_CHANNELS as C, type AppInfo, type SaveResult } from '@shared/ipc'
 import type { ChatRequest } from '@shared/ai/types'
 import type { CatiaPushRequest, CatiaScriptRequest, CatiaSetParametersRequest } from '@shared/catia/types'
@@ -111,4 +112,5 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
     saveProject(winOf(e), project, options),
   )
   ipcMain.handle(C.filesSaveFile, (e, req) => saveFile(winOf(e), req))
+  ipcMain.handle(C.filesExtractDocument, (_e, name: string, data: Uint8Array) => extractDocument(String(name), new Uint8Array(data)))
 }

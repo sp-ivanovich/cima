@@ -7,6 +7,7 @@
  * message), so every assistant tool call has a result before any new user text.
  */
 import { create } from 'zustand'
+import type { DocumentPart } from '@shared/ai/documents'
 import type {
   ChatContentPart,
   ChatMessage,
@@ -91,7 +92,7 @@ interface ChatState {
   repairing: number
   /** Compact JSON of the model the AI last emitted or was last shown (null = unknown to the AI). */
   knownModelJson: string | null
-  send(text: string, images: PendingImage[]): Promise<boolean>
+  send(text: string, images: PendingImage[], documents?: DocumentPart[]): Promise<boolean>
   retry(): Promise<void>
   stop(): void
   reset(messages?: ChatMessage[]): void
@@ -324,7 +325,7 @@ export const useChat = create<ChatState>((set, get) => {
     repairing: 0,
     knownModelJson: null,
 
-    async send(text, images) {
+    async send(text, images, documents = []) {
       if (get().busy) return false
       const settings = useSettings.getState().settings
       const provider = activeProvider(settings)
@@ -339,7 +340,13 @@ export const useChat = create<ChatState>((set, get) => {
         return false
       }
       const typed = text.trim()
-      let full = typed || (images.length ? 'Usa la imagen adjunta como referencia para el modelo.' : '')
+      let full =
+        typed ||
+        (documents.length
+          ? 'Ten en cuenta los requisitos del documento adjunto.'
+          : images.length
+            ? 'Usa la imagen adjunta como referencia para el modelo.'
+            : '')
       if (!full) return false
       const { model, overrides } = useModel.getState()
       if (model) {
@@ -353,6 +360,7 @@ export const useChat = create<ChatState>((set, get) => {
       const toolResults = completeToolResults(get().messages, get().pendingToolResults)
       const content: ChatContentPart[] = [
         ...images.map((im) => ({ type: 'image' as const, mediaType: im.mediaType, data: im.data, name: im.name })),
+        ...documents,
         { type: 'text', text: full },
       ]
       const msg: UserMessage = toolResults.length ? { role: 'user', content, toolResults } : { role: 'user', content }

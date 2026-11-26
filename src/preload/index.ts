@@ -46,6 +46,7 @@ const api: CimaApi = {
     openProject: () => ipcRenderer.invoke(C.filesOpenProject),
     saveProject: (project, options) => ipcRenderer.invoke(C.filesSaveProject, project, options),
     saveFile: (request) => ipcRenderer.invoke(C.filesSaveFile, request),
+    extractDocument: (name, data) => ipcRenderer.invoke(C.filesExtractDocument, name, data),
   },
 }
 

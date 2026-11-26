@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AssistantMessage, ImageMediaType, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
+import { DOC_ACCEPT, isDocumentName, type DocumentPart } from '@shared/ai/documents'
 import { EXAMPLES } from '@shared/model/examples'
 import { useChat, type Notice, type PendingImage } from '../store/chat'
 import { useModel, type UiVersion } from '../store/model'
@@ -10,6 +11,7 @@ import { AuditBadge, AuditList, problemCount } from './Audit'
 import { loadExample } from '../lib/actions'
 import { fmtBytes } from '../lib/params'
 import { uid } from '../lib/labels'
+import { cima } from '../lib/bridge'
 import { Markdown } from './Markdown'
 import { Icon } from './Icon'
 import logoUrl from '../assets/logo.png'
@@ -19,6 +21,40 @@ const IMAGE_TYPES: ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp']
 
 /** Quick edit suggestions shown above the composer once a model exists. */
 const EDIT_SUGGESTIONS = ['Aumenta el espesor un 20 %', 'Redondea las aristas exteriores', 'Añade un taladro pasante centrado']
+
+type PendingDocument = DocumentPart & { id: string }
+
+const DOC_FORMAT_LABEL: Record<DocumentPart['format'], string> = { txt: 'Texto', docx: 'Word', pdf: 'PDF' }
+
+function docMeta(d: DocumentPart): string {
+  const parts = [DOC_FORMAT_LABEL[d.format]]
+  if (d.pages) parts.push(`${d.pages} pág.`)
+  parts.push(`${Math.round(d.chars / 100) / 10}k car.`)
+  if (d.truncated) parts.push('recortado')
+  return parts.join(' · ')
+}
+
+function DocChip({ d, onRemove }: { d: DocumentPart; onRemove?: () => void }) {
+  return (
+    <div
+      className={`doc-chip${d.truncated ? ' truncated' : ''}`}
+      title={
+        d.truncated
+          ? `${d.name}: solo se envían los primeros ${d.text.length} caracteres de ${d.chars}`
+          : `${d.name}: el texto se envía al asistente como requisitos de diseño`
+      }
+    >
+      <Icon name="file" size={13} />
+      <span className="doc-chip-name">{d.name}</span>
+      <span className="doc-chip-meta">{docMeta(d)}</span>
+      {onRemove && (
+        <button className="doc-chip-remove" onClick={onRemove} aria-label={`Quitar ${d.name}`}>
+          <Icon name="close" size={10} />
+        </button>
+      )}
+    </div>
+  )
+}
 
 function readImage(file: File): Promise<PendingImage> {
   return new Promise((resolve, reject) => {
@@ -73,9 +109,17 @@ function NoticeRow({ n }: { n: Notice }) {
 function UserBubble({ msg }: { msg: UserMessage }) {
   const { text, hasModel } = splitUserText(userText(msg))
   const images = msg.content.filter((p) => p.type === 'image')
+  const docs = msg.content.filter((p): p is DocumentPart => p.type === 'document')
   return (
     <div className="msg msg-user">
       <div className="bubble">
+        {docs.length > 0 && (
+          <div className="doc-chips">
+            {docs.map((d, i) => (
+              <DocChip key={i} d={d} />
+            ))}
+          </div>
+        )}
         {images.length > 0 && (
           <div className="thumbs">
             {images.map((im, i) =>
@@ -358,6 +402,9 @@ function Composer() {
   const setDraft = useUi((s) => s.setDraft)
   const focusTick = useUi((s) => s.focusTick)
   const [images, setImages] = useState<PendingImage[]>([])
+  const [docs, setDocs] = useState<PendingDocument[]>([])
+  const [reading, setReading] = useState(0)
+  const [dragOver, setDragOver] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
 
@@ -376,27 +423,60 @@ function Composer() {
     ta.setSelectionRange(ta.value.length, ta.value.length)
   }, [focusTick])
 
+  const addDocument = async (f: File) => {
+    setReading((n) => n + 1)
+    try {
+      const r = await cima.files.extractDocument(f.name, new Uint8Array(await f.arrayBuffer()))
+      if (!r.ok) {
+        toast('error', r.error)
+        return
+      }
+      setDocs((cur) => (cur.length >= 5 ? cur : [...cur.filter((d) => d.name !== f.name), { ...r.document, id: uid('doc') }]))
+      if (r.document.truncated) {
+        toast(
+          'warning',
+          `${f.name}: documento largo, se envían los primeros ${r.document.text.length} caracteres. Si los requisitos están más adelante, copia esa parte en el chat.`,
+        )
+      }
+    } catch (e) {
+      toast('error', `${f.name}: ${(e as Error).message}`)
+    } finally {
+      setReading((n) => n - 1)
+    }
+  }
+
   const addFiles = async (files: Iterable<File>) => {
     for (const f of files) {
+      if (isDocumentName(f.name)) {
+        await addDocument(f)
+        continue
+      }
       try {
         const img = await readImage(f)
         setImages((cur) => (cur.length >= 6 ? cur : [...cur, img]))
       } catch (e) {
-        toast('error', (e as Error).message)
+        toast('error', /[.]doc$/i.test(f.name) ? `${f.name}: formato Word antiguo (.doc). Guárdalo como .docx o PDF.` : (e as Error).message)
       }
     }
   }
 
   const submit = async () => {
-    if (busy || (!draft.trim() && !images.length)) return
+    if (busy || reading > 0 || (!draft.trim() && !images.length && !docs.length)) return
     const text = draft
     const imgs = images
+    const ds = docs
     setDraft('')
     setImages([])
-    const ok = await send(text, imgs)
+    setDocs([])
+    const ok = await send(
+      text,
+      imgs,
+      ds.map(({ id: _id, ...d }) => d),
+    )
     if (!ok) {
       setDraft(text)
       setImages(imgs)
+      setDocs(ds)
       taRef.current?.focus()
     }
   }
@@ -409,7 +489,7 @@ function Composer() {
   }
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || isDocumentName(f.name))
     if (files.length) {
       e.preventDefault()
       void addFiles(files)
@@ -417,7 +497,30 @@ function Composer() {
   }
 
   return (
-    <div className="composer">
+    <div
+      className={`composer${dragOver ? ' drag-over' : ''}`}
+      onDragOver={(e) => {
+        if (![...e.dataTransfer.types].includes('Files')) return
+        e.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragOver(false)
+        if (e.dataTransfer.files.length) void addFiles([...e.dataTransfer.files])
+      }}
+    >
+      {(docs.length > 0 || reading > 0) && (
+        <div className="doc-chips composer-docs">
+          {docs.map((d) => (
+            <DocChip key={d.id} d={d} onRemove={() => setDocs(docs.filter((x) => x.id !== d.id))} />
+          ))}
+          {reading > 0 && <div className="doc-chip reading">Leyendo documento…</div>}
+        </div>
+      )}
       {images.length > 0 && (
         <div className="composer-images">
           {images.map((im) => (
@@ -440,13 +543,19 @@ function Composer() {
         onPaste={onPaste}
       />
       <div className="composer-bar">
-        <button className="icon-btn ghost" data-tip="Adjuntar imagen (PNG, JPEG, WebP ≤ 5 MB)" data-tip-pos="top" onClick={() => fileRef.current?.click()}>
-          <Icon name="image" />
+        <button
+          className="icon-btn ghost"
+          data-tip="Adjuntar imagen (PNG, JPEG, WebP) o documento de requisitos (txt, Word .docx, PDF). También puedes arrastrarlos aquí."
+          data-tip-pos="top"
+          aria-label="Adjuntar"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Icon name="paperclip" />
         </button>
         <input
           ref={fileRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept={`image/png,image/jpeg,image/webp,${DOC_ACCEPT}`}
           multiple
           hidden
           onChange={(e) => {
@@ -464,7 +573,7 @@ function Composer() {
         ) : (
           <button
             className="send-btn"
-            disabled={!draft.trim() && !images.length}
+            disabled={reading > 0 || (!draft.trim() && !images.length && !docs.length)}
             onClick={() => void submit()}
             data-tip="Enviar (Intro)"
             data-tip-pos="top"

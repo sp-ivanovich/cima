@@ -59,6 +59,8 @@ import { CAD_TOOL_DESCRIPTION, TEMPLATE_TOOL_DESCRIPTION, cadToolSchema, templat
 import { TEMPLATE_TOOL_NAME } from '../../shared/templates'
 import { fetch as undiciFetch } from 'undici'
 import { buildNetworkDispatcher } from './proxy'
+import { documentPrompt } from '@shared/ai/documents'
+
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434/v1'
 const OPENAI_ID_MAX = 40
@@ -251,6 +253,9 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
       if (p.type === 'image') parts.push({ type: 'image_url', image_url: { url: dataUrl(p.mediaType, p.data) } })
     }
     for (const t of orphanTexts) parts.push({ type: 'text', text: t })
+    for (const p of m.content) {
+      if (p.type === 'document') parts.push({ type: 'text', text: documentPrompt(p) })
+    }
     for (const p of m.content) {
       if (p.type === 'text' && p.text.trim()) parts.push({ type: 'text', text: p.text })
     }

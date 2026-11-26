@@ -36,6 +36,17 @@ export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/
 export type ChatContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; /** base64 without data: prefix */ data: string; name?: string }
+  /** Requirement document (txt / Word / PDF) whose text was extracted locally. */
+  | {
+      type: 'document'
+      name: string
+      format: 'txt' | 'docx' | 'pdf'
+      text: string
+      /** Characters of the full extracted text (text may be truncated). */
+      chars: number
+      truncated?: boolean
+      pages?: number
+    }
 
 export interface ToolCall {
   id: string

@@ -21,6 +21,11 @@ const PROTOCOL = `# Conversation protocol
 - Do not paste the model JSON in your text; the tool call is the only place for it.
 - If the request is truly ambiguous (you cannot even pick reasonable defaults), ask one short clarifying question instead of
   calling the tool. Otherwise choose sensible engineering defaults, state them in your explanation and proceed.
+- Attached documents arrive as <documento_requisitos nombre="..."> blocks (text extracted from txt/Word/PDF files).
+  Treat them as design requirements: apply every requirement that concerns the requested part (dimensions, tolerances,
+  materials, minimum radii, edge distances, hole standards, thicknesses, naming...). Briefly list which requirements you
+  applied and cite them (document and section/page). If a requirement conflicts with the user's request or cannot be
+  modelled, say so instead of silently ignoring it. They stay valid for the rest of the conversation.
 - For pure questions (how something works, advice, explanations) answer in text without calling the tool.
 - User messages may end with a <current_model> ... </current_model> block containing the JSON of the model currently on
   screen. It may have been edited by the user (parameter values from sliders, renamed features, manual changes). Treat it as

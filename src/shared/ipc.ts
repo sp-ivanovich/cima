@@ -3,6 +3,7 @@
  * script. Every method maps 1:1 to an ipcMain.handle channel listed in IPC_CHANNELS.
  */
 import type { ChatRequest, ChatStreamEvent } from './ai/types'
+import type { DocumentPart } from './ai/documents'
 import type {
   CatiaImportResult,
   CatiaInspection,
@@ -101,6 +102,8 @@ export interface CimaApi {
   files: {
     openProject(): Promise<{ path: string; project: CimaProject } | null>
     saveProject(project: CimaProject, options?: { path?: string; saveAs?: boolean }): Promise<SaveResult>
+    /** Extracts the text of a requirement document (txt / docx / pdf) locally. */
+    extractDocument(name: string, data: Uint8Array): Promise<ExtractDocumentResult>
     /** Generic "save as" for exports. `data` is text or binary. */
     saveFile(request: {
       title?: string
@@ -110,6 +113,8 @@ export interface CimaApi {
     }): Promise<SaveResult>
   }
 }
+
+export type ExtractDocumentResult = { ok: true; document: DocumentPart } | { ok: false; error: string }
 
 export const IPC_CHANNELS = {
   appInfo: 'cima:app:info',
@@ -138,6 +143,7 @@ export const IPC_CHANNELS = {
   filesOpenProject: 'cima:files:openProject',
   filesSaveProject: 'cima:files:saveProject',
   filesSaveFile: 'cima:files:saveFile',
+  filesExtractDocument: 'cima:files:extractDocument',
 } as const
 
 declare global {

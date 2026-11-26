@@ -53,6 +53,11 @@ export const CAPABILITIES = [
   { icon: 'sliders', title: 'Parámetros vivos', text: 'Parámetros con unidades, rangos y expresiones derivadas, como en las fórmulas de CATIA.' },
   { icon: 'refresh', title: 'Reparación automática', text: 'Si el modelo no es válido o no se construye, la IA recibe los errores y lo corrige sola.' },
   { icon: 'image', title: 'Imágenes de referencia', text: 'Adjunta croquis, planos o fotos (PNG, JPEG o WebP de hasta 5 MB).' },
+  {
+    icon: 'list',
+    title: 'Documentos de requisitos',
+    text: 'Adjunta (o arrastra) un txt, Word .docx o PDF con requisitos de diseño: CIMA extrae el texto en tu equipo y la IA los aplica y cita. Los PDF escaneados sin texto no se pueden leer.',
+  },
   { icon: 'export', title: 'Exportación', text: 'STEP y STL sin CATIA, macros de CATIA (.catvbs) y scripts VBS, y el modelo en JSON.' },
 ]
 
@@ -109,7 +114,7 @@ export const CATIA_TEXT = {
   ],
   usage: [
     'Abre CATIA, ve a la pestaña **CATIA** y pulsa **Enviar a CATIA**. El registro muestra cada operación creada o con error.',
-    'Opciones: destino (automático, V5 o 3DEXPERIENCE), adjuntar a la sesión abierta o iniciar CATIA, crear parámetros, fórmulas, colores, carpeta de guardado y STEP.',
+    'Opciones: destino (automático, V5 o 3DEXPERIENCE), crear parámetros, fórmulas, colores, carpeta de guardado y STEP. CIMA siempre trabaja sobre la sesión de CATIA abierta.',
     '**Modelo de inicio**: en lugar de un documento vacío, CIMA puede partir de una plantilla local tuya (`.CATPart` para piezas, `.CATProduct` para ensamblajes) con sus tablas y geometrical sets. El desplegable se rellena con las plantillas del **catálogo automático** del programa (línea `Mmaterial;…` de su `DLNames` de MODLOCAL) filtrando por naturaleza del modelo. Al elegir plantilla puedes poner el **nombre que quieras** al Part/Product resultante (PartNumber y nombre de archivo al guardar). Sin plantilla elegida se crea un documento vacío; sin acceso a MODLOCAL/DLNames o a la carpeta de red no hay plantillas y, si la plantilla no abre al generar, el trabajo falla con un error claro.',
     '**Leer documento activo** lista los parámetros del documento abierto; **Enviar valores** actualiza los que tienen el mismo nombre que los parámetros de CIMA.',
     '**Exportar macro** guarda el script como `.catvbs` (macro VBScript: en CATIA, Herramientas › Macro › Macros › bibliotecas VBScript › `CATMain`) o `.vbs` (se ejecuta con cscript con CATIA abierto).',
@@ -179,7 +184,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Mis datos salen del equipo?',
-    a: 'Solo los mensajes (y las imágenes adjuntas) que envías al proveedor de IA elegido. Los proyectos, el modelo y CATIA se quedan en tu equipo. Con Ollama todo es 100 % local.',
+    a: 'Solo los mensajes (y las imágenes y el texto de los documentos adjuntos) que envías al proveedor de IA elegido. Los proyectos, el modelo y CATIA se quedan en tu equipo. Con Ollama todo es 100 % local.',
   },
   {
     q: '¿Qué hace la auditoría?',
