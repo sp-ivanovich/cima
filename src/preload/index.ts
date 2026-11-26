@@ -38,6 +38,7 @@ const api: CimaApi = {
     onEvent: (listener) => subscribe(C.catiaEvent, listener),
     exportMacro: (request, suggestedName) => ipcRenderer.invoke(C.catiaExportMacro, request, suggestedName),
     inspect: () => ipcRenderer.invoke(C.catiaInspect),
+    importModel: () => ipcRenderer.invoke(C.catiaImportModel),
     setParameters: (request) => ipcRenderer.invoke(C.catiaSetParameters, request),
     listStartModels: (program, release) => ipcRenderer.invoke(C.catiaListStartModels, program, release),
   },

@@ -131,14 +131,13 @@ export const CATIA_TEXT = {
 }
 
 export const PROVIDERS = [
-  { name: 'Anthropic Claude', badge: 'Recomendado', text: 'La mejor calidad de modelado. Necesita una clave de console.anthropic.com.' },
   {
     name: 'Google Gemini',
-    badge: 'Nivel gratuito',
+    badge: 'Recomendado · nivel gratuito',
     text: 'Crea una clave gratuita en Google AI Studio (empieza por `AIza`) y usa un modelo como `gemini-flash-latest`. En el nivel gratuito Google puede usar los datos para mejorar sus modelos.',
   },
   { name: 'Ollama (local)', badge: 'Gratis y local', text: 'Modelos en tu equipo, sin enviar datos. Requiere una GPU potente y aumentar `num_ctx` (contexto) para modelos grandes.' },
-  { name: 'OpenAI y compatibles', badge: '', text: 'OpenAI, o cualquier servicio compatible (OpenRouter, Groq, tus proxies internos…) añadiendo su URL base en Ajustes. En cada proveedor puedes **definir la lista de modelos disponibles** que quieras: todos comparten el mismo endpoint, proxy y clave, y aparecen en el selector de modelo del chat.' },
+  { name: 'Compatibles con OpenAI', badge: '', text: 'Cualquier servicio con API compatible con OpenAI (OpenRouter, Groq, tus proxies internos…) añadiendo su URL base en Ajustes. En cada proveedor puedes **definir la lista de modelos disponibles** que quieras: todos comparten el mismo endpoint, proxy y clave, y aparecen en el selector de modelo del chat.' },
 ]
 
 export const KEYS_NOTE = 'Las claves API se guardan cifradas en este equipo y nunca se muestran de nuevo. Configúralas en **Ajustes › Proveedores de IA**.'

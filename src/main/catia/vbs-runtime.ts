@@ -619,6 +619,97 @@ Sub CimaKeepRefs(refs, n)
   Next
 End Sub
 
+
+' ---------- CIMA round trip: model stored inside the CATIA document ----------
+Dim G_CIMA_CHUNKS()
+ReDim G_CIMA_CHUNKS(0)
+G_CIMA_CHUNKS(0) = ""
+
+' Stores the CIMA model JSON (G_CIMA_CHUNKS) in a parameter set "CIMA" of a Part or Product.
+Sub CimaStoreModel(owner, partId)
+  Dim ps, setObj, i, nm
+  On Error Resume Next
+  Set ps = owner.Parameters
+  Set setObj = Nothing
+  Set setObj = ps.RootParameterSet.ParameterSets.CreateSet("CIMA")
+  If Err.Number <> 0 Then
+    Err.Clear
+    Set setObj = Nothing
+  End If
+  For i = 0 To UBound(G_CIMA_CHUNKS)
+    nm = "CIMA_MODEL_" & Right("00" & CStr(i + 1), 3)
+    If setObj Is Nothing Then
+      ps.CreateString nm, G_CIMA_CHUNKS(i)
+    Else
+      setObj.DirectParameters.CreateString nm, G_CIMA_CHUNKS(i)
+    End If
+  Next
+  If setObj Is Nothing Then
+    ps.CreateString "CIMA_FORMAT", "cima-model-v1"
+    ps.CreateString "CIMA_PART_ID", partId
+  Else
+    setObj.DirectParameters.CreateString "CIMA_FORMAT", "cima-model-v1"
+    setObj.DirectParameters.CreateString "CIMA_PART_ID", partId
+  End If
+  If Err.Number <> 0 Then CimaLog "warn", "No se pudo guardar el modelo CIMA dentro del documento: " & Err.Description
+  Err.Clear
+End Sub
+
+' Removes from a part everything a previous CIMA build created, so it can be rebuilt in place (call it
+' before CimaUsePart): solid features and sketches of the main body, the CIMA_Construccion sets, CIMA
+' formulas, the CIMA parameter set and the user parameters listed in names ("|a|b|", model parameters).
+Sub CimaClearPart(doc, editor, part, names)
+  Dim i, rel, prm, n, k, setsCol, sel, body
+  On Error Resume Next
+  If G_TARGET = "3dx" Then
+    Set sel = editor.Selection
+  Else
+    Set sel = doc.Selection
+  End If
+  Set body = part.MainBody
+  sel.Clear
+  For i = body.Shapes.Count To 1 Step -1
+    sel.Add body.Shapes.Item(i)
+  Next
+  For i = body.Sketches.Count To 1 Step -1
+    sel.Add body.Sketches.Item(i)
+  Next
+  For i = part.HybridBodies.Count To 1 Step -1
+    If Left(part.HybridBodies.Item(i).Name, 17) = "CIMA_Construccion" Then sel.Add part.HybridBodies.Item(i)
+  Next
+  If sel.Count > 0 Then sel.Delete
+  sel.Clear
+  If Err.Number <> 0 Then CimaLog "warn", "Limpieza de operaciones anteriores: " & Err.Description
+  Err.Clear
+  For i = part.Relations.Count To 1 Step -1
+    Set rel = part.Relations.Item(i)
+    If InStr(rel.Name, "CIMA_") > 0 Then part.Relations.Remove i
+    Err.Clear
+  Next
+  For i = part.Parameters.Count To 1 Step -1
+    Set prm = part.Parameters.Item(i)
+    n = prm.Name
+    k = InStrRev(n, "\\")
+    If k > 0 Then n = Mid(n, k + 1)
+    If Left(n, 5) = "CIMA_" Or InStr(names, "|" & n & "|") > 0 Then part.Parameters.Remove i
+    Err.Clear
+  Next
+  Set setsCol = part.Parameters.RootParameterSet.ParameterSets
+  For i = setsCol.Count To 1 Step -1
+    If setsCol.Item(i).Name = "CIMA" Then
+      sel.Clear
+      sel.Add setsCol.Item(i)
+      sel.Delete
+      sel.Clear
+    End If
+    Err.Clear
+  Next
+  part.InWorkObject = body
+  part.Update
+  Err.Clear
+  CimaLog "info", "Documento existente limpiado para reconstruirlo"
+End Sub
+
 ' ---------- part context ----------
 Sub CimaUsePart(partId, doc, editor, part)
   G_PARTID = partId

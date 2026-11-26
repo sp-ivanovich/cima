@@ -33,6 +33,8 @@ import {
   type V2,
   type V3,
 } from '@shared/model/geometry'
+import { applyOverridesAsDefaults } from '@shared/model/evaluate'
+import { chunkModel } from '@shared/catia/roundtrip'
 import { vbsRuntime } from './vbs-runtime'
 
 // ---------------------------------------------------------------------------
@@ -647,6 +649,8 @@ function partBuildSub(
       ...out.lines,
       '  On Error Resume Next',
       ...(opts.applyColors && color ? [`  CimaColor G_BODY, ${color.join(', ')}`] : []),
+      // The CIMA model travels inside the CATPart, so the part can be imported back and edited.
+      `  CimaStoreModel G_PART, ${vs(part.id)}`,
       '  G_PART.Update',
       '  If Err.Number <> 0 Then CimaLog "warn", "Actualizacion final de la pieza: " & Err.Description',
       '  Err.Clear',
@@ -657,9 +661,20 @@ function partBuildSub(
 }
 
 /** Creates the document for one part and builds it. Returns VBScript lines (inside CimaRun). */
-function createPartLines(part: Part, index: number, buildSub: string, opts: CatiaScriptOptions, saveDir: string | undefined): string[] {
+function createPartLines(
+  model: CadModel,
+  part: Part,
+  index: number,
+  buildSub: string,
+  opts: CatiaScriptOptions,
+  saveDir: string | undefined,
+): string[] {
   const pn = opts.startModelName ? catiaName(opts.startModelName, part.id) : catiaName(part.name, part.id)
   const L = [`  ' ---- part ${part.id} ----`, `  CimaPartEvent ${vs(part.id)}, "start", ""`, '  Err.Clear']
+  if (opts.inPlace) {
+    L.push(...inPlaceLines(model, part, index, buildSub))
+    return L
+  }
   if (opts.target === '3dx') {
     L.push(
       '  Set svc = G_APP.GetSessionService("PLMNewService")',
@@ -738,13 +753,52 @@ function createPartLines(part: Part, index: number, buildSub: string, opts: Cati
   return L
 }
 
+/** Rebuilds the model inside the active part (round trip CATIA -> CIMA -> CATIA). */
+function inPlaceLines(model: CadModel, part: Part, index: number, buildSub: string): string[] {
+  const names = `|${[...model.parameters, ...part.parameters].map((p) => p.name).join('|')}|`
+  return [
+    '  Set doc = Nothing',
+    '  Set ed = Nothing',
+    '  Set prt = Nothing',
+    '  If G_TARGET = "3dx" Then',
+    '    Set ed = G_APP.ActiveEditor',
+    '    Set prt = ed.ActiveObject',
+    '  Else',
+    '    Set doc = G_APP.ActiveDocument',
+    '    Set prt = doc.Part',
+    '  End If',
+    '  If Err.Number <> 0 Then Set prt = Nothing',
+    '  Err.Clear',
+    // Only a part has a main body (a product or drawing does not).
+    '  If Not prt Is Nothing Then',
+    '    Set sp = prt.MainBody',
+    '    If Err.Number <> 0 Then Set prt = Nothing',
+    '    Err.Clear',
+    '  End If',
+    '  If prt Is Nothing Then',
+    `    CimaPartEvent ${vs(part.id)}, "error", "El documento activo de CATIA no es una pieza: abre la pieza que quieres modificar"`,
+    '  Else',
+    `    CimaClearPart doc, ed, prt, ${vs(names)}`,
+    `    Set PDOC${index} = doc`,
+    `    CimaUsePart ${vs(part.id)}, doc, ed, prt`,
+    `    ${buildSub}`,
+    `    CimaPartEvent ${vs(part.id)}, "ok", ""`,
+    '  End If',
+  ]
+}
+
 /** Generates the complete script for a push request. */
 export function generateCatiaScript(req: CatiaScriptRequest): string {
-  const { model, overrides, options: opts } = req
+  const { model, overrides } = req
+  // In-place rebuild only for single parts (an assembly is several documents).
+  const inPlace = !!req.options.inPlace && model.kind === 'part'
+  const opts: CatiaScriptOptions = { ...req.options, inPlace }
   const resolution = resolveModelParameters(model, overrides)
   const subs: string[] = []
   const run: string[] = []
-  const saveDir = opts.target === 'v5' && opts.saveDirectory ? opts.saveDirectory.replace(/[\\/]+$/, '') : undefined
+  const saveDir = !inPlace && opts.target === 'v5' && opts.saveDirectory ? opts.saveDirectory.replace(/[\\/]+$/, '') : undefined
+  // Model stored inside the documents: the effective model (slider values become the defaults).
+  const chunks = chunkModel(applyOverridesAsDefaults(model, overrides))
 
     run.push(
       'Sub CimaRun()',
@@ -752,6 +806,8 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
       '  On Error Resume Next',
       `  G_TARGET = ${vs(opts.target)}`,
       `  G_STARTMODEL = ${vs(opts.target === 'v5' ? (opts.startModel ?? '') : '')}`,
+      `  ReDim G_CIMA_CHUNKS(${chunks.length - 1})`,
+      ...chunks.map((c, i) => `  G_CIMA_CHUNKS(${i}) = ${vs(c)}`),
       '  G_APP.RefreshDisplay = False',
     '  G_APP.DisplayFileAlerts = False',
     '  Err.Clear',
@@ -767,7 +823,7 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
       return
     }
     const sub = partBuildSub(model, part, i, resolution, opts, subs)
-    run.push(...createPartLines(part, i, sub, opts, saveDir))
+    run.push(...createPartLines(model, part, i, sub, opts, saveDir))
     builtParts.set(part.id, i)
   })
 
@@ -825,9 +881,8 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
           '  If WScript.Arguments(0) = "--check" Then WScript.Quit 0',
           'End If',
           'On Error Resume Next',
-          opts.connect === 'launch'
-            ? 'Set G_APP = GetObject(, "CATIA.Application")\r\nIf Err.Number <> 0 Then\r\n  Err.Clear\r\n  Set G_APP = CreateObject("CATIA.Application")\r\n  G_APP.Visible = True\r\nEnd If'
-            : 'Set G_APP = GetObject(, "CATIA.Application")',
+          // Always attach to the open session: CIMA never starts CATIA.
+          'Set G_APP = GetObject(, "CATIA.Application")',
           'If Err.Number <> 0 Then',
           '  CimaEmit "{""t"":""log"",""level"":""error"",""msg"":" & CimaQ("No se pudo conectar con CATIA (" & Err.Number & "): " & Err.Description & ". Abre CATIA y vuelve a intentarlo.") & "}", ""',
           '  CimaEmit "{""t"":""end"",""ok"":false,""errors"":1,""warnings"":0}", ""',
@@ -963,7 +1018,7 @@ function assemblyLines(
       '  End If',
     )
   }
-  L.push('  root.Update', '  Err.Clear')
+  L.push('  CimaStoreModel root, ""', '  root.Update', '  Err.Clear')
   if (saveDir) {
     L.push(
       `  sp = ${vs(saveDir)} & "\\" & ${vs(rootName)} & ".CATProduct"`,

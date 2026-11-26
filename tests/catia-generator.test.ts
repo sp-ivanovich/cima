@@ -15,7 +15,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cima-gen-'))
 const opts = (o: Partial<CatiaScriptOptions> = {}): CatiaScriptOptions => ({
   target: 'v5',
   flavor: 'vbs',
-  connect: 'attach',
   createParameters: true,
   createFormulas: true,
   applyColors: true,

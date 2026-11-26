@@ -2,13 +2,35 @@
 // under cscript. It records what the script does and validates argument shapes. Out-parameter
 // measurement methods are not mockable from JScript: they throw, so topology-based features
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
-var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0 };
+var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null };
 
 function mockProblem(msg) { MOCK.problems.push(msg); }
 function toArr(a) { try { return new VBArray(a).toArray(); } catch (e) { return null; } }
 function obj(props) { var o = {}; for (var k in props) o[k] = props[k]; return o; }
 function param(v) { return obj({ Value: v, Name: 'p', Comment: '' }); }
 function limit() { return obj({ LimitMode: 0, Dimension: param(0) }); }
+
+// String parameters (CIMA model storage) and parameter sets of a Part or Product.
+function newParams() {
+  var params = obj({ Count: 0 });
+  params.Item = function (i) { return param(0); };
+  params.Remove = function () {};
+  params.CreateString = function (n, v) {
+    if (arguments.length !== 2 || typeof v !== 'string') mockProblem('CreateString expects (name, string)');
+    MOCK.strings.push([n, v]); return obj({ Value: v, Name: n });
+  };
+  var sets = obj({ Count: 0 });
+  sets.CreateSet = function (name) {
+    MOCK.sets++;
+    var set = obj({ Name: name });
+    set.DirectParameters = obj({});
+    set.DirectParameters.CreateString = params.CreateString;
+    return set;
+  };
+  sets.Item = function (i) { return obj({ Name: 'x' }); };
+  params.RootParameterSet = obj({ ParameterSets: sets });
+  return params;
+}
 
 function newPart(doc) {
   var bodyObj = obj({ Name: 'PartBody' });
@@ -48,7 +70,11 @@ function newPart(doc) {
     sk.CloseEdition = function () {};
     return sk;
   };
+  sketchesObj.Count = 0;
+  sketchesObj.Item = function (i) { return obj({}); };
   bodyObj.Sketches = sketchesObj;
+  bodyObj.Shapes = obj({ Count: 0 });
+  bodyObj.Shapes.Item = function (i) { return obj({}); };
   var refOf = function (o) { return obj({ __ref: true, target: o, DisplayName: 'ref' }); };
   function feature(kind, sk, val) {
     var f = obj({
@@ -96,14 +122,16 @@ function newPart(doc) {
     }
   };
   part.Update = function () {};
-  var params = obj({});
+  var params = newParams();
   params.CreateDimension = function (n, kind, v) {
     if (kind !== 'LENGTH' && kind !== 'ANGLE') mockProblem('bad dimension kind ' + kind);
     MOCK.params.push(n); return param(v);
   };
   params.CreateReal = function (n, v) { MOCK.params.push(n); return param(v); };
   part.Parameters = params;
-  var rel = obj({});
+  var rel = obj({ Count: 0 });
+  rel.Item = function (i) { return obj({ Name: 'r' }); };
+  rel.Remove = function () {};
   rel.CreateFormula = function (name, comment, target, body) {
     if (arguments.length !== 4) mockProblem('CreateFormula expects 4 args');
     if (!target || target.Value === undefined) mockProblem('formula ' + name + ' target is not a parameter');
@@ -111,7 +139,8 @@ function newPart(doc) {
     return obj({});
   };
   part.Relations = rel;
-  var hbs = obj({});
+  var hbs = obj({ Count: 0 });
+  hbs.Item = function (i) { return obj({ Name: 'x' }); };
   hbs.Add = function () { var hb = obj({ Name: '' }); hb.AppendHybridShape = function () {}; return hb; };
   part.HybridBodies = hbs;
   return part;
@@ -179,8 +208,10 @@ function newDocument(kind) {
     };
     product.CreateReferenceFromName = function (s) { if (s.indexOf('!') < 0) mockProblem('bad reference name ' + s); return obj({}); };
     product.Update = function () {};
+    product.Parameters = newParams();
   }
   d.Product = product;
+  MOCK.lastDoc = d;
   return d;
 }
 
@@ -191,11 +222,21 @@ function MockCATIA() {
   var docs = obj({});
   docs.Add = function (kind) { if (kind !== 'Part' && kind !== 'Product') mockProblem('Documents.Add(' + kind + ')'); return newDocument(kind); };
   app.Documents = docs;
+  // In-place rebuild works on the active document: a pre-existing part.
+  app.ActiveDocument = newDocument('Part');
   return app;
 }
 
 function MockReport() {
   WScript.StdOut.WriteLine('@@MOCK@@' + '{"sketches":' + MOCK.sketches + ',"features":' + MOCK.features.length +
     ',"formulas":' + MOCK.formulas.length + ',"params":' + MOCK.params.length + ',"saved":' + MOCK.saved.length +
-    ',"positions":' + MOCK.positions.length + ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
+    ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
+    ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
+  // CIMA model stored in the first document (chunks in creation order).
+  var chunks = [], seen = {};
+  for (var i = 0; i < MOCK.strings.length; i++) {
+    var n = MOCK.strings[i][0];
+    if (n.indexOf('CIMA_MODEL_') === 0 && !seen[n]) { seen[n] = true; chunks.push(MOCK.strings[i][1]); }
+  }
+  WScript.StdOut.WriteLine('@@MOCKSTORE@@' + chunks.join(''));
 }

@@ -28,6 +28,7 @@ export async function newProject(): Promise<void> {
   if (!(await confirmDiscard())) return
   useChat.getState().reset()
   useModel.getState().resetProject()
+  useCatia.getState().clearOrigin()
 }
 
 export async function openProject(): Promise<void> {
@@ -37,6 +38,7 @@ export async function openProject(): Promise<void> {
     if (!res) return
     const p = res.project
     useChat.getState().reset(Array.isArray(p.chat) ? p.chat : [])
+    useCatia.getState().clearOrigin()
     useModel.getState().loadProject({
       name: p.name || 'Proyecto',
       createdAt: p.createdAt || new Date().toISOString(),
@@ -85,6 +87,7 @@ export function loadExample(id: string): void {
   const ex = EXAMPLES.find((e) => e.id === id)
   if (!ex) return
   useModel.getState().addVersion(ex.model, 'example', { prompt: ex.prompt })
+  useCatia.getState().clearOrigin()
   const m = useModel.getState()
   if (m.projectName === 'Proyecto sin título' && !m.projectPath) useModel.setState({ projectName: ex.title })
   useChat.getState().addNotice({ kind: 'info', text: `Ejemplo cargado: ${ex.title}` })
@@ -103,6 +106,7 @@ export function createFromTemplate(t: CadTemplate, values: Record<string, Templa
     return false
   }
   useModel.getState().addVersion(v.model, 'user', { prompt: `Plantilla: ${t.title}`, note: `Plantilla: ${t.title}` })
+  useCatia.getState().clearOrigin()
   const m = useModel.getState()
   if (m.projectName === 'Proyecto sin título' && !m.projectPath) useModel.setState({ projectName: v.model.name.replace(/_/g, ' ') })
   useChat.getState().addNotice({ kind: 'info', text: `Modelo creado desde la plantilla «${t.title}».` })
@@ -117,17 +121,18 @@ export function catiaOptions(
   flavor: CatiaScriptOptions['flavor'],
   startModel?: string | null,
   startModelName?: string,
+  inPlace?: boolean,
 ): CatiaScriptOptions {
   const c = s.catia
   return {
     target: c.target === 'auto' ? (status?.target ?? 'v5') : c.target,
     flavor,
-    connect: c.connect,
     createParameters: c.createParameters,
     createFormulas: c.createFormulas && c.createParameters,
     applyColors: c.applyColors,
     ...(c.saveDirectory ? { saveDirectory: c.saveDirectory, exportStep: c.exportStep } : {}),
-    ...(startModel ? { startModel, ...(startModelName?.trim() ? { startModelName: startModelName.trim() } : {}) } : {}),
+    ...(startModel && !inPlace ? { startModel, ...(startModelName?.trim() ? { startModelName: startModelName.trim() } : {}) } : {}),
+    ...(inPlace ? { inPlace: true } : {}),
   }
 }
 

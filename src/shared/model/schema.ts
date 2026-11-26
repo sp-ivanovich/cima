@@ -432,6 +432,14 @@ export const PATTERNABLE_TYPES: ReadonlyArray<FeatureType> = ['pad', 'pocket', '
 // Parts, instances, model
 // ---------------------------------------------------------------------------
 
+export const SheetMetalSchema = z
+  .object({
+    thickness: ExprSchema.describe('Sheet thickness (mm): every wall of the part has exactly this thickness.'),
+    bendRadius: ExprSchema.optional().describe('Inner bend radius (mm) of the flanges.'),
+  })
+  .describe('Sheet-metal part (built in CATIA inside an Aerospace Sheet Metal "ASD" start model).')
+export type SheetMetal = z.infer<typeof SheetMetalSchema>
+
 export const PartSchema = z
   .object({
     id: z.string().regex(IDENT_RE).describe('Unique part id, e.g. "base_plate".'),
@@ -440,6 +448,7 @@ export const PartSchema = z
     material: z.string().optional().describe('Informative material name, e.g. "Aluminium 6061-T6".'),
     color: z.string().regex(HEX_COLOR_RE).optional().describe('Display color "#RRGGBB".'),
     parameters: z.array(ParameterSchema).describe('Parameters local to this part.'),
+    sheetMetal: SheetMetalSchema.optional().describe('Only for sheet-metal parts (formed/bent sheet: brackets, clips, angles, ribs).'),
     features: z.array(FeatureSchema).min(1).describe('Ordered feature tree. The first solid feature must be a pad or a shaft.'),
   })
   .describe('A part: parameters + ordered feature tree building one solid.')

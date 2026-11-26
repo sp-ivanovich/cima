@@ -4,6 +4,7 @@
  */
 import type { ChatRequest, ChatStreamEvent } from './ai/types'
 import type {
+  CatiaImportResult,
   CatiaInspection,
   CatiaJobEvent,
   CatiaJobResult,
@@ -90,6 +91,8 @@ export interface CimaApi {
     exportMacro(request: CatiaScriptRequest, suggestedName: string): Promise<SaveResult>
     /** Reads name, type and parameters of the active CATIA document. */
     inspect(): Promise<CatiaInspection>
+    /** Imports the active CATIA document into CIMA (full model when the document was made by CIMA). */
+    importModel(): Promise<CatiaImportResult>
     /** Sets parameters of the active CATIA document by name and updates it. */
     setParameters(request: CatiaSetParametersRequest): Promise<CatiaJobResult>
     /** Start models (Documents.NewFrom) discovered from the program's MODLOCAL DLNames (MMaterial). No fallback. */
@@ -129,6 +132,7 @@ export const IPC_CHANNELS = {
   catiaEvent: 'cima:catia:event',
   catiaExportMacro: 'cima:catia:exportMacro',
   catiaInspect: 'cima:catia:inspect',
+  catiaImportModel: 'cima:catia:importModel',
   catiaSetParameters: 'cima:catia:setParameters',
   catiaListStartModels: 'cima:catia:listStartModels',
   filesOpenProject: 'cima:files:openProject',

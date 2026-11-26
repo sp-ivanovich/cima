@@ -9,7 +9,19 @@ import { toast } from '../store/ui'
 import { AuditList } from './Audit'
 import { FEATURE_GLYPHS, PALETTE, featureLabel } from '../lib/labels'
 import { fmtVolume } from '../lib/params'
-import type { FeatureType } from '@shared/model/schema'
+import type { CadModel, Expr, FeatureType } from '@shared/model/schema'
+import { partContext, resolveModelParameters } from '@shared/model/evaluate'
+import { fmt } from '../lib/params'
+
+/** Sheet thickness of a part as text ("2 mm", or the expression when it cannot be evaluated). */
+function sheetThickness(model: CadModel, partId: string, t: Expr): string {
+  if (typeof t === 'number') return `${fmt(t)} mm`
+  try {
+    return `${fmt(partContext(model, partId, resolveModelParameters(model)).n(t))} mm`
+  } catch {
+    return t
+  }
+}
 import { Icon } from './Icon'
 import { Section } from './Section'
 import { ColorSwatch } from './ColorSwatch'
@@ -117,7 +129,12 @@ export function TreeTab() {
                       : 'Color de la pieza (clic derecho: color por defecto)'
                   }
                 />
-                {part.name}
+                <span className="ellipsis">{part.name}</span>
+                {part.sheetMetal && (
+                  <span className="tag tag-accent" data-tip="Pieza de chapa (Aerospace Sheet Metal)">
+                    Chapa · t={sheetThickness(model, part.id, part.sheetMetal.thickness)}
+                  </span>
+                )}
               </span>
             }
             count={part.features.length}
@@ -212,7 +229,7 @@ export function TreeTab() {
                   <div className="version-main">
                     <div className="version-title">
                       <span className="v-badge">v{n}</span>
-                      <span className="tag">{v.note?.startsWith('Plantilla') ? 'Plantilla' : SOURCE_LABEL[v.source]}</span>
+                      <span className="tag">{v.note?.startsWith('Plantilla') ? 'Plantilla' : v.note?.startsWith('CATIA') ? 'CATIA' : SOURCE_LABEL[v.source]}</span>
                       <span className="muted small">{new Date(v.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
                     <div className="muted small ellipsis" title={v.prompt}>

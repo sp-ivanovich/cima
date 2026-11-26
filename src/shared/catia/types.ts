@@ -23,8 +23,6 @@ export interface CatiaScriptOptions {
   target: CatiaTarget
   /** 'vbs' = external script run by cscript (attaches via COM); 'catscript' = macro run inside CATIA. */
   flavor: 'vbs' | 'catscript'
-  /** External scripts only: attach to a running CATIA, or start one if none is running. */
-  connect: 'attach' | 'launch'
   /** Create CATIA user parameters for the model parameters. */
   createParameters: boolean
   /** Drive feature dimensions with formulas referencing the user parameters. */
@@ -39,6 +37,11 @@ export interface CatiaScriptOptions {
   startModel?: string
   /** V5 only: custom name for the Part/Product created from the start model; overrides the model's part name (PartNumber, saved file name). */
   startModelName?: string
+  /**
+   * Rebuild inside the active CATIA part instead of creating a new document (single-part models).
+   * The previous CIMA features, sketches, formulas and parameters of that part are removed first.
+   */
+  inPlace?: boolean
 }
 
 export interface CatiaScriptRequest {
@@ -126,6 +129,25 @@ export interface CatiaInspection {
   documentName?: string
   documentType?: string
   parameters: CatiaParameterInfo[]
+  error?: string
+}
+
+/** Result of importing the active CATIA document into CIMA. */
+export interface CatiaImportResult {
+  ok: boolean
+  documentName?: string
+  documentType?: string
+  /** True when the document carries a CIMA model (it was created by CIMA). */
+  cimaOrigin: boolean
+  /** CIMA model recovered from the document, with the current CATIA parameter values applied. */
+  model?: CadModel
+  /** Part id the document corresponds to (part documents created from an assembly). */
+  partId?: string
+  /** Model parameters whose value had been changed by hand in CATIA. */
+  changedInCatia: string[]
+  /** User parameters of the document (also returned for documents not made by CIMA). */
+  parameters: CatiaParameterInfo[]
+  warnings: string[]
   error?: string
 }
 

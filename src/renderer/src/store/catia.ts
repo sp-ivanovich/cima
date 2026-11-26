@@ -1,12 +1,46 @@
 /** CATIA connection status and push jobs (log survives tab switches). */
 import { create } from 'zustand'
-import type { CatiaInspection, CatiaJobEvent, CatiaJobResult, CatiaStatus } from '@shared/catia/types'
+import type { CatiaImportResult, CatiaInspection, CatiaJobEvent, CatiaJobResult, CatiaStatus } from '@shared/catia/types'
+import type { CadModel } from '@shared/model/schema'
+import { structureKey } from '@shared/catia/roundtrip'
+import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { cima } from '../lib/bridge'
 import { errorText, uid } from '../lib/labels'
 import { catiaOptions } from '../lib/actions'
-import { useModel } from './model'
+import { effectiveModel, useModel } from './model'
 import { useSettings } from './settings'
-import { toast } from './ui'
+import { useChat } from './chat'
+import { toast, useUi } from './ui'
+
+/** Document the current model was imported from (round trip CATIA -> CIMA -> CATIA). */
+export interface CatiaOrigin {
+  documentName: string
+  /** structureKey() of the model as it is in CATIA (everything but parameter values). */
+  key: string
+  /** Non-derived parameter values as they are in CATIA (by parameter name). */
+  values: Record<string, number>
+  kind: CadModel['kind']
+}
+
+/** Non-derived parameter values of a model, by name (model-level and part-level). */
+export function parameterValues(model: CadModel): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const p of model.parameters) if (!p.expression) out[p.name] = p.value
+  for (const part of model.parts) for (const p of part.parameters) if (!p.expression && !(p.name in out)) out[p.name] = p.value
+  return out
+}
+
+/** Parameters whose value differs from the values known in CATIA. */
+export function changedValues(model: CadModel, known: Record<string, number>): Array<{ name: string; value: number }> {
+  return Object.entries(parameterValues(model))
+    .filter(([name, v]) => known[name] === undefined || Math.abs(known[name]! - v) > 1e-9)
+    .map(([name, value]) => ({ name, value }))
+}
+
+/** CIMA bookkeeping stored in CATIA documents (model chunks, format, part id, CIMA_* formulas). */
+export function isCimaInternalParam(name: string): boolean {
+  return name.includes('CIMA_') || name.includes('\\CIMA\\')
+}
 
 export interface LogLine {
   id: number
@@ -24,6 +58,10 @@ interface CatiaState {
   jobError: string | null
   inspection: CatiaInspection | null
   inspecting: boolean
+  importing: boolean
+  importResult: CatiaImportResult | null
+  origin: CatiaOrigin | null
+  updating: boolean
   /** Local start model chosen for the next push (path; empty = empty document). */
   startModel: string | null
   setStartModel(path: string | null): void
@@ -31,7 +69,11 @@ interface CatiaState {
   startModelName: string
   setStartModelName(name: string): void
   refresh(): Promise<void>
-  push(): Promise<void>
+  push(opts?: { inPlace?: boolean }): Promise<boolean>
+  importModel(): Promise<void>
+  /** Sends the current model back to the document it was imported from. */
+  updateInCatia(): Promise<void>
+  clearOrigin(): void
   cancel(): void
   inspect(): Promise<void>
   sendValues(values: Array<{ name: string; value: number }>): Promise<void>
@@ -54,6 +96,10 @@ export const useCatia = create<CatiaState>((set, get) => {
     jobError: null,
     inspection: null,
     inspecting: false,
+    importing: false,
+    importResult: null,
+    origin: null,
+    updating: false,
     startModel: null,
     startModelName: '',
 
@@ -77,26 +123,32 @@ export const useCatia = create<CatiaState>((set, get) => {
       }
     },
 
-    async push() {
+    async push(opts = {}) {
       const { model, overrides } = useModel.getState()
-      if (!model || get().jobId) return
+      if (!model || get().jobId) return false
+      if (!get().status?.running) {
+        toast('warning', 'CATIA no está activo: abre CATIA y pulsa Actualizar.')
+        return false
+      }
       const settings = useSettings.getState().settings
+      const options = catiaOptions(settings, get().status, 'vbs', get().startModel, get().startModelName, opts.inPlace)
+      const problem = sheetMetalStartModelProblem(model, options)
+      if (problem) {
+        toast('warning', problem)
+        return false
+      }
       const jobId = uid('job')
       set({ jobId, log: [], result: null, jobError: null })
-      log('info', `Enviando «${model.name}» a CATIA…`)
+      log('info', opts.inPlace ? `Reconstruyendo «${model.name}» en el documento abierto…` : `Enviando «${model.name}» a CATIA…`)
+      let ok = false
       try {
-        const result = await cima.catia.push({
-          jobId,
-          model,
-          overrides,
-          options: catiaOptions(settings, get().status, 'vbs', get().startModel, get().startModelName),
-          timeoutMs: settings.catia.timeoutSec * 1000,
-        })
+        const result = await cima.catia.push({ jobId, model, overrides, options, timeoutMs: settings.catia.timeoutSec * 1000 })
         set({ result })
+        ok = result.ok
         if (result.cancelled) log('warn', 'Trabajo cancelado.')
         else if (result.timedOut) log('error', 'Tiempo de espera agotado.')
         else log(result.ok ? 'ok' : 'error', result.ok ? `Completado en ${(result.durationMs / 1000).toFixed(1)} s` : 'Terminado con errores.')
-        if (result.ok) toast('success', 'Modelo enviado a CATIA.')
+        if (result.ok) toast('success', opts.inPlace ? 'Pieza actualizada en CATIA.' : 'Modelo enviado a CATIA.')
         else if (!result.cancelled) toast('error', 'CATIA terminó con errores. Revisa el registro.')
       } catch (e) {
         const msg = errorText(e)
@@ -107,6 +159,90 @@ export const useCatia = create<CatiaState>((set, get) => {
         set({ jobId: null })
         void get().refresh()
       }
+      return ok
+    },
+
+    async importModel() {
+      if (get().importing) return
+      set({ importing: true })
+      try {
+        const r = await cima.catia.importModel()
+        set({ importResult: r })
+        if (!r.ok) {
+          toast('error', r.error ?? 'No se pudo leer el documento activo de CATIA.')
+          return
+        }
+        if (r.model) {
+          const name = r.documentName ?? r.model.name
+          useModel.getState().addVersion(r.model, 'import', { prompt: `Importado de CATIA: ${name}`, note: `CATIA: ${name}` })
+          set({ origin: { documentName: name, key: structureKey(r.model), values: parameterValues(r.model), kind: r.model.kind } })
+          const changed = r.changedInCatia.length ? ` Cambiados en CATIA: ${r.changedInCatia.join(', ')}.` : ''
+          useChat.getState().addNotice({
+            kind: 'info',
+            text: `Modelo importado de CATIA («${name}»).${changed} Pide los cambios en el chat y pulsa «Actualizar en CATIA».`,
+          })
+          toast('success', `Importado «${name}» desde CATIA.`)
+        } else {
+          set({ origin: null })
+          toast('warning', 'El documento activo no fue creado por CIMA: solo se muestran sus parámetros de usuario.')
+        }
+      } catch (e) {
+        set({ importResult: { ok: false, cimaOrigin: false, changedInCatia: [], parameters: [], warnings: [], error: errorText(e) } })
+        toast('error', `No se pudo importar desde CATIA: ${errorText(e)}`)
+      } finally {
+        set({ importing: false })
+      }
+    },
+
+    async updateInCatia() {
+      const origin = get().origin
+      const { model, overrides } = useModel.getState()
+      if (!origin || !model || get().updating || get().jobId) return
+      if (!get().status?.running) {
+        toast('warning', 'CATIA no está activo: abre CATIA y pulsa Actualizar.')
+        return
+      }
+      const eff = effectiveModel(model, overrides)
+      const key = structureKey(eff)
+      set({ updating: true })
+      try {
+        if (key === origin.key) {
+          const values = changedValues(eff, origin.values)
+          if (!values.length) {
+            toast('info', 'No hay cambios de parámetros que enviar a CATIA.')
+            return
+          }
+          const r = await cima.catia.setParameters({ values })
+          if (r.ok) {
+            set({ origin: { ...origin, values: parameterValues(eff) } })
+            toast('success', `${values.length} parámetro(s) actualizados en «${origin.documentName}».`)
+          } else {
+            toast('error', `CATIA devolvió errores: ${r.errors.join('; ') || 'desconocido'}`)
+          }
+          return
+        }
+        if (model.kind !== 'part') {
+          toast('warning', 'La estructura del ensamblaje ha cambiado: usa «Enviar a CATIA» para crear un documento nuevo.')
+          return
+        }
+        const ok = await useUi.getState().ask({
+          title: 'Actualizar en CATIA',
+          message: 'Se reconstruirá la pieza dentro del documento abierto en CATIA; las operaciones creadas por CIMA se rehacen. ¿Continuar?',
+          okLabel: 'Reconstruir',
+        })
+        if (!ok) return
+        if (await get().push({ inPlace: true })) {
+          set({ origin: { ...origin, key, values: parameterValues(eff), kind: eff.kind } })
+        }
+      } catch (e) {
+        toast('error', `No se pudo actualizar CATIA: ${errorText(e)}`)
+      } finally {
+        set({ updating: false })
+      }
+    },
+
+    clearOrigin() {
+      set({ origin: null, importResult: null })
     },
 
     cancel() {

@@ -84,6 +84,8 @@ uniform vec2 uCenter;
 uniform float uFade;
 uniform vec3 uMinorColor;
 uniform vec3 uMajorColor;
+uniform vec3 uAxisX;
+uniform vec3 uAxisY;
 varying vec3 vWorld;
 float line(vec2 p, float size) {
   vec2 q = p / size;
@@ -102,8 +104,8 @@ void main() {
   vec2 fw = max(fwidth(p), vec2(1e-6));
   float ax = 1.0 - min(abs(p.y) / (fw.y * 1.4), 1.0);
   float ay = 1.0 - min(abs(p.x) / (fw.x * 1.4), 1.0);
-  col = mix(col, vec3(0.86, 0.36, 0.36), ax);
-  col = mix(col, vec3(0.36, 0.78, 0.48), ay);
+  col = mix(col, uAxisX, ax);
+  col = mix(col, uAxisY, ay);
   a = max(a, max(ax, ay) * 0.6);
   a *= fade;
   if (a < 0.004) discard;
@@ -143,6 +145,8 @@ export class Viewer {
   private readonly resizeObserver: ResizeObserver
   private disposed = false
   private lastRadius = 100
+  private background: 'dark' | 'light' = 'dark'
+  private lightBg: THREE.CanvasTexture | null = null
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
@@ -189,6 +193,8 @@ export class Viewer {
           uFade: { value: 500 },
           uMinorColor: { value: new THREE.Color('#465063') },
           uMajorColor: { value: new THREE.Color('#65728a') },
+          uAxisX: { value: new THREE.Color(0.86, 0.36, 0.36) },
+          uAxisY: { value: new THREE.Color(0.36, 0.78, 0.48) },
         },
       }),
     )
@@ -548,6 +554,44 @@ export class Viewer {
     this.requestRender()
   }
 
+  /**
+   * Background of the 3D view: 'dark' lets the container's CSS gradient show through (transparent clear);
+   * 'light' paints a light studio gradient in the scene and darkens the grid so it stays readable.
+   */
+  setBackground(mode: 'dark' | 'light'): void {
+    if (mode === this.background) return
+    this.background = mode
+    const u = this.grid.material.uniforms
+    if (mode === 'light') {
+      if (!this.lightBg) {
+        const c = document.createElement('canvas')
+        c.width = 4
+        c.height = 256
+        const g = c.getContext('2d')!
+        const grad = g.createLinearGradient(0, 0, 0, 256)
+        grad.addColorStop(0, '#f3f5f8')
+        grad.addColorStop(0.55, '#e2e6ec')
+        grad.addColorStop(1, '#c9d0da')
+        g.fillStyle = grad
+        g.fillRect(0, 0, 4, 256)
+        this.lightBg = new THREE.CanvasTexture(c)
+        this.lightBg.colorSpace = THREE.SRGBColorSpace
+      }
+      this.scene.background = this.lightBg
+      ;(u.uMinorColor!.value as THREE.Color).set('#9aa3b1')
+      ;(u.uMajorColor!.value as THREE.Color).set('#6c7787')
+      ;(u.uAxisX!.value as THREE.Color).set('#c8403f')
+      ;(u.uAxisY!.value as THREE.Color).set('#2f9a55')
+    } else {
+      this.scene.background = null
+      ;(u.uMinorColor!.value as THREE.Color).set('#465063')
+      ;(u.uMajorColor!.value as THREE.Color).set('#65728a')
+      ;(u.uAxisX!.value as THREE.Color).setRGB(0.86, 0.36, 0.36)
+      ;(u.uAxisY!.value as THREE.Color).setRGB(0.36, 0.78, 0.48)
+    }
+    this.requestRender()
+  }
+
   setSelected(instanceId: string | null): void {
     this.selected = instanceId
     this.applySelection()
@@ -652,6 +696,7 @@ export class Viewer {
     this.grid.geometry.dispose()
     this.grid.material.dispose()
     this.envTexture.dispose()
+    this.lightBg?.dispose()
     for (const s of [this.triadScene, this.cubeScene]) {
       s.traverse((o) => {
         const m = o as THREE.Mesh

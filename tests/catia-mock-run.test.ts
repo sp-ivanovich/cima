@@ -13,6 +13,8 @@ import { parseLine } from '../src/main/catia/runner'
 import { EXAMPLES } from '../src/shared/model/examples'
 import { TEMPLATES, instantiateTemplate } from '../src/shared/templates'
 import type { CatiaScriptEvent } from '../src/shared/catia/types'
+import { applyOverridesAsDefaults, paramKey } from '../src/shared/model/evaluate'
+import { applyCatiaValues, structureKey } from '../src/shared/catia/roundtrip'
 
 const isWin = process.platform === 'win32'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cima-mock-'))
@@ -36,9 +38,11 @@ function runWithMock(name: string, vbs: string) {
   const events = lines.map(parseLine).filter((e): e is CatiaScriptEvent => !!e)
   const mockLine = lines.find((l) => l.startsWith('@@MOCK@@'))
   if (!mockLine) throw new Error(`no mock report:\n${out}`)
-  const report = JSON.parse(mockLine.slice(8)) as { sketches: number; features: number; formulas: number; params: number; saved: number; positions: number; problems: string[] }
+  const report = JSON.parse(mockLine.slice(8)) as { sketches: number; features: number; formulas: number; params: number; saved: number; positions: number; sets: number; strings: number; problems: string[] }
   report.problems = report.problems.filter(Boolean)
-  return { events, report, out }
+  const storeLine = lines.find((l) => l.startsWith('@@MOCKSTORE@@'))
+  const stored = storeLine ? storeLine.slice('@@MOCKSTORE@@'.length) : ''
+  return { events, report, out, stored }
 }
 
 const TOPOLOGY = new Set(['fillet', 'chamfer', 'shell'])
@@ -49,7 +53,7 @@ describe.skipIf(!isWin)('generated scripts run against a CATIA mock', () => {
       const vbs = generateScript({
         model: ex.model,
         overrides: {},
-        options: { target: 'v5', flavor: 'vbs', connect: 'attach', createParameters: true, createFormulas: true, applyColors: true, saveDirectory: 'C:\\out', exportStep: true },
+        options: { target: 'v5', flavor: 'vbs', createParameters: true, createFormulas: true, applyColors: true, saveDirectory: 'C:\\out', exportStep: true },
       })
       const { events, report, out } = runWithMock(ex.id, vbs)
       expect(report.problems, out).toEqual([])
@@ -80,7 +84,7 @@ describe.skipIf(!isWin)('template models generate valid CATIA scripts', () => {
     it(t.id, () => {
       const inst = instantiateTemplate(t.id, {})
       const model = inst.model!
-      const opts = { target: 'v5' as const, connect: 'attach' as const, createParameters: true, createFormulas: true, applyColors: true }
+      const opts = { target: 'v5' as const, createParameters: true, createFormulas: true, applyColors: true }
       // Macro flavor must compile too (inside-CATIA VBScript).
       const macro = generateScript({ model, overrides: {}, options: { ...opts, flavor: 'catscript' } })
       expect(macro).toContain('Sub CATMain()')
@@ -104,10 +108,58 @@ describe.skipIf(!isWin)('instance colors reach CATIA', () => {
     const ex = EXAMPLES.find((e) => e.id === 'assembly')!
     const model = structuredClone(ex.model)
     model.instances!.find((i) => i.id === 'top')!.color = '#2bb3a3'
-    const vbs = generateScript({ model, overrides: {}, options: { target: 'v5', flavor: 'vbs', connect: 'attach', createParameters: true, createFormulas: true, applyColors: true } })
+    const vbs = generateScript({ model, overrides: {}, options: { target: 'v5', flavor: 'vbs', createParameters: true, createFormulas: true, applyColors: true } })
     expect(vbs).toContain('G_SEL.VisProperties.SetRealColor 43, 179, 163, 1')
     const { events, report, out } = runWithMock('inst-color', vbs)
     expect(report.problems, out).toEqual([])
     expect(events.filter((e) => e.t === 'log' && e.level !== 'info'), out).toEqual([])
+  })
+})
+
+describe.skipIf(!isWin)('round trip CATIA -> CIMA -> CATIA', () => {
+  const opts = { target: 'v5' as const, flavor: 'vbs' as const, createParameters: true, createFormulas: true, applyColors: true }
+
+  it('stores the effective model inside the document and it reads back identical', () => {
+    const ex = EXAMPLES.find((e) => e.model.kind === 'part' && e.model.parts[0]!.parameters.some((p) => !p.expression))!
+    const part = ex.model.parts[0]!
+    const p0 = part.parameters.find((p) => !p.expression)!
+    const overrides = { [paramKey(p0.name, part.id)]: p0.value + 3 }
+    const vbs = generateScript({ model: ex.model, overrides, options: opts })
+    const { report, out, stored, events } = runWithMock('store', vbs)
+    expect(report.problems, out).toEqual([])
+    expect(report.sets, out).toBeGreaterThan(0)
+    expect(events.filter((e) => e.t === 'log' && e.level !== 'info'), out).toEqual([])
+    const back = JSON.parse(stored)
+    expect(back).toEqual(JSON.parse(JSON.stringify(applyOverridesAsDefaults(ex.model, overrides))))
+    expect(structureKey(back)).toBe(structureKey(ex.model))
+  })
+
+  it('assemblies store the model in every part and in the root product', () => {
+    const ex = EXAMPLES.find((e) => e.model.kind === 'assembly')!
+    const { report, out } = runWithMock('store-asm', generateScript({ model: ex.model, overrides: {}, options: opts }))
+    expect(report.problems, out).toEqual([])
+    const usedParts = new Set(ex.model.instances!.map((i) => i.part)).size
+    expect(report.sets, out).toBe(usedParts + 1)
+  })
+
+  it('in-place rebuild uses the active part instead of creating a document', () => {
+    const ex = EXAMPLES.find((e) => e.model.kind === 'part')!
+    const vbs = generateScript({ model: ex.model, overrides: {}, options: { ...opts, inPlace: true, saveDirectory: 'C:\\out' } })
+    expect(vbs).toContain('CimaClearPart doc, ed, prt,')
+    expect(vbs).not.toContain('Documents.Add("Part")')
+    const { report, out, events } = runWithMock('inplace', vbs)
+    expect(report.problems, out).toEqual([])
+    expect(report.saved, out).toBe(0)
+    const part = events.find((e) => e.t === 'part' && e.status !== 'start')
+    expect(part, out).toMatchObject({ status: 'ok' })
+  })
+
+  it('values edited in CATIA are applied back to the model', () => {
+    const ex = EXAMPLES.find((e) => e.model.kind === 'part' && e.model.parts[0]!.parameters.some((p) => !p.expression))!
+    const p0 = ex.model.parts[0]!.parameters.find((p) => !p.expression)!
+    const { model, changed } = applyCatiaValues(ex.model, [{ name: `Part1\\${p0.name}`, value: `${p0.value + 5}mm` }])
+    expect(changed).toEqual([p0.name])
+    expect(model.parts[0]!.parameters.find((p) => p.name === p0.name)!.value).toBe(p0.value + 5)
+    expect(structureKey(model)).toBe(structureKey(ex.model))
   })
 })

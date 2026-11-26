@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { CatiaScriptOptions } from '@shared/catia/types'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { CatiaParameterInfo, CatiaScriptOptions } from '@shared/catia/types'
 import type { CatiaStartModel } from '@shared/catia/types'
 import { resolveModelParameters } from '@shared/model/evaluate'
-import { useCatia } from '../store/catia'
+import { allowedStartModels, isSheetMetalModel, sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
+import { isCimaInternalParam, useCatia } from '../store/catia'
 import { useModel } from '../store/model'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/ui'
@@ -13,6 +14,8 @@ import { fmt } from '../lib/params'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { Section } from './Section'
+
+const NOT_RUNNING = 'CATIA no está activo: abre CATIA y pulsa Actualizar'
 
 function StatusCard() {
   const status = useCatia((s) => s.status)
@@ -39,7 +42,7 @@ function StatusCard() {
     } else {
       tone = 'warn'
       title = 'CATIA no detectado'
-      hint = 'Abre CATIA V5 o 3DEXPERIENCE y pulsa Actualizar, o elige «Iniciar CATIA» en Conexión.'
+      hint = 'Abre CATIA V5 o 3DEXPERIENCE y pulsa Actualizar. CIMA trabaja siempre sobre la sesión abierta.'
     }
     if (status.platformSupported && !status.cscriptAvailable) hint = `${hint ? `${hint} · ` : ''}cscript.exe no disponible.`
     if (status.error && !status.running) hint = `${hint ? `${hint} · ` : ''}${status.error}`
@@ -49,26 +52,39 @@ function StatusCard() {
       <span className={`dot dot-${tone}`} />
       <div className="status-main">
         <div className="status-title">{title}</div>
-        {hint && <div className="muted small">{hint}</div>}
+        {hint && <div className="muted small wrap-anywhere">{hint}</div>}
         {status?.activeDocument && (
-          <div className="small">
+          <div className="small wrap-anywhere">
             Documento activo: <strong>{status.activeDocument.name}</strong> <span className="muted">({status.activeDocument.type})</span>
           </div>
         )}
         {status?.running && (status.docPath || status.program || status.user || status.host) && (
           <div className="small muted catia-session-info">
-            {status.docPath && <div className="ellipsis" title={status.docPath}>{status.docPath}</div>}
+            {status.docPath && (
+              <div className="ellipsis" title={status.docPath}>
+                {status.docPath}
+              </div>
+            )}
             {(status.program || status.department || status.user || status.host) && (
-              <div>
-                {status.program && <>Programa: <strong>{status.program}</strong></>}
+              <div className="wrap-anywhere">
+                {status.program && (
+                  <>
+                    Programa: <strong>{status.program}</strong>
+                  </>
+                )}
                 {status.department && <> · {status.department}</>}
-                {(status.user || status.host) && <> · {status.user ?? '—'}@{status.host ?? '—'}</>}
+                {(status.user || status.host) && (
+                  <>
+                    {' '}
+                    · {status.user ?? '—'}@{status.host ?? '—'}
+                  </>
+                )}
               </div>
             )}
           </div>
         )}
       </div>
-      <button className="icon-btn ghost" onClick={() => void refresh()} disabled={checking} data-tip="Actualizar estado" aria-label="Actualizar estado">
+      <button className="icon-btn ghost" onClick={() => void refresh()} disabled={checking} data-tip="Actualizar estado" data-tip-pos="bottom-end" aria-label="Actualizar estado">
         <Icon name="refresh" className={checking ? 'spin' : ''} />
       </button>
     </div>
@@ -95,11 +111,6 @@ function Options() {
         <option value="v5">CATIA V5</option>
         <option value="3dx">3DEXPERIENCE</option>
       </select>
-      <label>Conexión</label>
-      <select value={c.connect} onChange={(e) => set({ connect: e.target.value as typeof c.connect })}>
-        <option value="attach">Adjuntar a la sesión abierta</option>
-        <option value="launch">Iniciar CATIA si no está abierto</option>
-      </select>
       <div className="form-span checks">
         <label className="check">
           <input type="checkbox" checked={c.createParameters} onChange={(e) => set({ createParameters: e.target.checked })} />
@@ -124,7 +135,7 @@ function Options() {
         <span className={`dir-path ${c.saveDirectory ? 'rtl' : 'muted'}`} title={c.saveDirectory}>
           {c.saveDirectory || 'Sin guardar (solo crear en CATIA)'}
         </span>
-        <button className="btn btn-sm" onClick={() => void chooseDir()}>
+        <button className="btn btn-sm" onClick={() => void chooseDir()} aria-label="Elegir carpeta">
           <Icon name="folder" size={14} />
         </button>
         {c.saveDirectory && (
@@ -144,7 +155,8 @@ function Options() {
 }
 
 function StartModelSelect() {
-  const kind = useModel((s) => s.model?.kind ?? 'part')
+  const model = useModel((s) => s.model)
+  const kind = model?.kind ?? 'part'
   const program = useCatia((s) => s.status?.program ?? null)
   const status = useCatia((s) => s.status)
   const startModel = useCatia((s) => s.startModel)
@@ -166,21 +178,27 @@ function StartModelSelect() {
     }
   }, [status?.running, status?.version, program])
 
+  const sheetMetal = !!model && isSheetMetalModel(model)
   const wanted = kind === 'assembly' ? 'product' : 'part'
-  const models = (catalog?.models ?? []).filter((m) => m.type === wanted)
+  const models = useMemo(
+    () => allowedStartModels(model, (catalog?.models ?? []).filter((m) => m.type === wanted)),
+    [model, catalog, wanted],
+  )
   const valid = startModel && models.some((m) => m.path === startModel) ? startModel : null
   const type = startModel && /\.catproduct$/i.test(startModel) ? 'product' : startModel ? 'part' : null
 
+  // Sheet metal: only ASD start models are allowed; pick the first one (or none) automatically.
+  useEffect(() => {
+    if (!sheetMetal || !catalog) return
+    if (startModel && models.some((m) => m.path === startModel)) return
+    setStartModel(models[0]?.path ?? null)
+  }, [sheetMetal, catalog, models, startModel, setStartModel])
+
   return (
-    <Section title="Modelo de inicio" defaultOpen={false}>
+    <Section title="Modelo de inicio" defaultOpen={sheetMetal}>
       <div className="form-grid">
         <label>{wanted === 'product' ? 'Plantilla CATProduct' : 'Plantilla CATPart'}</label>
-        <select
-          value={valid ?? ''}
-          onChange={(e) => setStartModel(e.target.value || null)}
-          disabled={models.length === 0}
-          title={startModel ?? ''}
-        >
+        <select value={valid ?? ''} onChange={(e) => setStartModel(e.target.value || null)} disabled={models.length === 0} title={startModel ?? ''}>
           <option value="">{models.length === 0 ? 'Sin plantillas disponibles' : 'Ninguno (documento vacío)'}</option>
           {models.map((m) => (
             <option key={m.path} value={m.path}>
@@ -188,10 +206,17 @@ function StartModelSelect() {
             </option>
           ))}
         </select>
+        {sheetMetal && (
+          <p className="hint-chip form-span">
+            <Icon name="layers" size={12} /> Pieza de chapa: solo modelos de inicio ASD (Aerospace Sheet Metal)
+          </p>
+        )}
         {catalog && models.length === 0 && (
           <p className="muted small form-span">
             {catalog.error ??
-              `Sin plantillas en la carpeta de modelos de ${program ?? 'tu programa'} (o CATIA no está conectado).`}
+              (sheetMetal
+                ? 'No hay modelos de inicio ASD en la carpeta de modelos de tu programa.'
+                : `Sin plantillas en la carpeta de modelos de ${program ?? 'tu programa'} (o CATIA no está conectado).`)}
           </p>
         )}
         {startModel && (
@@ -205,8 +230,7 @@ function StartModelSelect() {
               spellCheck={false}
             />
             <p className="muted small form-span">
-              Se usa como PartNumber del {type === 'product' ? 'CATProduct' : 'CATPart'} en CATIA y como nombre de
-              archivo al guardar.
+              Se usa como PartNumber del {type === 'product' ? 'CATProduct' : 'CATPart'} en CATIA y como nombre de archivo al guardar.
             </p>
           </>
         )}
@@ -274,7 +298,70 @@ function ScriptModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function Inspector() {
+/** Collapsible folder inside a section (closed by default). */
+function Folder({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  if (!count) return null
+  return (
+    <div className={`folder ${open ? 'open' : ''}`}>
+      <button className="folder-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
+        <Icon name="folder" size={12} />
+        <span className="ellipsis">{title}</span>
+        <span className="count">{count}</span>
+      </button>
+      {open && <div className="folder-body">{children}</div>}
+    </div>
+  )
+}
+
+function ParamTable({ params, matches }: { params: CatiaParameterInfo[]; matches?: Map<string, number> }) {
+  return (
+    <div className="param-table-wrap">
+      <table className="param-table">
+        <thead>
+          <tr>
+            <th>Parámetro</th>
+            <th>CATIA</th>
+            {matches && <th>CIMA</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {params.map((p) => {
+            const v = matches?.get(p.name)
+            const differs = v !== undefined && (p.numeric === undefined || Math.abs(p.numeric - v) > 1e-9)
+            const short = p.name.split(/[\\/]/).pop() ?? p.name
+            return (
+              <tr key={p.name} className={v !== undefined ? (differs ? 'differs' : 'match') : ''}>
+                <td className="mono ellipsis" title={p.name}>
+                  {short}
+                </td>
+                <td className="mono ellipsis" title={p.value}>
+                  {p.value}
+                </td>
+                {matches && <td className="mono">{v !== undefined ? fmt(v) : ''}</td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function splitParams(params: CatiaParameterInfo[]) {
+  const user: CatiaParameterInfo[] = []
+  const internal: CatiaParameterInfo[] = []
+  const cimaData: CatiaParameterInfo[] = []
+  for (const p of params) {
+    if (isCimaInternalParam(p.name)) cimaData.push(p)
+    else if (p.userParameter) user.push(p)
+    else internal.push(p)
+  }
+  return { user, internal, cimaData }
+}
+
+function Inspector({ running }: { running: boolean }) {
   const model = useModel((s) => s.model)
   const overrides = useModel((s) => s.overrides)
   const inspection = useCatia((s) => s.inspection)
@@ -289,6 +376,7 @@ function Inspector() {
     for (const p of res.params) if (!p.derived && !byName.has(p.name)) byName.set(p.name, p.value)
     const out = new Map<string, number>()
     for (const cp of inspection.parameters) {
+      if (isCimaInternalParam(cp.name)) continue
       const short = cp.name.split(/[\\/]/).pop() ?? cp.name
       const v = byName.get(short)
       if (v !== undefined && cp.numeric !== undefined) out.set(cp.name, v)
@@ -296,63 +384,81 @@ function Inspector() {
     return out
   }, [inspection, model, overrides])
 
+  const groups = useMemo(() => splitParams(inspection?.ok ? inspection.parameters : []), [inspection])
   const diffs = [...matches].filter(([name, v]) => {
     const cp = inspection?.parameters.find((p) => p.name === name)
     return cp?.numeric === undefined || Math.abs(cp.numeric - v) > 1e-9
   })
 
   return (
-    <Section title="Documento activo" count={inspection?.ok ? inspection.parameters.length : undefined} defaultOpen={false}>
-      <button className="btn btn-sm" onClick={() => void inspect()} disabled={inspecting}>
-        <Icon name="refresh" size={13} className={inspecting ? 'spin' : ''} /> Leer documento activo
-      </button>
+    <Section title="Documento activo" count={inspection?.ok ? groups.user.length : undefined} defaultOpen={false}>
+      <div className="btn-row">
+        <button className="btn btn-sm" onClick={() => void inspect()} disabled={inspecting || !running} title={running ? '' : NOT_RUNNING}>
+          <Icon name="refresh" size={13} className={inspecting ? 'spin' : ''} /> Leer documento activo
+        </button>
+      </div>
       {inspection && !inspection.ok && <div className="inline-error">{inspection.error ?? 'No se pudo leer el documento.'}</div>}
       {inspection?.ok && (
         <>
-          <div className="small">
-            <strong>{inspection.documentName}</strong> <span className="muted">{inspection.documentType}</span> ·{' '}
-            {inspection.parameters.length} parámetros
+          <div className="small wrap-anywhere">
+            <strong>{inspection.documentName}</strong> <span className="muted">{inspection.documentType}</span> · {groups.user.length} parámetros de
+            usuario
           </div>
-          <div className="param-table-wrap">
-            <table className="param-table">
-              <thead>
-                <tr>
-                  <th>Parámetro</th>
-                  <th>CATIA</th>
-                  <th>CIMA</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inspection.parameters
-                  .filter((p) => p.userParameter || matches.has(p.name))
-                  .concat(inspection.parameters.filter((p) => !p.userParameter && !matches.has(p.name)).slice(0, 60))
-                  .map((p) => {
-                    const v = matches.get(p.name)
-                    const differs = v !== undefined && (p.numeric === undefined || Math.abs(p.numeric - v) > 1e-9)
-                    return (
-                      <tr key={p.name} className={v !== undefined ? (differs ? 'differs' : 'match') : ''}>
-                        <td className="mono ellipsis" title={p.name}>
-                          {p.name}
-                        </td>
-                        <td className="mono">{p.value}</td>
-                        <td className="mono">{v !== undefined ? fmt(v) : ''}</td>
-                      </tr>
-                    )
-                  })}
-              </tbody>
-            </table>
+          {groups.user.length ? (
+            <ParamTable params={groups.user} matches={matches} />
+          ) : (
+            <div className="muted small">El documento no tiene parámetros de usuario.</div>
+          )}
+          <Folder title="Parámetros internos" count={groups.internal.length}>
+            <ParamTable params={groups.internal} matches={matches} />
+          </Folder>
+          <Folder title="Datos CIMA" count={groups.cimaData.length}>
+            <ParamTable params={groups.cimaData} />
+          </Folder>
+          <div className="btn-row">
+            <button
+              className="btn btn-sm btn-primary"
+              disabled={!diffs.length || !running}
+              onClick={() => void sendValues(diffs.map(([name, value]) => ({ name, value })))}
+              title="Envía a CATIA los valores de los parámetros con el mismo nombre"
+            >
+              <Icon name="send" size={14} /> Enviar valores ({diffs.length})
+            </button>
           </div>
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={!diffs.length}
-            onClick={() => void sendValues(diffs.map(([name, value]) => ({ name, value })))}
-            title="Envía a CATIA los valores de los parámetros con el mismo nombre"
-          >
-            <Icon name="send" size={14} /> Enviar valores ({diffs.length})
-          </button>
         </>
       )}
     </Section>
+  )
+}
+
+function ImportResultView() {
+  const r = useCatia((s) => s.importResult)
+  if (!r) return null
+  if (!r.ok) return <div className="inline-error">{r.error ?? 'No se pudo importar el documento.'}</div>
+  const user = r.parameters.filter((p) => !isCimaInternalParam(p.name))
+  return (
+    <div className={`import-result ${r.cimaOrigin ? 'ok' : 'warn'}`}>
+      <div className="small wrap-anywhere">
+        <Icon name={r.cimaOrigin ? 'check' : 'warn'} size={13} /> <strong>{r.documentName ?? 'Documento'}</strong>{' '}
+        <span className="muted">{r.documentType}</span>
+      </div>
+      {!r.cimaOrigin && (
+        <div className="small muted">
+          Este documento no fue creado por CIMA: no se puede importar su geometría. Estos son sus parámetros de usuario.
+        </div>
+      )}
+      {r.changedInCatia.length > 0 && (
+        <div className="small wrap-anywhere">
+          Cambiados a mano en CATIA: <span className="mono">{r.changedInCatia.join(', ')}</span>
+        </div>
+      )}
+      {r.warnings.map((w, i) => (
+        <div key={i} className="small warn-text wrap-anywhere">
+          {w}
+        </div>
+      ))}
+      {!r.cimaOrigin && user.length > 0 && <ParamTable params={user} />}
+    </div>
   )
 }
 
@@ -366,6 +472,13 @@ export function CatiaTab() {
   const cancel = useCatia((s) => s.cancel)
   const clearLog = useCatia((s) => s.clearLog)
   const refresh = useCatia((s) => s.refresh)
+  const origin = useCatia((s) => s.origin)
+  const importing = useCatia((s) => s.importing)
+  const updating = useCatia((s) => s.updating)
+  const importModel = useCatia((s) => s.importModel)
+  const updateInCatia = useCatia((s) => s.updateInCatia)
+  const startModel = useCatia((s) => s.startModel)
+  const startModelName = useCatia((s) => s.startModelName)
   const settings = useSettings((s) => s.settings)
   const [showScript, setShowScript] = useState(false)
 
@@ -373,17 +486,34 @@ export function CatiaTab() {
     if (!status) void refresh()
   }, [status, refresh])
 
-  const canPush = !!model && !jobId && status?.platformSupported !== false
+  const running = !!status?.running
+  const sheetProblem = useMemo(
+    () => (model ? sheetMetalStartModelProblem(model, catiaOptions(settings, status, 'vbs', startModel, startModelName)) : null),
+    [model, settings, status, startModel, startModelName],
+  )
+  const canPush = !!model && !jobId && running && !sheetProblem
+  const isAssembly = model?.kind === 'assembly'
+  const canUpdate = !!origin && !!model && !jobId && !updating && running && !isAssembly
   const failed = result?.features.filter((f) => f.status === 'error') ?? []
 
   return (
     <div className="catia-tab">
       <StatusCard />
+      {!running && status && status.platformSupported && (
+        <div className="catia-blocked">
+          <Icon name="warn" size={13} /> {NOT_RUNNING}
+        </div>
+      )}
       <Section title="Opciones de envío">
         <Options />
       </Section>
       <StartModelSelect />
 
+      {sheetProblem && (
+        <div className="catia-blocked">
+          <Icon name="warn" size={13} /> <span className="wrap-anywhere">{sheetProblem}</span>
+        </div>
+      )}
       <div className="push-row">
         {jobId ? (
           <>
@@ -395,12 +525,49 @@ export function CatiaTab() {
             </button>
           </>
         ) : (
-          <button className="btn btn-big btn-primary" disabled={!canPush} onClick={() => void push()}>
+          <button className="btn btn-big btn-primary" disabled={!canPush} onClick={() => void push()} title={!running ? NOT_RUNNING : (sheetProblem ?? '')}>
             <Icon name="bolt" /> Enviar a CATIA
           </button>
         )}
       </div>
-      <div className="btn-row">
+
+      <div className="roundtrip">
+        <div className="btn-row">
+          <button
+            className="btn btn-sm pill"
+            disabled={!running || importing || !!jobId}
+            onClick={() => void importModel()}
+            data-tip={running ? 'Lee el documento activo de CATIA y lo carga como nueva versión' : NOT_RUNNING}
+          >
+            {importing ? <span className="spinner sm" /> : <Icon name="download" size={13} />} Importar a CIMA
+          </button>
+          {origin && (
+            <button
+              className="btn btn-sm pill btn-accent-outline"
+              disabled={!canUpdate}
+              onClick={() => void updateInCatia()}
+              data-tip={
+                isAssembly
+                  ? 'Solo para piezas: en ensamblajes usa «Enviar a CATIA»'
+                  : running
+                    ? `Aplica los cambios en «${origin.documentName}»`
+                    : NOT_RUNNING
+              }
+              data-tip-pos="bottom-end"
+            >
+              {updating ? <span className="spinner sm" /> : <Icon name="refresh" size={13} />} Actualizar en CATIA
+            </button>
+          )}
+        </div>
+        {origin && (
+          <div className="small muted wrap-anywhere">
+            Modelo importado de <strong>{origin.documentName}</strong>. Pide los cambios en el chat y pulsa «Actualizar en CATIA».
+          </div>
+        )}
+        <ImportResultView />
+      </div>
+
+      <div className="btn-row export-row">
         <button className="btn btn-sm pill" disabled={!model} onClick={() => setShowScript(true)}>
           <Icon name="code" size={13} /> Ver script
         </button>
@@ -418,7 +585,7 @@ export function CatiaTab() {
           count={log.length}
           actions={
             !jobId && (
-              <button className="icon-btn ghost xs" onClick={clearLog} data-tip="Limpiar registro" aria-label="Limpiar registro">
+              <button className="icon-btn ghost xs" onClick={clearLog} data-tip="Limpiar registro" data-tip-pos="bottom-end" aria-label="Limpiar registro">
                 <Icon name="trash" size={12} />
               </button>
             )
@@ -427,7 +594,7 @@ export function CatiaTab() {
           {result && (
             <div className={`result-summary ${result.ok ? 'ok' : 'error'}`}>
               <Icon name={result.ok ? 'check' : 'error'} />
-              <div>
+              <div className="result-body">
                 <strong>{result.ok ? 'Modelo creado en CATIA' : result.cancelled ? 'Cancelado' : 'Terminado con errores'}</strong>
                 <div className="small muted">
                   {result.features.filter((f) => f.status === 'ok').length} operaciones correctas · {failed.length} con error ·{' '}
@@ -444,7 +611,7 @@ export function CatiaTab() {
                   </div>
                 ))}
                 {result.savedFiles.map((p) => (
-                  <button key={p} className="link-btn small" onClick={() => void cima.app.showItemInFolder(p)}>
+                  <button key={p} className="link-btn small wrap-anywhere" onClick={() => void cima.app.showItemInFolder(p)}>
                     <Icon name="folder" size={12} /> {p}
                   </button>
                 ))}
@@ -461,7 +628,7 @@ export function CatiaTab() {
         </Section>
       )}
 
-      <Inspector />
+      <Inspector running={running} />
       {showScript && <ScriptModal onClose={() => setShowScript(false)} />}
     </div>
   )

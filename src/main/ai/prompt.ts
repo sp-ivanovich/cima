@@ -148,6 +148,12 @@ const GUIDANCE = `# Modelling guidance
 - Check that every cut actually intersects material: pocket and hole planes must lie on (or above) the material and cut
   towards it, with enough depth; a pocket sketched on the bottom plane (XY offset 0) must use direction "normal".
 - Check every fillet/chamfer selector matches existing edges and that the radius fits.
+- Sheet metal (bent sheet parts: brackets, clips, angles, Z/U/L sections, ribs, doublers): add to the part
+  "sheetMetal": {thickness: "t", bendRadius: "r"} with parameters t and r, and build it as a constant-thickness solid:
+  the cross-section profile (web + flanges) drawn as a closed outline offset by exactly t, padded along the length, with
+  inner bend radius r / outer radius r + t (via the profile arcs or fillets). Every wall must be exactly t thick; lightening
+  holes and cut-outs are pockets/holes through the thickness. In CATIA it is built inside the department's Aerospace Sheet
+  Metal start model (the one whose name contains "ASD").
 - When editing an existing model, keep ids, names and the order of unrelated features unchanged and modify only what was
   asked; keep parameter values the user changed unless the request is about them.
 - Before calling the tool, mentally verify: identifiers exist in scope, kind/parts/instances are consistent, the first

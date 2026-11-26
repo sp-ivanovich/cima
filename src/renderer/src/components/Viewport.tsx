@@ -90,6 +90,11 @@ export function Viewport() {
     viewerRef.current?.setOptions({ edges: viewerSettings.showEdges, grid: viewerSettings.showGrid, axes: viewerSettings.showAxes })
   }, [viewerSettings.showEdges, viewerSettings.showGrid, viewerSettings.showAxes])
 
+  const lightBg = viewerSettings.background === 'light'
+  useEffect(() => {
+    viewerRef.current?.setBackground(lightBg ? 'light' : 'dark')
+  }, [lightBg])
+
   useEffect(() => {
     viewerRef.current?.setSelected(selected)
   }, [selected, result])
@@ -143,7 +148,7 @@ export function Viewport() {
   const firstBuild = !!model && !result && (build.status === 'building' || build.status === 'idle') && kernelState !== 'error'
 
   return (
-    <div className="viewport">
+    <div className={`viewport ${lightBg ? 'light' : ''}`}>
       <div className="viewport-host" ref={hostRef} />
 
       <div className="viewport-toolbar">
@@ -166,8 +171,18 @@ export function Viewport() {
           <button className={viewerSettings.showGrid ? 'on' : ''} onClick={() => toggle('showGrid')} data-tip="Rejilla">
             <Icon name="grid" />
           </button>
-          <button className={viewerSettings.showAxes ? 'on' : ''} onClick={() => toggle('showAxes')} data-tip="Triedro de ejes" data-tip-pos="bottom-end">
+          <button className={viewerSettings.showAxes ? 'on' : ''} onClick={() => toggle('showAxes')} data-tip="Triedro de ejes">
             <Icon name="axes" />
+          </button>
+        </div>
+        <div className="seg seg-floating">
+          <button
+            onClick={() => void updateSettings({ viewer: { background: lightBg ? 'dark' : 'light' } })}
+            data-tip={lightBg ? 'Fondo oscuro' : 'Fondo claro'}
+            data-tip-pos="bottom-end"
+            aria-label={lightBg ? 'Fondo oscuro' : 'Fondo claro'}
+          >
+            <Icon name={lightBg ? 'moon' : 'sun'} />
           </button>
         </div>
       </div>

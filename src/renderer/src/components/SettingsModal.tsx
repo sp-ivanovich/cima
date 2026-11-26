@@ -334,11 +334,6 @@ export function SettingsModal() {
               />
               <label />
               <label className="check">
-                <input type="checkbox" checked={settings.ai.refusalFallback} onChange={(e) => void update({ ai: { refusalFallback: e.target.checked } })} />
-                Alternativa automática ante rechazos (Anthropic)
-              </label>
-              <label />
-              <label className="check">
                 <input type="checkbox" checked={settings.ai.showThinking} onChange={(e) => void update({ ai: { showThinking: e.target.checked } })} />
                 Mostrar el razonamiento en el chat
               </label>
@@ -376,6 +371,15 @@ export function SettingsModal() {
                 <input type="checkbox" checked={settings.viewer.showAxes} onChange={(e) => void update({ viewer: { showAxes: e.target.checked } })} />
                 Mostrar triedro de ejes
               </label>
+              <label>Fondo de la vista 3D</label>
+              <div className="seg">
+                <button className={settings.viewer.background !== 'light' ? 'on' : ''} onClick={() => void update({ viewer: { background: 'dark' } })}>
+                  <Icon name="moon" size={13} /> Oscuro
+                </button>
+                <button className={settings.viewer.background === 'light' ? 'on' : ''} onClick={() => void update({ viewer: { background: 'light' } })}>
+                  <Icon name="sun" size={13} /> Claro
+                </button>
+              </div>
             </div>
           )}
         </div>

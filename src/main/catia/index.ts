@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type {
   CatiaFeatureResult,
+  CatiaImportResult,
   CatiaInspection,
   CatiaJobEvent,
   CatiaJobResult,
@@ -16,6 +17,8 @@ import type {
 } from '@shared/catia/types'
 import type { AppSettings } from '@shared/settings'
 import { validateModel } from '@shared/model/validate'
+import { applyCatiaValues, joinChunks } from '@shared/catia/roundtrip'
+import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { generateScript } from './generator'
 import { inspectScript, setParametersScript, statusScript } from './aux-scripts'
 import { parseCatiaCaption } from './caption'
@@ -29,6 +32,7 @@ export interface CatiaService {
   push(request: CatiaPushRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
   cancel(jobId: string): void
   inspect(): Promise<CatiaInspection>
+  importModel(): Promise<CatiaImportResult>
   setParameters(request: CatiaSetParametersRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
 }
 
@@ -66,6 +70,8 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
     if (!v.ok || errors.length) {
       throw new Error(`El modelo no es válido: ${errors.slice(0, 5).map((i) => `${i.path}: ${i.message}`).join('; ')}`)
     }
+    const sm = sheetMetalStartModelProblem(req.model, req.options)
+    if (sm) throw new Error(sm)
   }
 
   function toResult(
@@ -170,6 +176,11 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       } catch (e) {
         return failed(req.jobId, (e as Error).message)
       }
+      // CIMA only works on the open CATIA session: refuse when it does not answer.
+      const st = await this.status()
+      if (!st.running) {
+        return failed(req.jobId, 'CATIA no está abierto (o no responde): abre CATIA V5/3DEXPERIENCE con una sesión activa y pulsa «Actualizar» en la pestaña CATIA.')
+      }
       const settings = deps.getSettings()
       const timeoutMs = req.timeoutMs ?? Math.max(30, settings.catia.timeoutSec) * 1000
       const text = generateScript({ ...req, options: { ...req.options, flavor: 'vbs' } })
@@ -219,6 +230,48 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
         appLog('error', 'catia', `inspect: ${(e as Error).message}`)
         return { ok: false, parameters: [], error: (e as Error).message }
       }
+    },
+
+    async importModel(): Promise<CatiaImportResult> {
+      const insp = await this.inspect()
+      const internal = (name: string) => /(^|\\)CIMA(_|\\|$)/.test(name)
+      const userParams = insp.parameters.filter((p) => p.userParameter && !internal(p.name))
+      const base: CatiaImportResult = {
+        ok: insp.ok,
+        documentName: insp.documentName,
+        documentType: insp.documentType,
+        cimaOrigin: false,
+        changedInCatia: [],
+        parameters: userParams,
+        warnings: [],
+        error: insp.error,
+      }
+      if (!insp.ok) return base
+      const json = joinChunks(insp.parameters)
+      if (!json) {
+        base.warnings.push(
+          'Este documento no lo creó CIMA: no lleva el modelo CIMA dentro, así que solo se pueden consultar y cambiar sus parámetros de usuario.',
+        )
+        return base
+      }
+      const v = validateModel(json)
+      if (!v.ok || !v.model) {
+        const msg = v.issues.filter((i) => i.severity === 'error').slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')
+        appLog('error', 'catia', `importModel: modelo CIMA dañado en ${insp.documentName}: ${msg}`)
+        return { ...base, ok: false, cimaOrigin: true, error: `El modelo CIMA guardado en el documento no es válido (${msg}).` }
+      }
+      // Values changed by hand in CATIA win; user parameters are preferred over same-named internal ones.
+      const ordered = [...insp.parameters.filter((p) => !p.userParameter), ...userParams]
+      const { model, changed } = applyCatiaValues(v.model, ordered)
+      const partIdParam = insp.parameters.find((p) => /(^|\\)CIMA_PART_ID$/.test(p.name))
+      const partId = partIdParam ? partIdParam.value.replace(/^"|"$/g, '') || undefined : undefined
+      if (model.kind === 'assembly' && partId) {
+        base.warnings.push(
+          `Esta pieza pertenece al ensamblaje «${model.name}»: se importa el ensamblaje completo. Para actualizarlo en CATIA se generan documentos nuevos.`,
+        )
+      }
+      appLog('info', 'catia', `importModel: ${insp.documentName} -> modelo CIMA «${model.name}» (${changed.length} parámetros cambiados en CATIA)`)
+      return { ...base, cimaOrigin: true, model, partId, changedInCatia: changed }
     },
 
     async setParameters(req, emit) {

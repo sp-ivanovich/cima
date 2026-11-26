@@ -20,7 +20,6 @@ export interface AiSettings {
 export interface CatiaSettings {
   /** 'auto' = detect the running CATIA. */
   target: CatiaTarget | 'auto'
-  connect: 'attach' | 'launch'
   createParameters: boolean
   createFormulas: boolean
   applyColors: boolean
@@ -33,6 +32,8 @@ export interface ViewerSettings {
   showEdges: boolean
   showGrid: boolean
   showAxes: boolean
+  /** Background of the 3D view only ('dark' gradient or 'light' studio grey). */
+  background: 'dark' | 'light'
 }
 
 export interface AppSettings {
@@ -88,7 +89,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ai: { effort: 'high', maxRepairAttempts: 3, refusalFallback: true, showThinking: true, templates: true, audit: true },
   catia: {
     target: 'auto',
-    connect: 'attach',
     createParameters: true,
     createFormulas: true,
     applyColors: true,
@@ -96,5 +96,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
     exportStep: false,
     timeoutSec: 600,
   },
-  viewer: { showEdges: true, showGrid: true, showAxes: true },
+  viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark' },
 }

@@ -143,6 +143,14 @@ function createMock(): CimaApi {
       exportMacro: async (req, name) =>
         download(`${name}.${req.options.flavor === 'catscript' ? 'catvbs' : 'vbs'}`, `' ${req.model.name}\n`, 'text/plain'),
       inspect: async () => unavailable(),
+      importModel: async () => ({
+        ok: false,
+        cimaOrigin: false,
+        changedInCatia: [],
+        parameters: [],
+        warnings: [],
+        error: 'Modo navegador: CATIA no disponible.',
+      }),
       setParameters: async () => unavailable(),
       listStartModels: async () => ({ models: [] }),
     },

@@ -94,6 +94,7 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
     }
   })
   ipcMain.handle(C.catiaInspect, () => catia.inspect())
+  ipcMain.handle(C.catiaImportModel, () => catia.importModel())
   ipcMain.handle(C.catiaSetParameters, (e, req: CatiaSetParametersRequest) => {
     const sender = e.sender
     return catia.setParameters(req, (event) => {
