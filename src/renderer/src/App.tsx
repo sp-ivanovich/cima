@@ -6,6 +6,7 @@ import { RightPanel } from './components/RightPanel'
 import { StatusBar } from './components/StatusBar'
 import { SettingsModal } from './components/SettingsModal'
 import { ConfirmDialog, Toasts } from './components/Modal'
+import { TooltipLayer } from './components/TooltipLayer'
 import { HelpOverlay } from './help/HelpOverlay'
 import { TemplatesModal } from './components/TemplatesModal'
 import { SplashScreen } from './branding/Brand'
@@ -107,6 +108,7 @@ export function App() {
       <SettingsModal />
       <ConfirmDialog />
       <Toasts />
+      <TooltipLayer />
       <SplashScreen />
     </div>
   )
