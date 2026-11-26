@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CIMA · Guía técnica</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dde1e7; --text: #1b2130; --text-2: #4a5468;
+  --text-3: #7a8396; --accent: #2f6fe0; --accent-soft: rgba(47,111,224,.1); --ok: #1f9d6a; --warn: #b7791f;
+  --main: #6d4bd8; --ren: #1f8fb0; --sha: #2f9d5a; --ker: #c4642a; --ext: #8a5a2b;
+  --code-bg: #0f1420; --code-text: #d7deea; --radius: 10px;
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --panel: #161a21; --panel-2: #1c212a; --line: #2a303b; --text: #e7ebf2; --text-2: #b3bccb;
+    --text-3: #8189a0; --accent: #6b9dff; --accent-soft: rgba(107,157,255,.12); --ok: #4cc690; --warn: #e7b04c;
+    --main: #a48bff; --ren: #5cc6e6; --sha: #6bd394; --ker: #f0975f; --ext: #d2a26e; --code-bg: #0b0e14;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --panel: #161a21; --panel-2: #1c212a; --line: #2a303b; --text: #e7ebf2; --text-2: #b3bccb;
+  --text-3: #8189a0; --accent: #6b9dff; --accent-soft: rgba(107,157,255,.12); --ok: #4cc690; --warn: #e7b04c;
+  --main: #a48bff; --ren: #5cc6e6; --sha: #6bd394; --ker: #f0975f; --ext: #d2a26e; --code-bg: #0b0e14;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 var(--font); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--mono); font-size: .88em; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+pre { margin: 12px 0; background: var(--code-bg); color: var(--code-text); border-radius: var(--radius); padding: 14px 16px; overflow-x: auto; font: 13px/1.55 var(--mono); }
+pre code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+h1, h2, h3 { line-height: 1.25; letter-spacing: -.01em; }
+h1 { font-size: 34px; margin: 0 0 6px; }
+h2 { font-size: 24px; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 17px; margin: 28px 0 8px; }
+p { margin: 8px 0 12px; }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+
+.layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 18px 28px 24px; border-right: 1px solid var(--line); }
+nav.toc .brand { font-weight: 700; font-size: 18px; letter-spacing: .08em; margin-bottom: 2px; }
+nav.toc .sub { color: var(--text-3); font-size: 12px; margin-bottom: 18px; }
+nav.toc a { display: block; color: var(--text-2); padding: 5px 10px; border-radius: 7px; font-size: 14px; }
+nav.toc a:hover { background: var(--panel-2); color: var(--text); text-decoration: none; }
+nav.toc a.l2 { padding-left: 22px; font-size: 13px; color: var(--text-3); }
+.theme-btn { margin-top: 18px; width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+main { padding: 36px 48px 96px; min-width: 0; }
+.lead { font-size: 17px; color: var(--text-2); max-width: 780px; }
+.meta { color: var(--text-3); font-size: 13px; margin-bottom: 18px; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin: 14px 0; }
+.note { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--radius) var(--radius) 0; padding: 10px 14px; margin: 14px 0; }
+.note.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; vertical-align: middle; }
+.p-main { color: var(--main); } .p-ren { color: var(--ren); } .p-sha { color: var(--sha); } .p-ker { color: var(--ker); } .p-ext { color: var(--ext); }
+
+/* architecture diagram */
+.arch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.box { border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 12px 14px; min-width: 0; }
+.box h4 { margin: 0 0 4px; font-size: 14px; }
+.box p { margin: 0; font-size: 13px; color: var(--text-2); }
+.box.main { border-color: var(--main); } .box.main h4 { color: var(--main); }
+.box.ren { border-color: var(--ren); } .box.ren h4 { color: var(--ren); }
+.box.sha { border-color: var(--sha); } .box.sha h4 { color: var(--sha); }
+.box.ker { border-color: var(--ker); } .box.ker h4 { color: var(--ker); }
+.box.ext { border-color: var(--ext); border-style: dashed; } .box.ext h4 { color: var(--ext); }
+.span3 { grid-column: 1 / -1; }
+.arrow { text-align: center; color: var(--text-3); font-size: 13px; }
+
+/* flows */
+ol.flow { list-style: none; counter-reset: s; padding: 0; margin: 12px 0; }
+ol.flow > li { counter-increment: s; position: relative; padding: 10px 14px 10px 52px; margin: 0 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+ol.flow > li::before { content: counter(s); position: absolute; left: 14px; top: 10px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; }
+ol.flow .where { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+
+/* file tables */
+.ftable { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 14px; }
+.ftable th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.ftable td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ftable td:first-child { width: 34%; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.ftable tr:hover td { background: var(--panel-2); }
+.folder { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 30px; }
+.folder h3 { margin: 0; font-family: var(--mono); font-size: 16px; }
+.folder .what { color: var(--text-3); font-size: 13.5px; }
+.tablewrap { overflow-x: auto; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
+  nav.toc .links { display: flex; flex-wrap: wrap; gap: 2px; }
+  nav.toc a.l2 { display: none; }
+  main { padding: 20px 16px 64px; }
+  .arch { grid-template-columns: minmax(0, 1fr); }
+  .ftable td:first-child { width: 42%; }
+  h1 { font-size: 28px; }
+}
+@media print { nav.toc { display: none; } .layout { display: block; } main { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Índice">
+  <div class="brand">CIMA</div>
+  <div class="sub">Guía técnica para desarrolladores</div>
+  <div class="links">
+    <a href="#que-es">1. Qué es CIMA</a>
+    <a href="#arquitectura">2. Arquitectura</a>
+    <a href="#modelo">3. El modelo CIMA</a>
+    <a href="#flujos">4. Flujos principales</a>
+    <a class="l2" href="#flujo-ia">Del texto al 3D</a>
+    <a class="l2" href="#flujo-catia">Del 3D a CATIA</a>
+    <a class="l2" href="#flujo-vuelta">CATIA → CIMA → CATIA</a>
+    <a class="l2" href="#flujo-docs">Documentos adjuntos</a>
+    <a href="#ficheros">5. Carpetas y ficheros</a>
+    <a class="l2" href="#f-raiz">Raíz del proyecto</a>
+    <a class="l2" href="#f-shared">src/shared</a>
+    <a class="l2" href="#f-kernel">src/kernel</a>
+    <a class="l2" href="#f-main">src/main</a>
+    <a class="l2" href="#f-preload">src/preload</a>
+    <a class="l2" href="#f-renderer">src/renderer</a>
+    <a class="l2" href="#f-tests">tests</a>
+    <a class="l2" href="#f-otros">docs, examples, scripts, build</a>
+    <a href="#ipc">6. Puente window.cima</a>
+    <a href="#disco">7. Datos en disco</a>
+    <a href="#compilar">8. Compilar, probar, empaquetar</a>
+    <a href="#recetas">9. Recetas habituales</a>
+    <a href="#glosario">10. Glosario</a>
+  </div>
+  <button class="theme-btn" id="themeBtn" type="button">Cambiar tema claro / oscuro</button>
+</nav>
+
+<main>
+<h1>CIMA · Guía técnica</h1>
+<div class="meta">CAD Intelligent Modeler · Electron + TypeScript · noviembre 2026</div>
+<p class="lead">Cómo está construida la aplicación, qué hace cada carpeta y cada fichero, y por dónde empezar
+cuando quieras cambiar algo. Pensada para alguien que programa pero no conoce Electron, React o la API de CATIA.</p>
+
+<!-- ===================================================================== -->
+<h2 id="que-es">1. Qué es CIMA</h2>
+<p>CIMA es una aplicación de escritorio para Windows. El usuario describe una pieza o un ensamblaje en el
+chat; una IA (Gemini, un modelo local con Ollama o cualquier servidor compatible con OpenAI) devuelve un
+<strong>modelo paramétrico en JSON</strong>; CIMA lo valida, lo construye en 3D con un motor geométrico real
+(OpenCascade) y lo puede <strong>enviar a CATIA V5 o 3DEXPERIENCE</strong>, donde se reconstruye como un árbol de
+operaciones nativo (bocetos, Pad, Pocket, taladros, redondeos…) con parámetros de usuario y fórmulas.</p>
+<div class="grid2">
+  <div class="card"><strong>Idea central</strong><br>Todo gira alrededor de <em>un único formato</em>: el modelo CIMA
+  (JSON). La IA lo escribe, el visor 3D lo construye, el generador de CATIA lo traduce y los proyectos lo guardan.</div>
+  <div class="card"><strong>La IA no toca CATIA</strong><br>La IA solo produce el JSON. El paso a CATIA lo hace un
+  traductor determinista: el mismo modelo genera siempre el mismo script.</div>
+  <div class="card"><strong>Todo es local</strong><br>Proyectos, modelo y CATIA se quedan en el equipo. Al proveedor de
+  IA solo viajan los mensajes del chat (con imágenes y texto de documentos adjuntos).</div>
+</div>
+
+<!-- ===================================================================== -->
+<h2 id="arquitectura">2. Arquitectura en 1 minuto</h2>
+<p>Una aplicación Electron tiene dos mundos separados por seguridad: el <strong>proceso principal</strong> (Node.js,
+con acceso al sistema) y el <strong>renderer</strong> (una página web con React, sin acceso al sistema). Se comunican
+solo a través de un puente tipado, <code>window.cima</code>.</p>
+
+<div class="arch">
+  <div class="box ren">
+    <h4>Renderer (interfaz)</h4>
+    <p>React + zustand. Chat, pestañas Parámetros / Árbol / CATIA / JSON, visor three.js. Ejecuta el
+    <em>bucle del agente</em>: envía mensajes, recibe el modelo, lo valida y pide reparaciones.</p>
+  </div>
+  <div class="box ker">
+    <h4>Worker del motor geométrico</h4>
+    <p>Web Worker con OpenCascade (replicad, WebAssembly). Construye los sólidos, genera la malla para el visor,
+    exporta STEP/STL y hace la auditoría geométrica. Corre aparte para no congelar la interfaz.</p>
+  </div>
+  <div class="box main">
+    <h4>Proceso principal (main)</h4>
+    <p>Node.js. Habla con los proveedores de IA (con proxy/CA), guarda ajustes y claves cifradas, escribe logs,
+    abre/guarda ficheros, extrae texto de documentos y ejecuta los scripts de CATIA con <code>cscript.exe</code>.</p>
+  </div>
+  <div class="box sha span3">
+    <h4>Código compartido (src/shared)</h4>
+    <p>TypeScript puro, sin dependencias de Electron: el esquema del modelo, las expresiones, la geometría común,
+    la validación, las plantillas y los contratos (tipos) entre procesos. Lo usan los tres de arriba y las pruebas.</p>
+  </div>
+  <div class="arrow span3">▼ fuera de la aplicación ▼</div>
+  <div class="box ext">
+    <h4>Proveedor de IA</h4>
+    <p>Gemini (endpoint OpenAI), Ollama local o servidor compatible con OpenAI. Siempre vía API de <em>Chat Completions</em>.</p>
+  </div>
+  <div class="box ext">
+    <h4>cscript.exe + VBScript</h4>
+    <p>Script generado por CIMA que se adjunta a la sesión de CATIA abierta por COM (<code>GetObject</code>).</p>
+  </div>
+  <div class="box ext">
+    <h4>CATIA V5 / 3DEXPERIENCE</h4>
+    <p>Recibe operaciones nativas. CIMA nunca arranca CATIA: trabaja sobre la sesión abierta.</p>
+  </div>
+</div>
+
+<div class="note">En el código verás estas etiquetas de color en las tablas de ficheros:
+<span class="pill p-ren">renderer</span> <span class="pill p-ker">worker</span>
+<span class="pill p-main">main</span> <span class="pill p-sha">shared</span>.</div>
+
+<h3>Tecnologías</h3>
+<table class="ftable">
+<tr><th>Pieza</th><th>Para qué</th></tr>
+<tr><td>Electron 45</td><td>Aplicación de escritorio (Chromium + Node.js). En producción la interfaz se sirve con el protocolo propio <code>app://cima/</code> para poder cargar WebAssembly con una política de seguridad (CSP) estricta.</td></tr>
+<tr><td>electron-vite / Vite</td><td>Compila los tres trozos (main, preload, renderer) en <code>out/</code>. Configuración en <code>electron.vite.config.mts</code>.</td></tr>
+<tr><td>React 19 + zustand</td><td>Interfaz y estado global (los <em>stores</em>).</td></tr>
+<tr><td>three.js</td><td>Visor 3D.</td></tr>
+<tr><td>replicad (OpenCascade WASM)</td><td>Motor B-rep real: los sólidos que ves son los mismos que se exportan a STEP.</td></tr>
+<tr><td>zod 4</td><td>Esquema del modelo. De él se deriva también el JSON Schema de la herramienta que usa la IA.</td></tr>
+<tr><td>openai (SDK) + undici</td><td>Cliente de Chat Completions para todos los proveedores; undici aporta el proxy HTTP y el certificado CA corporativo.</td></tr>
+<tr><td>mammoth / unpdf</td><td>Extracción de texto de Word (.docx) y PDF para los documentos de requisitos.</td></tr>
+<tr><td>vitest + playwright-core</td><td>Pruebas unitarias e integración; pruebas de humo de la app compilada.</td></tr>
+<tr><td>electron-builder</td><td>Empaquetado: instalador NSIS y ejecutable portable en <code>release/</code>.</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2 id="modelo">3. El modelo CIMA (el contrato central)</h2>
+<p>Definido en <code>src/shared/model/schema.ts</code>. Un modelo es una pieza (<code>kind: "part"</code>) o un ensamblaje
+(<code>kind: "assembly"</code>) con:</p>
+<ul>
+  <li><strong>Parámetros</strong> (globales o de cada pieza): nombre, unidad (<code>mm</code>, <code>deg</code>, <code>none</code>), valor, rango y paso
+  para el deslizador. Pueden ser <em>derivados</em> con una <code>expression</code> como <code>"(outer_d + bore_d) / 2"</code>.</li>
+  <li><strong>Piezas</strong> con un árbol de operaciones ordenado: <code>pad</code>, <code>pocket</code>, <code>shaft</code>, <code>groove</code>,
+  <code>hole</code>, <code>fillet</code>, <code>chamfer</code>, <code>shell</code>, <code>mirror</code>, <code>linearPattern</code>, <code>circularPattern</code>.
+  Cada cota puede ser un número o una expresión de parámetros.</li>
+  <li><strong>Bocetos</strong> sobre un plano de origen (XY, YZ, ZX con desfase) o un plano libre, con perfiles de alto nivel:
+  rectángulo, círculo, polígono, polígono regular, ranura o trayectoria de líneas y arcos.</li>
+  <li><strong>Instancias</strong> (solo ensamblajes): qué pieza, posición, rotaciones, color, si está fija.</li>
+  <li>Opcional por pieza: <code>color</code>, <code>material</code> y <code>sheetMetal</code> (espesor y radio de plegado para chapa ASD).</li>
+</ul>
+<pre><code>{
+  "schemaVersion": 1, "name": "Placa", "units": "mm", "kind": "part",
+  "parameters": [ { "name": "espesor", "unit": "mm", "value": 8, "min": 3, "max": 20 } ],
+  "parts": [ {
+    "id": "placa", "name": "Placa", "parameters": [],
+    "features": [ {
+      "id": "base", "type": "pad",
+      "sketch": { "plane": { "type": "origin", "base": "XY" },
+                  "profiles": [ { "type": "rectangle", "center": [0, 0], "width": 120, "height": 80 } ] },
+      "length": "espesor"
+    } ]
+  } ]
+}</code></pre>
+<p class="note">Los valores de los deslizadores <strong>no cambian el modelo</strong>: se guardan aparte como
+<em>overrides</em> (<code>ParamOverrides</code>). Así se puede volver a los valores por defecto y, cuando hace falta, se
+"hornean" en una versión nueva con <code>applyOverridesAsDefaults()</code> (<code>src/shared/model/evaluate.ts</code>).</p>
+
+<!-- ===================================================================== -->
+<h2 id="flujos">4. Flujos principales, paso a paso</h2>
+
+<h3 id="flujo-ia">4.1 Del texto del usuario al modelo 3D</h3>
+<ol class="flow">
+  <li>El usuario escribe en el chat (y puede adjuntar imágenes o documentos). Si ya hay un modelo, se adjunta su JSON
+  con los valores actuales de los deslizadores para que la IA parta de él.
+  <span class="where">renderer · <code>components/ChatPanel.tsx</code> → <code>store/chat.ts</code> (<code>send</code>)</span></li>
+  <li>La conversación completa viaja al proceso principal por IPC, que la adapta al formato Chat Completions y la
+  envía al proveedor con el <em>prompt de sistema</em> y dos herramientas: <code>emit_cad_model</code> (modelo completo) y
+  <code>use_cad_template</code> (rellenar una plantilla).
+  <span class="where">main · <code>ai/index.ts</code>, <code>ai/openai.ts</code>, <code>ai/prompt.ts</code>, <code>ai/schema.ts</code></span></li>
+  <li>La respuesta llega en streaming (texto, razonamiento, llamada a herramienta). Si el modelo de IA escribe el
+  JSON como texto en vez de usar la herramienta, se rescata como llamada sintética.
+  <span class="where">main · <code>ai/openai.ts</code>, <code>ai/extract.ts</code></span></li>
+  <li>El renderer recibe la llamada, normaliza el JSON (acepta envoltorios y campos ausentes) y lo valida: esquema +
+  reglas semánticas + evaluación de todas las expresiones.
+  <span class="where">shared · <code>model/validate.ts</code></span></li>
+  <li>Si es válido, el worker lo construye con OpenCascade y devuelve mallas y el estado de cada operación.
+  <span class="where">worker · <code>kernel/kernel.worker.ts</code> → <code>src/kernel/builder.ts</code></span></li>
+  <li>Auditoría: se compara con lo pedido (medidas "AxBxC", nº de taladros, diámetros, espesores) y se revisa la
+  geometría (sólidos sueltos, operaciones sin efecto, interferencias).
+  <span class="where">worker · <code>src/kernel/audit.ts</code> + shared · <code>audit/requirements.ts</code></span></li>
+  <li>Si el modelo era inválido, alguna operación falló o la auditoría encontró problemas, se devuelve el error a la IA
+  como resultado de la herramienta y ésta corrige automáticamente (nº de rondas configurable).
+  <span class="where">renderer · <code>store/chat.ts</code> (bucle del agente) + <code>lib/agent.ts</code></span></li>
+  <li>El resultado se guarda como versión nueva (restaurable) y se dibuja en el visor.
+  <span class="where">renderer · <code>store/model.ts</code>, <code>viewer/Viewer.ts</code></span></li>
+</ol>
+
+<h3 id="flujo-catia">4.2 Del modelo 3D a CATIA</h3>
+<ol class="flow">
+  <li>En la pestaña CATIA, «Actualizar» ejecuta un script pequeño que detecta si hay CATIA abierto, su versión,
+  el documento activo y, del título de la ventana, programa, departamento y usuario. Sin CATIA activo no se puede enviar.
+  <span class="where">main · <code>catia/index.ts</code> (<code>status</code>), <code>catia/aux-scripts.ts</code>, <code>catia/caption.ts</code>, <code>catia/session-title.ts</code></span></li>
+  <li>Los modelos de inicio (plantillas .CATPart/.CATProduct del programa) se descubren en MODLOCAL a partir del fichero
+  <code>{programa}_DLNames.txt</code>. Para piezas de chapa solo se admiten los que contienen «ASD».
+  <span class="where">main · <code>start-models.ts</code> + shared · <code>catia/sheet-metal.ts</code></span></li>
+  <li>«Enviar a CATIA»: el generador traduce el modelo a un VBScript completo. Primero se resuelve la geometría
+  común (perfiles → líneas y arcos numéricos) para que CATIA dibuje exactamente lo mismo que el visor.
+  <span class="where">main · <code>catia/generator.ts</code> + shared · <code>model/geometry.ts</code></span></li>
+  <li>El script incluye una librería de funciones VBScript (crear parámetros y fórmulas, buscar aristas y caras,
+  medir volúmenes, invertir un Pocket que no quita material, aplicar colores, guardar el modelo CIMA dentro del documento…).
+  <span class="where">main · <code>catia/vbs-runtime.ts</code></span></li>
+  <li>Se ejecuta con <code>cscript.exe</code>, que se adjunta a CATIA por COM. El script escribe líneas
+  <code>@@CIMA@@{json}</code> en la salida estándar; CIMA las lee en directo y muestra el resultado de cada operación.
+  <span class="where">main · <code>catia/runner.ts</code> → renderer · <code>store/catia.ts</code>, <code>components/CatiaTab.tsx</code></span></li>
+</ol>
+<p>Alternativa sin conexión: «Exportar macro» guarda el mismo script como <code>.catvbs</code> (se ejecuta desde
+Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
+
+<h3 id="flujo-vuelta">4.3 CATIA → CIMA → CATIA (modificar un modelo existente)</h3>
+<ol class="flow">
+  <li>Al enviar, CIMA guarda su propio modelo (JSON troceado en cadenas de 900 caracteres) en un conjunto de
+  parámetros «CIMA» del CATPart/CATProduct: <code>CIMA_MODEL_001…n</code>, <code>CIMA_FORMAT</code>, <code>CIMA_PART_ID</code>.
+  <span class="where">shared · <code>catia/roundtrip.ts</code> + main · <code>catia/vbs-runtime.ts</code> (<code>CimaStoreModel</code>)</span></li>
+  <li>«Importar a CIMA» lee los parámetros del documento activo, recompone el JSON y aplica los valores que el
+  usuario haya cambiado a mano en CATIA. Un documento no creado por CIMA solo muestra sus parámetros de usuario.
+  <span class="where">main · <code>catia/index.ts</code> (<code>importModel</code>)</span></li>
+  <li>El usuario pide cambios al asistente como siempre.</li>
+  <li>«Actualizar en CATIA» compara la <em>estructura</em> (todo menos los valores): si solo cambian valores, escribe
+  los parámetros del documento y las fórmulas lo actualizan; si cambia la estructura, limpia lo que creó CIMA y
+  reconstruye <em>dentro del mismo CATPart</em> (solo piezas sueltas).
+  <span class="where">shared · <code>structureKey()</code> · main · <code>CimaClearPart</code>, opción <code>inPlace</code> del generador</span></li>
+</ol>
+
+<h3 id="flujo-docs">4.4 Documentos de requisitos adjuntos</h3>
+<ol class="flow">
+  <li>El usuario adjunta un txt, md, csv, Word .docx o PDF (botón clip, pegar o arrastrar).
+  <span class="where">renderer · <code>components/ChatPanel.tsx</code></span></li>
+  <li>El proceso principal extrae el texto en el equipo (mammoth para Word, unpdf para PDF, página a página) y lo
+  recorta a 60.000 caracteres si es muy largo.
+  <span class="where">main · <code>documents.ts</code> + shared · <code>ai/documents.ts</code></span></li>
+  <li>El texto viaja en el mensaje como bloque <code>&lt;documento_requisitos&gt;</code>; el prompt pide a la IA aplicarlos,
+  citarlos y avisar si chocan con la petición.
+  <span class="where">main · <code>ai/openai.ts</code>, <code>ai/prompt.ts</code></span></li>
+</ol>
+
+<!-- ===================================================================== -->
+<h2 id="ficheros">5. Carpetas y ficheros</h2>
+<p>Recorrido por todo lo que está en el repositorio. Lo que no aparece (<code>node_modules/</code>, <code>out/</code>,
+<code>release/</code>) se genera al instalar o compilar y no se sube.</p>
+
+<div class="folder" id="f-raiz"><h3>/ (raíz)</h3><span class="what">configuración del proyecto</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>package.json</td><td>Nombre, versión, dependencias y scripts (<code>dev</code>, <code>build</code>, <code>test</code>, <code>dist</code>…).</td></tr>
+<tr><td>package-lock.json</td><td>Versiones exactas de todas las dependencias (lo usa <code>npm ci</code>). No se edita a mano.</td></tr>
+<tr><td>electron.vite.config.mts</td><td>Cómo compila Vite los tres trozos (main, preload, renderer) y los alias <code>@shared</code>, <code>@kernel</code>.</td></tr>
+<tr><td>electron-builder.yml</td><td>Empaquetado: nombre del producto, icono, instalador NSIS y portable, qué ficheros entran.</td></tr>
+<tr><td>tsconfig.json</td><td>Configuración de TypeScript (modo estricto, alias de rutas).</td></tr>
+<tr><td>vitest.config.mts</td><td>Configuración de las pruebas.</td></tr>
+<tr><td>.nvmrc</td><td>Versión de Node recomendada.</td></tr>
+<tr><td>.gitignore / .gitattributes</td><td>Qué no se sube (ejecutables, logo de Airbus, macros internas, certificados, proyectos <code>.cima</code>) y qué ficheros son binarios.</td></tr>
+<tr><td>README.md</td><td>Presentación, instalación, uso con CATIA y cómo montarlo en otro equipo.</td></tr>
+</table></div>
+
+<div class="folder" id="f-shared"><h3>src/shared/</h3><span class="pill p-sha">shared</span><span class="what">lógica pura usada por todos los procesos</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>model/schema.ts</td><td><strong>El contrato central.</strong> Esquemas zod de parámetros, planos, perfiles, operaciones, piezas, instancias y modelo. De aquí sale el tipo <code>CadModel</code>.</td></tr>
+<tr><td>model/expr.ts</td><td>Lenguaje de expresiones seguro (<code>+ - * / ^</code>, funciones como <code>sin</code>, <code>sqrt</code>, <code>min</code>): analizador, evaluador y conversión a fórmulas de CATIA.</td></tr>
+<tr><td>model/evaluate.ts</td><td>Resuelve los valores de los parámetros (globales, de pieza, derivados y overrides de los deslizadores). <code>applyOverridesAsDefaults()</code>.</td></tr>
+<tr><td>model/geometry.ts</td><td>Geometría común a visor y CATIA: perfiles → lazos de líneas y arcos, marcos de los planos, transformaciones de instancias, patrones y selectores de aristas/caras.</td></tr>
+<tr><td>model/validate.ts</td><td>Valida un modelo: normaliza la entrada (envoltorios, campos ausentes), comprueba el esquema y reglas semánticas, evalúa todas las expresiones. Mensajes en inglés porque vuelven a la IA.</td></tr>
+<tr><td>model/examples.ts</td><td>Modelos de referencia (brida, escuadra, eje, caja, ensamblaje): modo demo, pruebas y ejemplos del prompt.</td></tr>
+<tr><td>templates/types.ts · catalog.ts · index.ts</td><td>Plantillas paramétricas probadas (9). <code>catalog.ts</code> define cada una; <code>index.ts</code> las instancia con valores y genera el resumen que ve la IA.</td></tr>
+<tr><td>audit/requirements.ts</td><td>Extrae del texto del usuario requisitos comprobables: medidas "120x80x40", "6 taladros", "Ø35", "espesor 10".</td></tr>
+<tr><td>ai/types.ts</td><td>Tipos del chat comunes a renderer y main: proveedores (<code>gemini</code>, <code>ollama</code>, <code>openai-compatible</code>), mensajes, partes (texto, imagen, documento), eventos de streaming.</td></tr>
+<tr><td>ai/documents.ts</td><td>Documentos de requisitos: extensiones admitidas, límite de tamaño, normalización y recorte del texto, bloque <code>&lt;documento_requisitos&gt;</code>.</td></tr>
+<tr><td>catia/types.ts</td><td>Contratos del conector CATIA: opciones de envío, eventos del script, resultado de un trabajo, estado, inspección e importación.</td></tr>
+<tr><td>catia/roundtrip.ts</td><td>Ida y vuelta con CATIA: trocear/recomponer el JSON, interpretar valores de CATIA ("25mm"), aplicar valores cambiados y <code>structureKey()</code>.</td></tr>
+<tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
+<tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
+<tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor).</td></tr>
+<tr><td>project.ts</td><td>Formato del fichero de proyecto <code>.cima</code> (modelo, versiones, conversación).</td></tr>
+</table></div>
+
+<div class="folder" id="f-kernel"><h3>src/kernel/</h3><span class="pill p-ker">worker</span><span class="what">motor geométrico (funciona también en Node para las pruebas)</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>builder.ts</td><td>Convierte el modelo CIMA en sólidos de OpenCascade operación a operación, con estado por operación (ok / error), variación de volumen y nº de sólidos. Exporta STEP.</td></tr>
+<tr><td>audit.ts</td><td>Auditoría tras construir: requisitos del usuario frente al modelo y comprobaciones geométricas (sólidos sueltos, operaciones sin efecto, interferencias y piezas flotando en ensamblajes).</td></tr>
+</table></div>
+
+<div class="folder" id="f-main"><h3>src/main/</h3><span class="pill p-main">main</span><span class="what">proceso principal de Electron (Node.js)</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>index.ts</td><td>Punto de entrada: crea la ventana, registra el protocolo <code>app://</code> con su CSP, inicia logs, ajustes, IA y CATIA, y registra el IPC.</td></tr>
+<tr><td>ipc.ts</td><td>Conecta cada método de <code>window.cima</code> con su implementación (<code>ipcMain.handle</code>).</td></tr>
+<tr><td>settings.ts</td><td>Guarda ajustes en <code>settings.json</code> y las claves API cifradas con <code>safeStorage</code> en <code>keys.json</code>. Las claves nunca salen de este proceso.</td></tr>
+<tr><td>files.ts</td><td>Diálogos de abrir/guardar proyectos <code>.cima</code> y exportaciones.</td></tr>
+<tr><td>documents.ts</td><td>Extrae el texto de documentos adjuntos (txt con detección de codificación, .docx, PDF).</td></tr>
+<tr><td>logs.ts</td><td>Log diario en <code>%APPDATA%\CIMA\logs</code> (14 días). Nunca lanza errores.</td></tr>
+<tr><td>start-models.ts</td><td>Descubre los modelos de inicio de CATIA del programa a partir de MODLOCAL / DLNames (sin alternativa por defecto).</td></tr>
+<tr><td>ai/index.ts</td><td>Servicio de IA: arranca/cancela peticiones, reenvía eventos al renderer y prueba la conexión de un proveedor.</td></tr>
+<tr><td>ai/openai.ts</td><td>Adaptador Chat Completions: convierte la conversación, define las herramientas, gestiona streaming, reintentos (503), el plan B sin herramientas y traduce errores a mensajes claros.</td></tr>
+<tr><td>ai/prompt.ts</td><td>Prompt de sistema: reglas de modelado, cómo usar cada operación y selector, chapa, documentos, plantillas, auditoría y ejemplos.</td></tr>
+<tr><td>ai/schema.ts</td><td>JSON Schema de las herramientas derivado del esquema zod, simplificado para que lo acepten Gemini y servidores locales.</td></tr>
+<tr><td>ai/extract.ts</td><td>Rescata un modelo JSON escrito como texto y lo convierte en llamada a herramienta.</td></tr>
+<tr><td>ai/common.ts</td><td>Utilidades comunes de los adaptadores (contexto de petición, memoria de peculiaridades del proveedor, errores).</td></tr>
+<tr><td>ai/proxy.ts</td><td>Proxy HTTP y certificado CA propios para las peticiones a la IA (undici).</td></tr>
+<tr><td>catia/index.ts</td><td>Servicio CATIA: estado, generar script, enviar (bloquea si CATIA no está activo), cancelar, inspeccionar, importar y escribir parámetros.</td></tr>
+<tr><td>catia/generator.ts</td><td><strong>Traductor modelo → VBScript.</strong> Parámetros y fórmulas, bocetos con ejes explícitos, cada tipo de operación, patrones, ensamblajes, colores, modelos de inicio, guardado y reconstrucción en el documento abierto.</td></tr>
+<tr><td>catia/vbs-runtime.ts</td><td>Librería VBScript que se incrusta en cada script: registro de eventos, parámetros, fórmulas, búsqueda topológica, medición, redondeos con varios métodos de referencia, colores, guardar y limpiar el modelo CIMA.</td></tr>
+<tr><td>catia/aux-scripts.ts</td><td>Scripts pequeños: estado de la sesión, lectura de parámetros del documento activo, escritura de parámetros.</td></tr>
+<tr><td>catia/runner.ts</td><td>Ejecuta un <code>.vbs</code> con <code>cscript.exe</code> (UTF-16), lee la salida línea a línea y gestiona cancelación y tiempo máximo.</td></tr>
+<tr><td>catia/caption.ts · session-title.ts</td><td>Leen el título de la ventana de CATIA y sacan programa, departamento y usuario.</td></tr>
+</table></div>
+
+<div class="folder" id="f-preload"><h3>src/preload/</h3><span class="what">el puente entre main y renderer</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>index.ts</td><td>Publica <code>window.cima</code> en la página con <code>contextBridge</code>: cada método llama a un canal IPC. La página no tiene acceso a Node.</td></tr>
+</table></div>
+
+<div class="folder" id="f-renderer"><h3>src/renderer/</h3><span class="pill p-ren">renderer</span><span class="what">la interfaz (React)</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué hace</th></tr>
+<tr><td>index.html · src/main.tsx</td><td>Página y arranque de React; reenvía al log del proceso principal cualquier error de la interfaz.</td></tr>
+<tr><td>src/App.tsx</td><td>Composición de la pantalla: barra superior, chat, visor, panel derecho, barra de estado, diálogos, ayudas emergentes y divisores de columnas.</td></tr>
+<tr><td>store/model.ts</td><td>Estado del modelo: modelo actual, overrides, historial de versiones, resultado de construcción, selección y proyecto.</td></tr>
+<tr><td>store/chat.ts</td><td>Conversación y <strong>bucle del agente</strong>: enviar, recibir streaming, aplicar modelos, reparar automáticamente, avisos.</td></tr>
+<tr><td>store/catia.ts</td><td>Estado de CATIA, modelos de inicio, trabajos de envío con su registro, importación y actualización en CATIA.</td></tr>
+<tr><td>store/settings.ts · store/ui.ts</td><td>Copia de los ajustes (sin secretos) y estado de interfaz (pestaña activa, anchos, avisos, diálogos).</td></tr>
+<tr><td>components/TopBar.tsx</td><td>Barra superior: proyecto, nuevo/abrir/guardar, plantillas, exportar, logo, ayuda y ajustes.</td></tr>
+<tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento, pantalla de bienvenida y caja de texto con adjuntos (imágenes y documentos).</td></tr>
+<tr><td>components/Viewport.tsx</td><td>Contenedor del visor: barra de vistas, rejilla, ejes, fondo claro/oscuro, cubo de orientación, medidas.</td></tr>
+<tr><td>components/RightPanel.tsx</td><td>Pestañas del panel derecho.</td></tr>
+<tr><td>components/ParametersTab.tsx</td><td>Deslizadores de parámetros y «aplicar como valores por defecto».</td></tr>
+<tr><td>components/TreeTab.tsx · ColorSwatch.tsx</td><td>Árbol de piezas/instancias/operaciones con estado de cada una, auditoría y selector de color.</td></tr>
+<tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: estado, opciones de envío, modelo de inicio, enviar, importar/actualizar, leer documento y registro.</td></tr>
+<tr><td>components/JsonTab.tsx</td><td>Editor del JSON del modelo con validar y aplicar.</td></tr>
+<tr><td>components/SettingsModal.tsx</td><td>Ajustes: proveedores (URL, modelos, clave, proxy, CA), opciones de IA, CATIA y visor.</td></tr>
+<tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
+<tr><td>components/Audit.tsx · Markdown.tsx · Modal.tsx · Section.tsx · StatusBar.tsx · Icon.tsx · TooltipLayer.tsx</td><td>Piezas reutilizables: lista de auditoría, texto con formato, diálogos y avisos, secciones plegables, barra de estado, iconos SVG y capa de ayudas emergentes (siempre dentro de la ventana).</td></tr>
+<tr><td>viewer/Viewer.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, render bajo demanda.</td></tr>
+<tr><td>kernel/kernel.worker.ts · client.ts · protocol.ts</td><td>El worker de OpenCascade, el cliente con promesas que usa la interfaz y los mensajes entre ambos (<code>build</code>, <code>export</code>, <code>audit</code>).</td></tr>
+<tr><td>lib/agent.ts</td><td>Funciones puras del bucle del agente (formatos de resultado para la IA, detección de reparaciones), fáciles de probar.</td></tr>
+<tr><td>lib/actions.ts</td><td>Acciones de alto nivel: nuevo, abrir, guardar, cargar ejemplo, exportar, opciones de CATIA.</td></tr>
+<tr><td>lib/bridge.ts</td><td>Acceso a <code>window.cima</code>; fuera de Electron (navegador) usa una simulación para poder ver la interfaz.</td></tr>
+<tr><td>lib/markdown.ts · params.ts · labels.ts · bounds.ts · templateInfo.ts</td><td>Utilidades: markdown seguro del chat, pasos de deslizador y formato de números, textos en español, cajas envolventes, textos de la galería.</td></tr>
+<tr><td>help/HelpOverlay.tsx · content.ts</td><td>Página de ayuda; el contenido está como datos en <code>content.ts</code> para editarlo fácilmente.</td></tr>
+<tr><td>branding/Brand.tsx · assets/</td><td>Pantalla de bienvenida y logo. El logo oficial de Airbus se copia a mano en <code>assets/</code> (no está en el repositorio).</td></tr>
+<tr><td>styles/global.css</td><td>Todos los estilos (variables de color, paneles, chat, árbol, CATIA, adaptación a columnas estrechas).</td></tr>
+<tr><td>assets/logo.png</td><td>Logo de CIMA.</td></tr>
+</table></div>
+
+<div class="folder" id="f-tests"><h3>tests/</h3><span class="what">pruebas automáticas (vitest)</span></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Fichero</th><th>Qué prueba</th></tr>
+<tr><td>kernel.test.ts</td><td>Que todos los ejemplos se construyen con OpenCascade y exportan STEP.</td></tr>
+<tr><td>templates.test.ts · renderer-templates.test.ts · ai-templates.test.ts</td><td>Plantillas a valores por defecto y extremos; su uso desde la interfaz y desde la IA.</td></tr>
+<tr><td>audit.test.ts</td><td>Detección de requisitos y hallazgos de la auditoría.</td></tr>
+<tr><td>validate-normalize.test.ts</td><td>Que se aceptan modelos envueltos o con campos ausentes.</td></tr>
+<tr><td>ai-schema.test.ts · ai-openai.test.ts</td><td>Esquema de herramientas, conversión de mensajes, errores y reintentos del proveedor.</td></tr>
+<tr><td>renderer.test.ts · renderer-nudge.test.ts</td><td>Lógica del bucle del agente y empujones cuando la IA no usa la herramienta.</td></tr>
+<tr><td>catia-generator.test.ts</td><td>Contenido de los scripts generados.</td></tr>
+<tr><td>catia-mock-run.test.ts + fixtures/mock-catia.js</td><td>Ejecuta de verdad los scripts con <code>cscript</code> contra un <strong>CATIA simulado</strong> en JScript: detecta errores de VBScript, argumentos mal pasados, ejes no ortonormales… Incluye la ida y vuelta y la reconstrucción en el documento.</td></tr>
+<tr><td>sheet-metal.test.ts</td><td>Reglas de chapa y modelos de inicio ASD.</td></tr>
+<tr><td>documents.test.ts + fixtures/docs/</td><td>Extracción de txt, Word y PDF y su envío a la IA.</td></tr>
+<tr><td>local-support.test.ts</td><td>Proxy, certificado, logs, modelos de inicio y título de la ventana de CATIA.</td></tr>
+</table></div>
+
+<div class="folder" id="f-otros"><h3>docs/ · examples/ · scripts/ · build/</h3></div>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Ruta</th><th>Qué es</th></tr>
+<tr><td>docs/guia-tecnica.html</td><td>Esta guía.</td></tr>
+<tr><td>docs/catia-validacion.md</td><td>Lista de comprobación para validar el conector contra un CATIA real.</td></tr>
+<tr><td>docs/research/</td><td>Investigación previa (producto de referencia y automatización de CATIA V5/3DEXPERIENCE).</td></tr>
+<tr><td>examples/*.json</td><td>Modelos de prueba listos para pegar en la pestaña JSON (soporte de rodamiento, conjunto eje-soportes, sección de ala).</td></tr>
+<tr><td>scripts/smoke.mjs</td><td>Prueba de humo: abre la app compilada o el exe, espera la interfaz, hace captura y falla si hay errores.</td></tr>
+<tr><td>scripts/make-icon.py</td><td>Regenera el icono de la aplicación.</td></tr>
+<tr><td>build/icon.ico · icon.png</td><td>Iconos que usa el empaquetado.</td></tr>
+</table></div>
+
+<!-- ===================================================================== -->
+<h2 id="ipc">6. El puente <code>window.cima</code></h2>
+<p>Todo lo que la interfaz pide al sistema pasa por aquí. Definido en <code>src/shared/ipc.ts</code>, publicado en
+<code>src/preload/index.ts</code> e implementado en <code>src/main/ipc.ts</code>.</p>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Grupo</th><th>Métodos</th></tr>
+<tr><td>app</td><td><code>info</code>, <code>openExternal</code>, <code>showItemInFolder</code>, <code>openLogsFolder</code>, <code>clientLog</code></td></tr>
+<tr><td>settings</td><td><code>get</code>, <code>update</code>, <code>setApiKey</code>, <code>chooseDirectory</code></td></tr>
+<tr><td>ai</td><td><code>chat</code>, <code>cancel</code>, <code>onEvent</code> (streaming), <code>testProvider</code></td></tr>
+<tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
+<tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code></td></tr>
+</table></div>
+<p class="note">Para añadir un método nuevo hay que tocar <strong>cuatro sitios</strong>: el tipo en <code>shared/ipc.ts</code> (y su canal en
+<code>IPC_CHANNELS</code>), el preload, el <code>ipcMain.handle</code> en <code>main/ipc.ts</code> y la simulación de <code>renderer/src/lib/bridge.ts</code>.
+TypeScript avisa si falta alguno.</p>
+
+<!-- ===================================================================== -->
+<h2 id="disco">7. Qué guarda la aplicación en disco</h2>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Dónde</th><th>Qué</th></tr>
+<tr><td>%APPDATA%\CIMA\settings.json</td><td>Ajustes (proveedores, opciones de IA, CATIA, visor). Sin claves.</td></tr>
+<tr><td>%APPDATA%\CIMA\keys.json</td><td>Claves API cifradas con el almacén de Windows del usuario (<code>safeStorage</code>).</td></tr>
+<tr><td>%APPDATA%\CIMA\logs\cima-AAAA-MM-DD.log</td><td>Todo lo que falla: IA, construcción, CATIA, errores de la interfaz. Se conservan 14 días.</td></tr>
+<tr><td>%TEMP%\cima\</td><td>Últimos scripts ejecutados contra CATIA (<code>cima-push-*.vbs</code>, <code>cima-status.vbs</code>…). Útiles para depurar.</td></tr>
+<tr><td>Ficheros <code>.cima</code></td><td>Proyectos del usuario, donde él decida: modelo, versiones y conversación.</td></tr>
+<tr><td>Dentro del CATPart / CATProduct</td><td>Conjunto de parámetros «CIMA» con el modelo, para poder importarlo de vuelta.</td></tr>
+</table></div>
+
+<!-- ===================================================================== -->
+<h2 id="compilar">8. Compilar, probar y empaquetar</h2>
+<p>Requisitos: Windows 10/11 x64 y Node.js 22.12 o superior. Con Node 22.11 ejecuta antes en PowerShell
+<code>$env:NODE_OPTIONS="--experimental-require-module"</code>.</p>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Comando</th><th>Qué hace</th></tr>
+<tr><td>npm ci</td><td>Instala las dependencias exactas del <code>package-lock.json</code> (primera vez o tras actualizar).</td></tr>
+<tr><td>npm run dev</td><td>Abre la app en modo desarrollo con recarga en caliente.</td></tr>
+<tr><td>npm run typecheck</td><td>Comprueba los tipos de todo el proyecto.</td></tr>
+<tr><td>npm test</td><td>Ejecuta todas las pruebas (las de CATIA simulado solo en Windows).</td></tr>
+<tr><td>npm run build</td><td>Compila a <code>out/</code>.</td></tr>
+<tr><td>npm run smoke</td><td>Prueba de humo de la app compilada.</td></tr>
+<tr><td>npm run dist</td><td>Compila y genera <code>release/CIMA-Setup-x.y.z.exe</code> y <code>release/CIMA-x.y.z-portable.exe</code>.</td></tr>
+</table></div>
+<div class="note warn">Antes de <code>npm run dist</code>, copia el logo oficial blanco de Airbus a
+<code>src/renderer/src/branding/assets/airbus-logo.svg</code> (o <code>.png</code>). Sin él se muestra el texto «AIRBUS».</div>
+
+<!-- ===================================================================== -->
+<h2 id="recetas">9. Recetas habituales</h2>
+
+<h3>Añadir una plantilla paramétrica</h3>
+<ol>
+  <li>Añade la plantilla en <code>src/shared/templates/catalog.ts</code> (copia una parecida): parámetros con rango, etiqueta en español y descripción en inglés para la IA, y la función que construye el modelo.</li>
+  <li>Opcional: subtítulo e icono de la galería en <code>src/renderer/src/lib/templateInfo.ts</code>.</li>
+  <li>Ejecuta <code>npx vitest run tests/templates.test.ts</code>: la construye a valores por defecto y extremos.</li>
+</ol>
+
+<h3>Añadir un tipo de operación nuevo</h3>
+<ol>
+  <li><code>shared/model/schema.ts</code>: esquema zod de la operación y añadirla a la unión de operaciones.</li>
+  <li><code>shared/model/validate.ts</code>: reglas semánticas si hacen falta.</li>
+  <li><code>shared/model/geometry.ts</code>: resolución geométrica común, si dibuja bocetos o usa selectores.</li>
+  <li><code>src/kernel/builder.ts</code>: cómo se construye con replicad.</li>
+  <li><code>src/main/catia/generator.ts</code> (y si hace falta <code>vbs-runtime.ts</code>): cómo se traduce a CATIA.</li>
+  <li><code>src/main/ai/prompt.ts</code>: explicar a la IA cuándo y cómo usarla.</li>
+  <li>Árbol de la interfaz: etiqueta en <code>renderer/src/lib/labels.ts</code>.</li>
+  <li>Pruebas: un ejemplo en <code>examples.ts</code> o una prueba propia; <code>catia-mock-run.test.ts</code> la ejecutará contra el CATIA simulado.</li>
+</ol>
+
+<h3>Cambiar el comportamiento de la IA</h3>
+<p>Casi siempre basta con el prompt (<code>src/main/ai/prompt.ts</code>). Si es algo que la IA hace mal de forma
+repetida y medible, mejor añadir una comprobación a la auditoría (<code>src/kernel/audit.ts</code>): así se corrige sola.</p>
+
+<h3>Añadir un ajuste</h3>
+<ol>
+  <li>Campo y valor por defecto en <code>src/shared/settings.ts</code>.</li>
+  <li>Control en <code>components/SettingsModal.tsx</code> (se guarda con <code>settings.update</code>).</li>
+  <li>Leerlo donde haga falta con <code>useSettings</code> (renderer) o <code>settings.get()</code> (main).</li>
+</ol>
+
+<h3>Depurar un fallo en CATIA</h3>
+<ol>
+  <li>Mira el registro de la pestaña CATIA y el log del día (Ayuda › abrir carpeta de logs).</li>
+  <li>Abre el script ejecutado en <code>%TEMP%\cima\cima-push-*.vbs</code>: busca el <code>Sub</code> de la operación que falló.</li>
+  <li>Puedes ejecutarlo a mano con CATIA abierto: <code>cscript //nologo //U archivo.vbs</code>.</li>
+  <li>Corrige en <code>generator.ts</code> / <code>vbs-runtime.ts</code> y vuelve a pasar <code>tests/catia-mock-run.test.ts</code>.</li>
+</ol>
+
+<h3>Textos de la ayuda</h3>
+<p>Están como datos en <code>src/renderer/src/help/content.ts</code> (admiten <code>**negrita**</code>, <code>`código`</code> y listas).</p>
+
+<!-- ===================================================================== -->
+<h2 id="glosario">10. Glosario</h2>
+<div class="tablewrap"><table class="ftable">
+<tr><th>Término</th><th>Significado</th></tr>
+<tr><td>Proceso principal / main</td><td>La parte Node.js de Electron, con acceso al sistema.</td></tr>
+<tr><td>Renderer</td><td>La página web de la interfaz (React), sin acceso directo al sistema.</td></tr>
+<tr><td>Preload / IPC</td><td>Script puente y mensajes entre ambos procesos.</td></tr>
+<tr><td>Web Worker</td><td>Hilo aparte del renderer donde corre el motor geométrico.</td></tr>
+<tr><td>B-rep / OpenCascade / replicad</td><td>Representación de sólidos por caras y aristas; el motor CAD libre que la calcula y su envoltorio JavaScript.</td></tr>
+<tr><td>Override</td><td>Valor de un deslizador que sustituye al valor por defecto de un parámetro sin cambiar el modelo.</td></tr>
+<tr><td>Herramienta (tool call)</td><td>Función que la IA "llama" con argumentos JSON; aquí, <code>emit_cad_model</code> y <code>use_cad_template</code>.</td></tr>
+<tr><td>Bucle del agente</td><td>Ciclo enviar → recibir modelo → validar/construir/auditar → devolver errores a la IA hasta que sale bien.</td></tr>
+<tr><td>COM / cscript</td><td>Mecanismo de Windows con el que un script controla CATIA; el intérprete de VBScript que lo ejecuta.</td></tr>
+<tr><td>Modelo de inicio</td><td>Plantilla CATPart/CATProduct del programa desde la que se crean los documentos (<code>Documents.NewFrom</code>).</td></tr>
+<tr><td>ASD</td><td>Aerospace Sheet Metal: módulo de chapa de CATIA; sus modelos de inicio llevan la tabla de parámetros de chapa.</td></tr>
+<tr><td>structureKey</td><td>"Huella" del modelo sin valores: si no cambia, basta con actualizar parámetros en CATIA.</td></tr>
+</table></div>
+</main>
+</div>
+<script>
+(function () {
+  var root = document.documentElement, key = 'cima-guide-theme';
+  try { var saved = localStorage.getItem(key); if (saved) root.setAttribute('data-theme', saved); } catch (e) {}
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    var dark = root.getAttribute('data-theme') ? root.getAttribute('data-theme') === 'dark'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var next = dark ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem(key, next); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>

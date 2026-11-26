@@ -7,7 +7,7 @@ donde se reconstruye como un árbol de operaciones nativo (bocetos, Pad, Pocket,
 Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmulas**.
 
 ```
- Chat (Claude / OpenAI / Gemini / Ollama)
+ Chat (Gemini / Ollama / compatible con OpenAI)
         │  herramienta emit_cad_model → JSON paramétrico (src/shared/model/schema.ts)
         ▼
  Validación (Zod + semántica) ──► Motor geométrico OpenCascade (replicad, WASM, Web Worker)
@@ -18,17 +18,21 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
 
 ## Funciones
 
-- **Chat de diseño** con streaming, imágenes de referencia (boceto/foto), razonamiento resumido e
-  historial de versiones restaurables. Si el modelo generado no es válido o alguna operación falla al
+- **Chat de diseño** con streaming, imágenes de referencia (boceto/foto), **documentos de requisitos**
+  (txt, Word .docx, PDF: el texto se extrae en el equipo y la IA aplica y cita los requisitos),
+  razonamiento resumido e historial de versiones restaurables. Si el modelo generado no es válido o alguna operación falla al
   construirse, CIMA devuelve el error a la IA y ésta lo corrige automáticamente (reintentos
   configurables).
 - **Modelo paramétrico**: parámetros con rango, paso y descripción; parámetros derivados por
   expresión (`(outer_d + bore_d) / 2`); operaciones con cotas expresadas en función de parámetros.
-- **Vista 3D** (three.js): aristas, rejilla, vistas estándar, selección de instancias, ensamblajes.
+- **Vista 3D** (three.js): aristas, rejilla, vistas estándar, selección de instancias, ensamblajes, fondo
+  oscuro o claro.
 - **Pestañas**: Parámetros (deslizadores), Árbol (estado de cada operación), CATIA, JSON (edición directa).
 - **Exportación**: STEP (con nombres y colores, ensamblajes posicionados), STL, JSON, macro de CATIA
   (`.catvbs`) y script externo (`.vbs`).
 - **Conector CATIA**:
+  - Trabaja siempre sobre la **sesión de CATIA abierta** (nunca la arranca); si CATIA no está activo no
+    se puede enviar.
   - Detecta la sesión abierta (V5 o 3DEXPERIENCE), versión y documento activo (ruta completa, programa, departamento y usuario a partir del caption de la ventana, como el puente interno).
   - **Modelos de inicio** (V5): en lugar de un documento vacío, parte de plantillas locales
     `.CATPart` / `.CATProduct` descubiertas automáticamente por programa desde el `DLNames` de
@@ -42,13 +46,20 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
   - **Enviar a CATIA**: crea pieza(s), parámetros de usuario, fórmulas, bocetos con ejes explícitos,
     operaciones nativas, colores; en V5 también el CATProduct con las instancias posicionadas y la
     instancia fija; guardado opcional de CATPart/CATProduct y STEP en una carpeta.
-  - **Leer documento activo**: lista los parámetros del documento abierto en CATIA y permite
-    **enviar valores** a los parámetros con el mismo nombre (bidireccional).
-- **Proveedores de IA**: Anthropic Claude (por defecto `claude-opus-5-5`), OpenAI, Google Gemini,
-  Ollama (local, sin clave) y cualquier endpoint compatible con OpenAI. Las claves se guardan
+  - **Leer documento activo**: muestra los parámetros de usuario del documento abierto (los internos
+    y los de CIMA, agrupados en carpetas) y permite **enviar valores** a los parámetros con el mismo nombre.
+  - **CATIA → CIMA → CATIA**: CIMA guarda su modelo dentro del CATPart/CATProduct (conjunto de
+    parámetros «CIMA»). «Importar a CIMA» lo recupera con los valores cambiados en CATIA, el asistente
+    lo modifica y «Actualizar en CATIA» cambia los parámetros del documento o, si cambia la estructura,
+    reconstruye la pieza dentro del mismo CATPart.
+  - **Chapa (Aerospace Sheet Metal)**: las piezas de chapa solo se crean desde modelos de inicio con
+    «ASD» en el nombre (llevan la tabla de parámetros de chapa); la pieza se construye como sólido de
+    espesor constante.
+- **Proveedores de IA**: Google Gemini (por defecto), Ollama (local, sin clave) y cualquier endpoint
+  compatible con OpenAI. Las claves se guardan
   cifradas con `safeStorage` de Electron y nunca salen del proceso principal. Cada proveedor admite
   la **lista de modelos disponibles** que quieras (todos comparten endpoint, proxy y clave y
-  aparecen en el selector de modelo del chat), y la familia OpenAI admite además **proxy HTTP** y
+  aparecen en el selector de modelo del chat), y todos admiten **proxy HTTP** y
   **certificado CA** propios (Ajustes → Proveedores).
 - **Modo demo**: sin clave API puedes cargar los ejemplos (brida, escuadra, eje, caja, ensamblaje)
   y probar la vista 3D, las exportaciones y el envío a CATIA.
@@ -113,7 +124,7 @@ que la pieza quede consistente.
 
 ## Incorporar vuestros casos (plantillas y macros VBA)
 
-Guía completa: [docs/casos-propios-y-macros-vba.md](docs/casos-propios-y-macros-vba.md).
+Guía completa: `docs/casos-propios-y-macros-vba.md` (documento interno: está en el equipo de trabajo, no en el repositorio).
 
 1. **Piezas tipo → plantillas (disponible).** Añadid vuestras piezas normalizadas en
    `src/shared/templates/catalog.ts`. Cada una define parámetros, rangos y cómo se construye. La IA
@@ -183,12 +194,15 @@ npm run dist
 |---|---|
 | `npm run dev` | Electron + Vite con recarga en caliente |
 | `npm run build` | compila main, preload y renderer en `out/` |
-| `npm test` | 109 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, lógica de la interfaz |
+| `npm test` | 173 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
 | `npm run typecheck` | TypeScript estricto |
 | `npm run smoke` | abre la app compilada con Playwright, captura pantalla y falla si hay errores de consola |
 | `npm run dist` | instalador NSIS + ejecutable portable en `release/` |
 
 ### Estructura
+
+Guía técnica completa (arquitectura, flujos, qué hace cada fichero y recetas habituales):
+[docs/guia-tecnica.html](docs/guia-tecnica.html) — ábrela en el navegador.
 
 ```
 src/shared/model/     contrato del modelo: schema.ts (Zod), expr.ts (expresiones), evaluate.ts,

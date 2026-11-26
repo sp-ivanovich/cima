@@ -1,7 +1,7 @@
 /**
  * AI service: provider-neutral chat streaming with provider dispatch by ProviderConfig.kind.
  *
- *  - openai | gemini | ollama | openai-compatible -> ./openai (Chat Completions)
+ *  - gemini | ollama | openai-compatible -> ./openai (Chat Completions)
  */
 import type { ChatRequest, ChatStreamEvent, ProviderConfig } from '@shared/ai/types'
 import type { ProviderTestResult } from '@shared/ipc'
