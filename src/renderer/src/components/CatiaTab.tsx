@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CatiaScriptOptions } from '@shared/catia/types'
+import type { CatiaStartModel } from '@shared/catia/types'
 import { resolveModelParameters } from '@shared/model/evaluate'
 import { useCatia } from '../store/catia'
 import { useModel } from '../store/model'
@@ -52,6 +53,18 @@ function StatusCard() {
         {status?.activeDocument && (
           <div className="small">
             Documento activo: <strong>{status.activeDocument.name}</strong> <span className="muted">({status.activeDocument.type})</span>
+          </div>
+        )}
+        {status?.running && (status.docPath || status.program || status.user || status.host) && (
+          <div className="small muted catia-session-info">
+            {status.docPath && <div className="ellipsis" title={status.docPath}>{status.docPath}</div>}
+            {(status.program || status.department || status.user || status.host) && (
+              <div>
+                {status.program && <>Programa: <strong>{status.program}</strong></>}
+                {status.department && <> · {status.department}</>}
+                {(status.user || status.host) && <> · {status.user ?? '—'}@{status.host ?? '—'}</>}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -130,11 +143,85 @@ function Options() {
   )
 }
 
+function StartModelSelect() {
+  const kind = useModel((s) => s.model?.kind ?? 'part')
+  const program = useCatia((s) => s.status?.program ?? null)
+  const status = useCatia((s) => s.status)
+  const startModel = useCatia((s) => s.startModel)
+  const setStartModel = useCatia((s) => s.setStartModel)
+  const startModelName = useCatia((s) => s.startModelName)
+  const setStartModelName = useCatia((s) => s.setStartModelName)
+  const [catalog, setCatalog] = useState<{ models: CatiaStartModel[]; error?: string } | null>(null)
+
+  useEffect(() => {
+    if (!status?.running) return
+    let alive = true
+    const release = /R(\d+)/i.exec(status.version ?? '')?.[1] ?? null
+    cima.catia
+      .listStartModels(program, release)
+      .then((c) => alive && setCatalog(c))
+      .catch(() => alive && setCatalog({ models: [] }))
+    return () => {
+      alive = false
+    }
+  }, [status?.running, status?.version, program])
+
+  const wanted = kind === 'assembly' ? 'product' : 'part'
+  const models = (catalog?.models ?? []).filter((m) => m.type === wanted)
+  const valid = startModel && models.some((m) => m.path === startModel) ? startModel : null
+  const type = startModel && /\.catproduct$/i.test(startModel) ? 'product' : startModel ? 'part' : null
+
+  return (
+    <Section title="Modelo de inicio" defaultOpen={false}>
+      <div className="form-grid">
+        <label>{wanted === 'product' ? 'Plantilla CATProduct' : 'Plantilla CATPart'}</label>
+        <select
+          value={valid ?? ''}
+          onChange={(e) => setStartModel(e.target.value || null)}
+          disabled={models.length === 0}
+          title={startModel ?? ''}
+        >
+          <option value="">{models.length === 0 ? 'Sin plantillas disponibles' : 'Ninguno (documento vacío)'}</option>
+          {models.map((m) => (
+            <option key={m.path} value={m.path}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        {catalog && models.length === 0 && (
+          <p className="muted small form-span">
+            {catalog.error ??
+              `Sin plantillas en la carpeta de modelos de ${program ?? 'tu programa'} (o CATIA no está conectado).`}
+          </p>
+        )}
+        {startModel && (
+          <>
+            <label>Nombre del {kind === 'assembly' ? 'Product' : 'Part'}</label>
+            <input
+              type="text"
+              value={startModelName}
+              onChange={(e) => setStartModelName(e.target.value)}
+              placeholder={`${type === 'product' ? 'Product' : 'Part'} (vacío = nombre del modelo CIMA)`}
+              spellCheck={false}
+            />
+            <p className="muted small form-span">
+              Se usa como PartNumber del {type === 'product' ? 'CATProduct' : 'CATPart'} en CATIA y como nombre de
+              archivo al guardar.
+            </p>
+          </>
+        )}
+      </div>
+    </Section>
+  )
+}
+
 function ScriptModal({ onClose }: { onClose: () => void }) {
   const model = useModel((s) => s.model)
   const overrides = useModel((s) => s.overrides)
   const settings = useSettings((s) => s.settings)
   const status = useCatia((s) => s.status)
+  const startModel = useCatia((s) => s.startModel)
+  const startModelName = useCatia((s) => s.startModelName)
   const [flavor, setFlavor] = useState<CatiaScriptOptions['flavor']>('vbs')
   const [script, setScript] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
@@ -143,13 +230,13 @@ function ScriptModal({ onClose }: { onClose: () => void }) {
     let alive = true
     setError(null)
     cima.catia
-      .generateScript({ model, overrides, options: catiaOptions(settings, status, flavor) })
+      .generateScript({ model, overrides, options: catiaOptions(settings, status, flavor, startModel, startModelName) })
       .then((s) => alive && setScript(s))
       .catch((e) => alive && setError(errorText(e)))
     return () => {
       alive = false
     }
-  }, [model, overrides, settings, status, flavor])
+  }, [model, overrides, settings, status, flavor, startModel, startModelName])
   return (
     <Modal
       title="Script de CATIA"
@@ -295,6 +382,7 @@ export function CatiaTab() {
       <Section title="Opciones de envío">
         <Options />
       </Section>
+      <StartModelSelect />
 
       <div className="push-row">
         {jobId ? (

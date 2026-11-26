@@ -17,6 +17,7 @@ export const AIRBUS_LOGO_URL: string | null =
 
 export const BRAND_DIVISION = 'Airbus Defence & Space'
 export const BRAND_DEPARTMENT = 'Métodos, Procesos y Herramientas CAD'
+export const BRAND_TAGLINE = 'CAD INTELLIGENT MODELER FOR AIRBUS D&S'
 
 /** Airbus logo (official file) or a text placeholder of the same height. */
 export function AirbusLogo({ height, className }: { height: number; className?: string }) {
@@ -62,7 +63,10 @@ export function SplashScreen({ minMs = 2600 }: { minMs?: number }) {
         <div className="splash-division">{BRAND_DIVISION}</div>
         <div className="splash-department">{BRAND_DEPARTMENT}</div>
       </div>
-      <div className="splash-footer">CIMA · Diseño CAD asistido por IA</div>
+      <div className="splash-footer">
+        <div className="splash-app">CIMA</div>
+        <div className="splash-tagline">{BRAND_TAGLINE}</div>
+      </div>
     </div>
   )
 }

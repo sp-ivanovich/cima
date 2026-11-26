@@ -15,6 +15,8 @@ const api: CimaApi = {
     info: () => ipcRenderer.invoke(C.appInfo),
     openExternal: (url) => ipcRenderer.invoke(C.appOpenExternal, url),
     showItemInFolder: (p) => ipcRenderer.invoke(C.appShowItemInFolder, p),
+    openLogsFolder: () => ipcRenderer.invoke(C.appOpenLogsFolder),
+    clientLog: (level, scope, message) => ipcRenderer.invoke(C.appClientLog, level, scope, message),
   },
   settings: {
     get: () => ipcRenderer.invoke(C.settingsGet),
@@ -37,6 +39,7 @@ const api: CimaApi = {
     exportMacro: (request, suggestedName) => ipcRenderer.invoke(C.catiaExportMacro, request, suggestedName),
     inspect: () => ipcRenderer.invoke(C.catiaInspect),
     setParameters: (request) => ipcRenderer.invoke(C.catiaSetParameters, request),
+    listStartModels: (program, release) => ipcRenderer.invoke(C.catiaListStartModels, program, release),
   },
   files: {
     openProject: () => ipcRenderer.invoke(C.filesOpenProject),

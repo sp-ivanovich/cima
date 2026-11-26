@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { ProxyAgent } from 'undici'
 import { APIError, APIUserAbortError } from 'openai'
 import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import type { ChatCompletionChunk, ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions/completions'
 import { buildOpenAIParams, clientConfig, toOpenAIMessages, type OpenAITransport } from '../src/main/ai/openai'
+import { buildNetworkDispatcher, splitProxyUrl } from '../src/main/ai/proxy'
 import { extractModelFromText } from '../src/main/ai/extract'
 import { createAiServiceWithTransports, type AiTransports } from '../src/main/ai'
 import { NO_TOOLS_ADDENDUM, SYSTEM_PROMPT } from '../src/main/ai/prompt'
@@ -434,5 +439,53 @@ describe('AI service', () => {
     expect(calls[0]!.stream_options).toBeUndefined()
     expect(calls[0]!.model).toBe('qwen')
     expect(terminal(events).map((e) => e.type)).toEqual(['done', 'error'])
+  })
+})
+
+describe('proxy / certificado CA (proveedores OpenAI-compatibles)', () => {
+  const PEM = '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n'
+
+  it('clientConfig propaga proxy y certificado', () => {
+    const p: ProviderConfig = { ...provider('openai'), proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' }
+    expect(clientConfig(p, 'k')).toEqual({ apiKey: 'k', baseURL: undefined, proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' })
+    expect(clientConfig(provider('openai'), 'k')).toEqual({ apiKey: 'k', baseURL: undefined, proxy: undefined, caCertificate: undefined })
+  })
+
+  it('sin proxy ni CA no hay dispatcher (red por defecto)', () => {
+    expect(buildNetworkDispatcher(undefined, undefined)).toBeUndefined()
+    expect(buildNetworkDispatcher('  ', '  ')).toBeUndefined()
+  })
+
+  it('CA inline PEM o desde ruta', async () => {
+    const inline = buildNetworkDispatcher(undefined, PEM)
+    expect(inline).toBeDefined()
+    await inline!.close()
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cima-ca-'))
+    const file = path.join(dir, 'ca.pem')
+    fs.writeFileSync(file, PEM, 'utf8')
+    const fromFile = buildNetworkDispatcher(undefined, file)
+    expect(fromFile).toBeDefined()
+    await fromFile!.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('ruta de CA inexistente -> error claro', () => {
+    expect(() => buildNetworkDispatcher(undefined, 'Z:/no/existe.pem')).toThrow(/No se pudo leer el certificado CA/)
+  })
+
+  it('proxy con credenciales (incluidas sin codificar) -> uri limpia + token Basic', async () => {
+    expect(splitProxyUrl('http://u:p@pxy:3128')).toEqual({ uri: 'http://pxy:3128', token: 'Basic ' + Buffer.from('u:p').toString('base64') })
+    expect(splitProxyUrl('http://u:p%40q@pxy:3128').token).toBe('Basic ' + Buffer.from('u:p@q').toString('base64'))
+    expect(splitProxyUrl('http://u:p%q@pxy:3128').token).toBe('Basic ' + Buffer.from('u:p%q').toString('base64'))
+    expect(splitProxyUrl('http://pxy:3128')).toEqual({ uri: 'http://pxy:3128' })
+    const d = buildNetworkDispatcher('http://u:p@pxy:3128')
+    expect(d).toBeDefined()
+    await d!.close()
+  })
+
+  it('proxy + CA -> ProxyAgent con TLS del objetivo', async () => {
+    const d = buildNetworkDispatcher('http://pxy:3128', PEM)
+    expect(d).toBeInstanceOf(ProxyAgent)
+    await d!.close()
   })
 })

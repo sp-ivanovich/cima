@@ -63,6 +63,57 @@ describe('CATIA script generator', () => {
     expect(text.match(/G_SF\.AddNewHoleFromSketch\(/g)?.length).toBe(6)
   })
 
+  it('start model: NewFrom; si la plantilla no abre, error sin fallback a documento vacío', () => {
+    const part = EXAMPLES[0]!.model
+    const withStart = generateScript({ model: part, overrides: {}, options: opts({ startModel: 'C:\\Plantillas\\MD-INI.CATPart' }) })
+    expect(withStart).toMatch(/G_STARTMODEL = "C:\\Plantillas\\MD-INI\.CATPart"/)
+    expect(withStart).toContain('Set doc = G_APP.Documents.NewFrom(G_STARTMODEL)')
+    expect(withStart).toContain('No se pudo abrir el modelo de inicio (sin acceso a la plantilla)')
+    // el fallback Documents.Add("Part") solo aparece en la rama sin plantilla (G_STARTMODEL = "")
+    const plain = generateScript({ model: part, overrides: {}, options: opts() })
+    expect(plain).toContain('G_STARTMODEL = ""')
+    expect(plain).toContain('Set doc = G_APP.Documents.Add("Part")')
+    // 3DEXPERIENCE ignora el start model
+    const t3dx = generateScript({ model: part, overrides: {}, options: opts({ target: '3dx', startModel: 'C:\\Plantillas\\MD-INI.CATPart' }) })
+    expect(t3dx).toContain('G_STARTMODEL = ""')
+    // assembly usa la plantilla para el CATProduct y falla sin fallback si no abre
+    const asm = EXAMPLES.find((e) => e.model.kind === 'assembly')!
+    const withAsm = generateScript({ model: asm.model, overrides: {}, options: opts({ startModel: 'C:\\Plantillas\\ENSAM-INI.CATProduct' }) })
+    expect(withAsm).toContain('Set pdoc = G_APP.Documents.NewFrom(G_STARTMODEL)')
+    expect(withAsm).toContain('No se pudo abrir el modelo de inicio (sin acceso a la plantilla)')
+    if (isWin) {
+      compile('startmodel-part.vbs', withStart, ['--check'])
+      compile('startmodel-asm.vbs', withAsm, ['--check'])
+    }
+  })
+
+  it('start model: el nombre personalizado del Part/Product se usa como PartNumber y en el guardado', () => {
+    const part = EXAMPLES[0]!.model
+    const named = generateScript({
+      model: part,
+      overrides: {},
+      options: opts({ startModel: 'C:\\Plantillas\\MD-INI.CATPart', startModelName: 'Soporte X-127', saveDirectory: 'C:\\Temp\\CIMA out' }),
+    })
+    expect(named).toContain('doc.Product.PartNumber = "Soporte X-127"')
+    expect(named).toContain('sp = "C:\\Temp\\CIMA out" & "\\" & "Soporte X-127" & ".CATPart"')
+    // sin nombre personalizado se usa el nombre del modelo de CIMA
+    const plain = generateScript({ model: part, overrides: {}, options: opts({ startModel: 'C:\\Plantillas\\MD-INI.CATPart' }) })
+    expect(plain).toContain('doc.Product.PartNumber = "Brida_DN50"')
+    // el ensamblaje también usa el nombre personalizado para el CATProduct raíz
+    const asm = EXAMPLES.find((e) => e.model.kind === 'assembly')!
+    const namedAsm = generateScript({
+      model: asm.model,
+      overrides: {},
+      options: opts({ startModel: 'C:\\Plantillas\\ENSAM-INI.CATProduct', startModelName: 'Conjunto 1', saveDirectory: 'C:\\Temp\\CIMA out' }),
+    })
+    expect(namedAsm).toContain('root.PartNumber = "Conjunto 1"')
+    expect(namedAsm).toContain('sp = "C:\\Temp\\CIMA out" & "\\" & "Conjunto 1" & ".CATProduct"')
+    if (isWin) {
+      compile('startmodel-named-part.vbs', named, ['--check'])
+      compile('startmodel-named-asm.vbs', namedAsm, ['--check'])
+    }
+  })
+
   it('assembly positions use columns of R and translation', () => {
     const ex = EXAMPLES.find((e) => e.id === 'assembly')!
     const text = generateScript({ model: ex.model, overrides: {}, options: opts() })

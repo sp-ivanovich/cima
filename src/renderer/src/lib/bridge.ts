@@ -102,11 +102,13 @@ function createMock(): CimaApi {
   }
 
   return {
-    app: {
-      info: async () => ({ name: 'CIMA', version: 'dev', platform: 'browser', isPackaged: false, electron: '', userDataPath: '' }),
-      openExternal: async (url) => void window.open(url, '_blank', 'noopener'),
-      showItemInFolder: async () => {},
-    },
+  app: {
+    info: async () => ({ name: 'CIMA', version: 'dev', platform: 'browser', isPackaged: false, electron: '', userDataPath: '' }),
+    openExternal: async (url) => void window.open(url, '_blank', 'noopener'),
+    showItemInFolder: async () => {},
+    openLogsFolder: async () => {},
+    clientLog: async () => {},
+  },
     settings: {
       get: async () => structuredClone(settings),
       update: async (patch) => (settings = applyPatch(settings, patch)),
@@ -142,6 +144,7 @@ function createMock(): CimaApi {
         download(`${name}.${req.options.flavor === 'catscript' ? 'catvbs' : 'vbs'}`, `' ${req.model.name}\n`, 'text/plain'),
       inspect: async () => unavailable(),
       setParameters: async () => unavailable(),
+      listStartModels: async () => ({ models: [] }),
     },
     files: {
       openProject: async () => null,

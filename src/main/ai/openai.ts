@@ -57,6 +57,8 @@ import { extractModelFromText } from './extract'
 import { NO_TOOLS_ADDENDUM, NO_TOOLS_TEMPLATE_ADDENDUM, SYSTEM_PROMPT, systemPromptFor } from './prompt'
 import { CAD_TOOL_DESCRIPTION, TEMPLATE_TOOL_DESCRIPTION, cadToolSchema, templateToolSchema } from './schema'
 import { TEMPLATE_TOOL_NAME } from '../../shared/templates'
+import { fetch as undiciFetch } from 'undici'
+import { buildNetworkDispatcher } from './proxy'
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434/v1'
 const OPENAI_ID_MAX = 40
@@ -70,22 +72,39 @@ export interface OpenAITransport {
   create(params: ChatCompletionCreateParamsNonStreaming, options: { timeout: number; signal?: AbortSignal }): Promise<ChatCompletion>
 }
 
-export type OpenAITransportFactory = (config: { apiKey: string; baseURL?: string }) => OpenAITransport
+export type OpenAITransportFactory = (config: { apiKey: string; baseURL?: string; proxy?: string; caCertificate?: string }) => OpenAITransport
 
-export const sdkOpenAITransport: OpenAITransportFactory = ({ apiKey, baseURL }) => {
+export const sdkOpenAITransport: OpenAITransportFactory = ({ apiKey, baseURL, proxy, caCertificate }) => {
+  // Optional proxy / custom CA for corporate networks (undici dispatcher; undefined = default fetch).
+  const dispatcher = buildNetworkDispatcher(proxy, caCertificate)
+  const clientOptions: ConstructorParameters<typeof OpenAI>[0] = { apiKey, baseURL: baseURL || undefined, maxRetries: 5 }
+  if (dispatcher) {
+    clientOptions.fetch = undiciFetch as never
+    clientOptions.fetchOptions = { dispatcher }
+  }
   // Chat streams retry transient failures (429 / 503 "model overloaded", common on Gemini's free
   // tier) with the SDK's exponential backoff; the connection test uses maxRetries 0.
-  const client = new OpenAI({ apiKey, baseURL: baseURL || undefined, maxRetries: 5 })
+  const client = new OpenAI(clientOptions)
   return {
     stream: (params, options) => client.chat.completions.create(params, options),
     create: (params, options) => client.chat.completions.create(params, { ...options, maxRetries: 0 }),
   }
 }
 
-/** Resolves endpoint + key for a provider (Ollama / keyless custom servers get a placeholder key). */
-export function clientConfig(provider: ProviderConfig, apiKey: string | null): { apiKey: string; baseURL?: string } {
+/** Resolves endpoint, key, proxy and CA for a provider (Ollama / keyless custom servers get a placeholder key). */
+export function clientConfig(provider: ProviderConfig, apiKey: string | null): {
+  apiKey: string
+  baseURL?: string
+  proxy?: string
+  caCertificate?: string
+} {
   const baseURL = provider.baseURL?.trim() || (provider.kind === 'ollama' ? DEFAULT_OLLAMA_URL : undefined)
-  return { apiKey: apiKey && apiKey.length > 0 ? apiKey : 'not-needed', baseURL }
+  return {
+    apiKey: apiKey && apiKey.length > 0 ? apiKey : 'not-needed',
+    baseURL,
+    proxy: provider.proxy?.trim() || undefined,
+    caCertificate: provider.caCertificate?.trim() || undefined,
+  }
 }
 
 // ---------------------------------------------------------------------------

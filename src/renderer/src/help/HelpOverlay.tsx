@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../store/ui'
 import { Icon } from '../components/Icon'
 import { Markdown } from '../components/Markdown'
+import { cima } from '../lib/bridge'
+import { BRAND_TAGLINE } from '../branding/Brand'
 import logoUrl from '../assets/logo.png'
 import {
   CAPABILITIES,
@@ -120,6 +122,7 @@ export function HelpOverlay() {
                   <Icon name="sparkle" size={12} /> Texto a CAD para CATIA
                 </span>
                 <h1>{HERO.title}</h1>
+                <div className="hero-tagline">{BRAND_TAGLINE}</div>
                 <p>{HERO.subtitle}</p>
                 <div className="hero-actions">
                   <button className="btn btn-primary pill" onClick={() => insertPrompt('')}>
@@ -308,13 +311,28 @@ export function HelpOverlay() {
 
             <section id="faq">
               <h2>Preguntas frecuentes</h2>
+              <div className="info-card">
+                <h3>
+                  <Icon name="folder" size={14} /> Registros de errores
+                </h3>
+                <p className="small muted">
+                  Todo lo que falla (IA, construcción del modelo, CATIA, errores internos) queda en un fichero diario en
+                  <code> %APPDATA%\CIMA\logs\</code>.
+                </p>
+                <button className="btn btn-sm" onClick={() => void cima.app.openLogsFolder()}>
+                  <Icon name="folder" size={13} /> Abrir carpeta de registros
+                </button>
+              </div>
               <div className="faq">
                 {FAQ.map((f) => (
                   <FaqItem key={f.q} q={f.q} a={f.a} />
                 ))}
               </div>
             </section>
-            <div className="help-end muted small">CIMA · asistente de modelado CAD con IA para CATIA</div>
+            <div className="help-end muted small">
+              CIMA · asistente de modelado CAD con IA para CATIA
+              <div className="help-end-tagline">{BRAND_TAGLINE}</div>
+            </div>
           </div>
         </div>
       </div>

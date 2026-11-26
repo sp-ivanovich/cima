@@ -10,6 +10,7 @@ import type { AppSettings } from '@shared/settings'
 import { mapAnthropicError, runAnthropicChat, sdkAnthropicTransport, testAnthropic, type AnthropicTransportFactory } from './anthropic'
 import { SessionQuirks, errorText, truncate, type ChatError, type StreamEventBody } from './common'
 import { mapOpenAIError, runOpenAIChat, sdkOpenAITransport, testOpenAI, type OpenAITransportFactory } from './openai'
+import { appLog } from '../logs'
 
 export { buildSystemPrompt, SYSTEM_PROMPT } from './prompt'
 export { cadToolSchema } from './schema'
@@ -68,6 +69,7 @@ export function createAiServiceWithTransports(deps: AiServiceDeps, transports: A
       const send = (body: StreamEventBody) => {
         if (finished) return
         if (body.type === 'done' || body.type === 'error') finished = true
+        if (body.type === 'error') appLog('error', 'ai', `chat [${request.providerId}] ${(body.error.code ?? 'error')}: ${body.error.message}`)
         try {
           emit({ ...body, requestId } as ChatStreamEvent)
         } catch {
@@ -102,6 +104,7 @@ export function createAiServiceWithTransports(deps: AiServiceDeps, transports: A
         if (r.provider.kind === 'anthropic') await runAnthropicChat(ctx, transports.anthropic)
         else await runOpenAIChat(ctx, transports.openai)
       } catch (err) {
+        appLog('error', 'ai', `chat [${request.providerId}] internal: ${truncate(errorText(err), 300)}`)
         send({ type: 'error', error: { code: 'internal', message: `Error interno del servicio de IA: ${truncate(errorText(err), 300)}`, retryable: false } })
       } finally {
         if (controllers.get(requestId) === controller) controllers.delete(requestId)
@@ -135,6 +138,7 @@ export function createAiServiceWithTransports(deps: AiServiceDeps, transports: A
       } catch (err) {
         const latencyMs = Date.now() - t0
         const e = provider.kind === 'anthropic' ? mapAnthropicError(err, provider.label) : mapOpenAIError(err, provider.label, provider.kind)
+        appLog('error', 'ai', `test [${providerId}]: ${e.message}`)
         return { ok: false, message: e.message, latencyMs }
       }
     },

@@ -22,3 +22,19 @@ Thumbs.db
 
 # Macros VBA del departamento: propiedad interna, nunca en el repositorio público
 macros/
+# Documento interno que describe casos propios y macros VBA del departamento: no se publica.
+docs/casos-propios-y-macros-vba.md
+
+# Material local: certificados (CA corporativa) y carpetas de apoyo del usuario. Nunca en el repo.
+*.pem
+*.crt
+*.cer
+public/
+
+# Proyectos/borradores del usuario (formato .cima) y material local descargado
+*.cima
+
+# Entornos y secretos
+.env
+.env.*
+*.local

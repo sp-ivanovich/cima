@@ -29,7 +29,16 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
 - **Exportación**: STEP (con nombres y colores, ensamblajes posicionados), STL, JSON, macro de CATIA
   (`.catvbs`) y script externo (`.vbs`).
 - **Conector CATIA**:
-  - Detecta la sesión abierta (V5 o 3DEXPERIENCE), versión y documento activo.
+  - Detecta la sesión abierta (V5 o 3DEXPERIENCE), versión y documento activo (ruta completa, programa, departamento y usuario a partir del caption de la ventana, como el puente interno).
+  - **Modelos de inicio** (V5): en lugar de un documento vacío, parte de plantillas locales
+    `.CATPart` / `.CATProduct` descubiertas automáticamente por programa desde el `DLNames` de
+    MODLOCAL (línea `Mmaterial;<ruta>` de
+    `%USERPROFILE%\MODLOCAL\{programa}\CATSettingsRefV5R{xx}\{programa}_DLNames.txt`). El desplegable
+    filtra por naturaleza del modelo: piezas → CATPart, ensamblajes → CATProduct. Al elegir una
+    plantilla puedes **poner el nombre que quieras** al Part/Product resultante: se usa como
+    PartNumber y como nombre de archivo al guardar. **Sin fallback**: sin acceso a
+    MODLOCAL/DLNames o a la carpeta de red no se muestran plantillas, y si la plantilla elegida no
+    abre al generar, el trabajo falla con un error claro en el registro.
   - **Enviar a CATIA**: crea pieza(s), parámetros de usuario, fórmulas, bocetos con ejes explícitos,
     operaciones nativas, colores; en V5 también el CATProduct con las instancias posicionadas y la
     instancia fija; guardado opcional de CATPart/CATProduct y STEP en una carpeta.
@@ -37,9 +46,15 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
     **enviar valores** a los parámetros con el mismo nombre (bidireccional).
 - **Proveedores de IA**: Anthropic Claude (por defecto `claude-opus-5-5`), OpenAI, Google Gemini,
   Ollama (local, sin clave) y cualquier endpoint compatible con OpenAI. Las claves se guardan
-  cifradas con `safeStorage` de Electron y nunca salen del proceso principal.
+  cifradas con `safeStorage` de Electron y nunca salen del proceso principal. Cada proveedor admite
+  la **lista de modelos disponibles** que quieras (todos comparten endpoint, proxy y clave y
+  aparecen en el selector de modelo del chat), y la familia OpenAI admite además **proxy HTTP** y
+  **certificado CA** propios (Ajustes → Proveedores).
 - **Modo demo**: sin clave API puedes cargar los ejemplos (brida, escuadra, eje, caja, ensamblaje)
   y probar la vista 3D, las exportaciones y el envío a CATIA.
+- **Registros**: todo lo que falla (generación de IA, construcción del modelo, trabajos de CATIA,
+  errores internos y del renderer) queda en `%APPDATA%\CIMA\logs\cima-AAAA-MM-DD.log` (retención de
+  14 días). La ayuda incluye un botón para abrir la carpeta.
 
 ## Instalación
 

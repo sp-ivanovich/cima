@@ -9,6 +9,8 @@ import type { SettingsStore } from './settings'
 import type { AiService } from './ai'
 import type { CatiaService } from './catia'
 import { openProject, sanitizeFileName, saveFile, saveProject } from './files'
+import { appLog, logsDir } from './logs'
+import { listStartModels } from './start-models'
 import fs from 'node:fs'
 
 export function registerIpc(deps: { settings: SettingsStore; ai: AiService; catia: CatiaService }): void {
@@ -29,6 +31,15 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
   })
   ipcMain.handle(C.appShowItemInFolder, (_e, p: string) => {
     if (typeof p === 'string' && p) shell.showItemInFolder(p)
+  })
+  ipcMain.handle(C.appOpenLogsFolder, async () => {
+    const dir = logsDir()
+    if (dir && fs.existsSync(dir)) await shell.openPath(dir)
+  })
+  ipcMain.handle(C.appClientLog, (_e, level: string, scope: string, message: string) => {
+    if (level !== 'info' && level !== 'warn' && level !== 'error') return
+    if (typeof scope !== 'string' || typeof message !== 'string') return
+    appLog(level, `renderer:${scope}`, message.slice(0, 4000))
   })
 
   // --- settings ----------------------------------------------------------
@@ -89,6 +100,9 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
       if (!sender.isDestroyed()) sender.send(C.catiaEvent, event)
     })
   })
+  ipcMain.handle(C.catiaListStartModels, (_e, program?: string | null, release?: string | number | null) =>
+    listStartModels(program, release),
+  )
 
   // --- files -------------------------------------------------------------
   ipcMain.handle(C.filesOpenProject, (e) => openProject(winOf(e)))

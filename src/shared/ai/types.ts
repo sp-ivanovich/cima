@@ -15,6 +15,10 @@ export interface ProviderConfig {
   label: string
   /** Endpoint override (required for ollama / openai-compatible). */
   baseURL?: string
+  /** HTTP proxy for this provider: http(s)://[user:pass@]host:port (OpenAI-compatible only). */
+  proxy?: string
+  /** CA certificate to trust this endpoint's TLS chain: PEM content or a path to a .pem/.crt file (OpenAI-compatible only). */
+  caCertificate?: string
   /** Default model id for this provider. */
   model: string
   /** Suggested model ids shown in the UI (free text is also allowed). */

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * CIMA — Electron main process.
  *
  * In production the renderer is served from the privileged custom scheme app://cima/ (instead of
@@ -12,6 +12,7 @@ import { SettingsStore } from './settings'
 import { createAiService } from './ai'
 import { createCatiaService } from './catia'
 import { registerIpc } from './ipc'
+import { appLog, initLogs } from './logs'
 
 const APP_SCHEME = 'app'
 const APP_HOST = 'cima'
@@ -119,6 +120,10 @@ if (!gotLock) {
   app.whenReady().then(() => {
     app.setAppUserModelId('com.cima.app')
     Menu.setApplicationMenu(null)
+    const logsFolder = initLogs(app.getPath('userData'))
+    process.on('uncaughtException', (e) => appLog('error', 'main', 'uncaughtException', e))
+    process.on('unhandledRejection', (e) => appLog('error', 'main', 'unhandledRejection', e))
+    appLog('info', 'main', `CIMA ${app.getVersion()} iniciada (Electron ${process.versions.electron ?? '?'}) — logs en ${logsFolder}`)
     registerAppProtocol(path.join(__dirname, '../renderer'))
     const settings = new SettingsStore()
     const ai = createAiService({ getSettings: () => settings.get(), getApiKey: (id) => settings.getApiKey(id) })
@@ -134,3 +139,4 @@ if (!gotLock) {
     if (process.platform !== 'darwin') app.quit()
   })
 }
+

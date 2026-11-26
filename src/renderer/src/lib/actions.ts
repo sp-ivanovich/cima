@@ -10,6 +10,7 @@ import { errorText } from './labels'
 import { kernel } from '../kernel/client'
 import { effectiveModel, useModel, type UiVersion } from '../store/model'
 import { useChat } from '../store/chat'
+import { useCatia } from '../store/catia'
 import { toast, useUi } from '../store/ui'
 
 async function confirmDiscard(): Promise<boolean> {
@@ -110,7 +111,13 @@ export function createFromTemplate(t: CadTemplate, values: Record<string, Templa
   return true
 }
 
-export function catiaOptions(s: AppSettings, status: CatiaStatus | null, flavor: CatiaScriptOptions['flavor']): CatiaScriptOptions {
+export function catiaOptions(
+  s: AppSettings,
+  status: CatiaStatus | null,
+  flavor: CatiaScriptOptions['flavor'],
+  startModel?: string | null,
+  startModelName?: string,
+): CatiaScriptOptions {
   const c = s.catia
   return {
     target: c.target === 'auto' ? (status?.target ?? 'v5') : c.target,
@@ -120,6 +127,7 @@ export function catiaOptions(s: AppSettings, status: CatiaStatus | null, flavor:
     createFormulas: c.createFormulas && c.createParameters,
     applyColors: c.applyColors,
     ...(c.saveDirectory ? { saveDirectory: c.saveDirectory, exportStep: c.exportStep } : {}),
+    ...(startModel ? { startModel, ...(startModelName?.trim() ? { startModelName: startModelName.trim() } : {}) } : {}),
   }
 }
 
@@ -151,7 +159,10 @@ export async function exportAs(kind: ExportKind, settings: AppSettings, status: 
         data: JSON.stringify(effectiveModel(model, overrides), null, 2),
       })
     } else {
-      res = await cima.catia.exportMacro({ model, overrides, options: catiaOptions(settings, status, kind) }, name)
+      res = await cima.catia.exportMacro(
+        { model, overrides, options: catiaOptions(settings, status, kind, useCatia.getState().startModel, useCatia.getState().startModelName) },
+        name,
+      )
     }
     if (res.canceled) return
     if (!res.ok) throw new Error(res.error ?? 'error desconocido')

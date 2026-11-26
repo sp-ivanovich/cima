@@ -15,6 +15,7 @@ import type { Issue } from '@shared/model/validate'
 import type { CadModel } from '@shared/model/schema'
 import type { AuditFinding, BuildResponse } from '../kernel/protocol'
 import { TEMPLATE_TOOL_NAME } from '../../../shared/templates/index'
+import { cima } from './bridge'
 
 export const CURRENT_MODEL_OPEN = '<current_model>'
 export const CURRENT_MODEL_CLOSE = '</current_model>'
@@ -169,6 +170,7 @@ export function looksLikeDesignWithoutModel(text: string): boolean {
 export function invalidResult(toolCallId: string, issues: Issue[]): ToolResult {
   const errors = issues.filter((i) => i.severity === 'error')
   const list = (errors.length ? errors : issues).map((i) => `- ${i.path}: ${i.message}`)
+  void cima.app.clientLog('error', 'cad-generation', `modelo inválido (${toolCallId}): ${list.join(' | ') || 'invalid model'}`)
   return { toolCallId, isError: true, content: `INVALID\n${list.join('\n') || '- (root): invalid model'}` }
 }
 
@@ -186,6 +188,7 @@ export function buildFailures(build: BuildResponse): string[] {
 }
 
 export function buildErrorsResult(toolCallId: string, failures: string[]): ToolResult {
+  void cima.app.clientLog('error', 'cad-generation', `errores de construcción (${toolCallId}): ${failures.join(' | ')}`)
   return { toolCallId, isError: true, content: `BUILD_ERRORS\n${failures.map((l) => `- ${l}`).join('\n')}` }
 }
 

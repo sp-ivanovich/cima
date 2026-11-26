@@ -1,5 +1,6 @@
 /** CATIA connector service (main process): script generation + execution through cscript.exe. */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type {
   CatiaFeatureResult,
@@ -17,7 +18,10 @@ import type { AppSettings } from '@shared/settings'
 import { validateModel } from '@shared/model/validate'
 import { generateScript } from './generator'
 import { inspectScript, setParametersScript, statusScript } from './aux-scripts'
+import { parseCatiaCaption } from './caption'
+import { readCatiaWindowTitle } from './session-title'
 import { cscriptPath, runScript, writeScript, type RunningScript } from './runner'
+import { appLog } from '../logs'
 
 export interface CatiaService {
   status(): Promise<CatiaStatus>
@@ -47,6 +51,13 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
     const file = scriptFile(name)
     writeScript(file, text)
     return runScript(file, { timeoutMs }).promise
+  }
+
+  const logJobErrors = (what: string, r: CatiaJobResult): void => {
+    if (r.ok || r.cancelled) return
+    for (const e of r.errors.slice(0, 40)) appLog('error', 'catia', `${what} ${r.jobId}: ${e}`)
+    if (r.timedOut) appLog('error', 'catia', `${what} ${r.jobId}: timeout`)
+    if (r.scriptPath) appLog('info', 'catia', `${what} ${r.jobId}: script generado en ${r.scriptPath}`)
   }
 
   function validateRequest(req: CatiaScriptRequest): void {
@@ -98,18 +109,21 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
     }
   }
 
-  const failed = (jobId: string, message: string): CatiaJobResult => ({
-    jobId,
-    ok: false,
-    exitCode: null,
-    cancelled: false,
-    timedOut: false,
-    durationMs: 0,
-    features: [],
-    errors: [message],
-    warnings: [],
-    savedFiles: [],
-  })
+  const failed = (jobId: string, message: string): CatiaJobResult => {
+    appLog('error', 'catia', `job ${jobId}: ${message}`)
+    return ({
+      jobId,
+      ok: false,
+      exitCode: null,
+      cancelled: false,
+      timedOut: false,
+      durationMs: 0,
+      features: [],
+      errors: [message],
+      warnings: [],
+      savedFiles: [],
+    })
+  }
 
   return {
     async status(): Promise<CatiaStatus> {
@@ -118,18 +132,28 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       try {
         const r = await runAux('cima-status.vbs', statusScript(), 20_000)
         const ev = r.events.find((e) => (e as { t: string }).t === 'status') as unknown as
-          | { running: boolean; target?: CatiaTarget; version?: string; docName?: string; docType?: string; error?: string }
+          | { running: boolean; target?: CatiaTarget; version?: string; docName?: string; docType?: string; docPath?: string; caption?: string; error?: string }
           | undefined
         if (!ev) return { ...base, error: r.stderr.join(' ') || 'Sin respuesta del script de estado' }
+        // Session context (program, department, user) lives in the CATIA main window title bar
+        // (process cnext); the COM window captions are a secondary source.
+        const title = (await readCatiaWindowTitle().catch(() => null)) ?? ev.caption ?? ''
+        const cap = parseCatiaCaption(title)
         return {
           ...base,
           running: ev.running,
           target: ev.target,
           version: ev.version,
           activeDocument: ev.docName ? { name: ev.docName, type: ev.docType ?? '' } : undefined,
+          docPath: ev.docPath || undefined,
+          program: cap.program ?? undefined,
+          department: cap.department ?? undefined,
+          user: cap.user ?? undefined,
+          host: os.hostname(),
           error: ev.running ? undefined : 'CATIA no está abierto (o no está registrado para automatización COM).',
         }
       } catch (e) {
+        appLog('warn', 'catia', `status: ${(e as Error).message}`)
         return { ...base, error: (e as Error).message }
       }
     },
@@ -159,7 +183,9 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       })
       jobs.set(req.jobId, running)
       try {
-        return toResult(req.jobId, await running.promise, file)
+        const result = await toResult(req.jobId, await running.promise, file)
+        logJobErrors('push', result)
+        return result
       } finally {
         jobs.delete(req.jobId)
       }
@@ -176,7 +202,11 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
           | { ok: boolean; docName?: string; docType?: string; error?: string }
           | undefined
         const status = r.events.find((e) => (e as { t: string }).t === 'status') as unknown as { error?: string } | undefined
-        if (!head) return { ok: false, parameters: [], error: status?.error ?? (r.stderr.join(' ') || 'CATIA no responde') }
+        if (!head) {
+          const msg = status?.error ?? (r.stderr.join(' ') || 'CATIA no responde')
+          appLog('error', 'catia', `inspect: ${msg}`)
+          return { ok: false, parameters: [], error: msg }
+        }
         const params = r.events
           .filter((e) => (e as { t: string }).t === 'param')
           .map((e) => {
@@ -186,6 +216,7 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
           })
         return { ok: head.ok, documentName: head.docName, documentType: head.docType, parameters: params, error: head.error }
       } catch (e) {
+        appLog('error', 'catia', `inspect: ${(e as Error).message}`)
         return { ok: false, parameters: [], error: (e as Error).message }
       }
     },
@@ -200,7 +231,9 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
           timeoutMs: 120_000,
           onEvent: (event) => emit({ jobId, type: 'script', event }),
         }).promise
-        return toResult(jobId, run, file)
+        const result = toResult(jobId, run, file)
+        logJobErrors('setParameters', result)
+        return result
       } catch (e) {
         return failed(jobId, (e as Error).message)
       }

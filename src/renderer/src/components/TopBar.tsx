@@ -5,7 +5,7 @@ import { useCatia } from '../store/catia'
 import { useUi } from '../store/ui'
 import { exportAs, newProject, openProject, saveProject, type ExportKind } from '../lib/actions'
 import { Icon } from './Icon'
-import { AirbusLogo } from '../branding/Brand'
+import { AirbusLogo, BRAND_TAGLINE } from '../branding/Brand'
 import logoUrl from '../assets/logo.png'
 
 const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
@@ -69,7 +69,10 @@ export function TopBar() {
     <header className="topbar">
       <div className="logo">
         <img src={logoUrl} alt="" />
-        <span>CIMA</span>
+        <div className="logo-text">
+          <span>CIMA</span>
+          <span className="logo-tagline">{BRAND_TAGLINE}</span>
+        </div>
       </div>
       <div className="project-name">
         <input value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} aria-label="Nombre del proyecto" />

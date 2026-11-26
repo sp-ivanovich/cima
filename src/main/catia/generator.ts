@@ -635,7 +635,7 @@ function partBuildSub(
 
 /** Creates the document for one part and builds it. Returns VBScript lines (inside CimaRun). */
 function createPartLines(part: Part, index: number, buildSub: string, opts: CatiaScriptOptions, saveDir: string | undefined): string[] {
-  const pn = catiaName(part.name, part.id)
+  const pn = opts.startModelName ? catiaName(opts.startModelName, part.id) : catiaName(part.name, part.id)
   const L = [`  ' ---- part ${part.id} ----`, `  CimaPartEvent ${vs(part.id)}, "start", ""`, '  Err.Clear']
   if (opts.target === '3dx') {
     L.push(
@@ -661,28 +661,54 @@ function createPartLines(part: Part, index: number, buildSub: string, opts: Cati
     )
   } else {
     L.push(
-      '  Set doc = G_APP.Documents.Add("Part")',
-      '  If CimaErr("Documents.Add Part") Then',
-      `    CimaPartEvent ${vs(part.id)}, "error", CIMA_LASTERR`,
-      '  Else',
-      '    Set prt = doc.Part',
-      `    Set PDOC${index} = doc`,
-      `    doc.Product.PartNumber = ${vs(pn)}`,
-      '    Err.Clear',
-      `    CimaUsePart ${vs(part.id)}, doc, Nothing, prt`,
-      `    ${buildSub}`,
+      '  If G_STARTMODEL <> "" Then',
+      '    Set doc = G_APP.Documents.NewFrom(G_STARTMODEL)',
+      '    If CimaErr("Documents.NewFrom") Then',
+      '      CimaPartEvent ' + vs(part.id) + ', "error", "No se pudo abrir el modelo de inicio (sin acceso a la plantilla): " & CIMA_LASTERR',
+      '    Else',
+      '      Set prt = doc.Part',
+      `      Set PDOC${index} = doc`,
+      `      doc.Product.PartNumber = ${vs(pn)}`,
+      '      Err.Clear',
+      `      CimaUsePart ${vs(part.id)}, doc, Nothing, prt`,
+      `      ${buildSub}`,
       ...(saveDir
         ? [
-            `    sp = ${vs(saveDir)} & "\\" & ${vs(pn)} & ".CATPart"`,
-            '    doc.SaveAs sp',
-            '    If CimaErr("SaveAs") Then',
-            '      CimaLog "error", CIMA_LASTERR',
-            '    Else',
-            '      CimaSaved sp',
-            '    End If',
+            `      sp = ${vs(saveDir)} & "\\" & ${vs(pn)} & ".CATPart"`,
+            '      doc.SaveAs sp',
+            '      If CimaErr("SaveAs") Then',
+            '        CimaLog "error", CIMA_LASTERR',
+            '      Else',
+            '        CimaSaved sp',
+            '      End If',
           ]
         : []),
-      `    CimaPartEvent ${vs(part.id)}, "ok", ""`,
+      `      CimaPartEvent ${vs(part.id)}, "ok", ""`,
+      '    End If',
+      '  Else',
+      '    Set doc = G_APP.Documents.Add("Part")',
+      '    If CimaErr("Documents.Add Part") Then',
+      `      CimaPartEvent ${vs(part.id)}, "error", CIMA_LASTERR`,
+      '    Else',
+      '      Set prt = doc.Part',
+      `      Set PDOC${index} = doc`,
+      `      doc.Product.PartNumber = ${vs(pn)}`,
+      '      Err.Clear',
+      `      CimaUsePart ${vs(part.id)}, doc, Nothing, prt`,
+      `      ${buildSub}`,
+      ...(saveDir
+        ? [
+            `      sp = ${vs(saveDir)} & "\\" & ${vs(pn)} & ".CATPart"`,
+            '      doc.SaveAs sp',
+            '      If CimaErr("SaveAs") Then',
+            '        CimaLog "error", CIMA_LASTERR',
+            '      Else',
+            '        CimaSaved sp',
+            '      End If',
+          ]
+        : []),
+      `      CimaPartEvent ${vs(part.id)}, "ok", ""`,
+      '    End If',
       '  End If',
     )
   }
@@ -697,12 +723,13 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
   const run: string[] = []
   const saveDir = opts.target === 'v5' && opts.saveDirectory ? opts.saveDirectory.replace(/[\\/]+$/, '') : undefined
 
-  run.push(
-    'Sub CimaRun()',
-    '  Dim svc, ed, doc, prt, sp, pdoc, root, comp, inst, arr(11), cons, rf, pathPrefix, i',
-    '  On Error Resume Next',
-    `  G_TARGET = ${vs(opts.target)}`,
-    '  G_APP.RefreshDisplay = False',
+    run.push(
+      'Sub CimaRun()',
+      '  Dim svc, ed, doc, prt, sp, pdoc, root, comp, inst, arr(11), cons, rf, pathPrefix, i',
+      '  On Error Resume Next',
+      `  G_TARGET = ${vs(opts.target)}`,
+      `  G_STARTMODEL = ${vs(opts.target === 'v5' ? (opts.startModel ?? '') : '')}`,
+      '  G_APP.RefreshDisplay = False',
     '  G_APP.DisplayFileAlerts = False',
     '  Err.Clear',
     `  CimaEmit "{""t"":""start"",""target"":" & CimaQ(G_TARGET) & ",""version"":" & CimaQ(CimaVersion(G_APP)) & "}", "CIMA -> " & CimaVersion(G_APP)`,
@@ -727,10 +754,10 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
         '  CimaLog "warn", "3DEXPERIENCE: las piezas se han creado como 3D Shapes independientes. El ensamblaje (Physical Product) requiere licencia de autor de productos; importa el STEP del ensamblaje exportado desde CIMA o colócalas manualmente."',
       )
     } else {
-      run.push(...assemblyLines(model, resolution, saveDir, opts.applyColors))
+      run.push(...assemblyLines(model, resolution, saveDir, opts.applyColors, opts))
     }
   } else if (saveDir && opts.exportStep) {
-    const pn = catiaName(model.parts[0]!.name, model.parts[0]!.id)
+    const pn = opts.startModelName ? catiaName(opts.startModelName, model.parts[0]!.id) : catiaName(model.parts[0]!.name, model.parts[0]!.id)
     run.push(
       `  sp = ${vs(saveDir)} & "\\" & ${vs(pn)} & ".stp"`,
       '  doc.ExportData sp, "stp"',
@@ -800,16 +827,30 @@ export function generateCatiaScript(req: CatiaScriptRequest): string {
   return [...header, vbsRuntime(opts.flavor), ...subs, '', run.join('\r\n'), ...entry, ''].join('\r\n')
 }
 
-function assemblyLines(model: CadModel, resolution: ModelParameterResolution, saveDir: string | undefined, applyColors: boolean): string[] {
+function assemblyLines(
+  model: CadModel,
+  resolution: ModelParameterResolution,
+  saveDir: string | undefined,
+  applyColors: boolean,
+  opts: CatiaScriptOptions,
+): string[] {
   const mctx = modelContext(model, resolution)
-  const rootName = catiaName(model.name, 'Ensamblaje')
+  const rootName = opts.startModelName ? catiaName(opts.startModelName, 'Ensamblaje') : catiaName(model.name, 'Ensamblaje')
   const L: string[] = [
     "  ' ---- assembly ----",
     '  Err.Clear',
-    '  Set pdoc = G_APP.Documents.Add("Product")',
-    '  If CimaErr("Documents.Add Product") Then',
-    '    CimaLog "error", CIMA_LASTERR',
-    '    Exit Sub',
+    '  If G_STARTMODEL <> "" Then',
+    '    Set pdoc = G_APP.Documents.NewFrom(G_STARTMODEL)',
+    '    If CimaErr("Documents.NewFrom") Then',
+    '      CimaLog "error", "No se pudo abrir el modelo de inicio (sin acceso a la plantilla): " & CIMA_LASTERR',
+    '      Exit Sub',
+    '    End If',
+    '  Else',
+    '    Set pdoc = G_APP.Documents.Add("Product")',
+    '    If CimaErr("Documents.Add Product") Then',
+    '      CimaLog "error", CIMA_LASTERR',
+    '      Exit Sub',
+    '    End If',
     '  End If',
     '  Set root = pdoc.Product',
     `  root.PartNumber = ${vs(rootName)}`,

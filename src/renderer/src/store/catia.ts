@@ -24,6 +24,12 @@ interface CatiaState {
   jobError: string | null
   inspection: CatiaInspection | null
   inspecting: boolean
+  /** Local start model chosen for the next push (path; empty = empty document). */
+  startModel: string | null
+  setStartModel(path: string | null): void
+  /** Custom name for the Part/Product created from the start model (empty = use the model name). */
+  startModelName: string
+  setStartModelName(name: string): void
   refresh(): Promise<void>
   push(): Promise<void>
   cancel(): void
@@ -48,6 +54,16 @@ export const useCatia = create<CatiaState>((set, get) => {
     jobError: null,
     inspection: null,
     inspecting: false,
+    startModel: null,
+    startModelName: '',
+
+    setStartModel(path) {
+      set({ startModel: path })
+    },
+
+    setStartModelName(name) {
+      set({ startModelName: name })
+    },
 
     async refresh() {
       if (get().checking) return
@@ -73,7 +89,7 @@ export const useCatia = create<CatiaState>((set, get) => {
           jobId,
           model,
           overrides,
-          options: catiaOptions(settings, get().status, 'vbs'),
+          options: catiaOptions(settings, get().status, 'vbs', get().startModel, get().startModelName),
           timeoutMs: settings.catia.timeoutSec * 1000,
         })
         set({ result })

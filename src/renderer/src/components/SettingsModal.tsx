@@ -59,10 +59,24 @@ function ProviderCard({ p, active }: { p: ProviderConfig; active: boolean }) {
   const ask = useUi((s) => s.ask)
   const [open, setOpen] = useState(active)
   const [key, setKey] = useState('')
+  const [newModel, setNewModel] = useState('')
   const [test, setTest] = useState<ProviderTestResult | null>(null)
   const [testing, setTesting] = useState(false)
   const custom = p.kind === 'openai-compatible'
   const patch = (x: Partial<ProviderConfig>) => void update({ providers: [{ id: p.id, ...x }] })
+
+  const addModel = () => {
+    const m = newModel.trim()
+    if (!m || p.models.includes(m)) return
+    patch({ models: [...p.models, m] })
+    setNewModel('')
+  }
+  const removeModel = (m: string) => {
+    patch({
+      models: p.models.filter((x) => x !== m),
+      ...(p.model === m && p.models.length > 1 ? { model: p.models.find((x) => x !== m) ?? p.model } : {}),
+    })
+  }
 
   const saveKey = async () => {
     if (!key.trim()) return
@@ -153,10 +167,58 @@ function ProviderCard({ p, active }: { p: ProviderConfig; active: boolean }) {
               ))}
             </datalist>
           </div>
+          <label>Modelos disponibles</label>
+          <div className="models-editor">
+            <div className="row">
+              <input
+                type="text"
+                value={newModel}
+                placeholder="Añadir un modelo… teclea y pulsa Intro o Añadir"
+                spellCheck={false}
+                onChange={(e) => setNewModel(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && addModel()}
+              />
+              <button className="btn btn-sm" disabled={!newModel.trim()} onClick={addModel}>
+                <Icon name="plus" size={13} /> Añadir
+              </button>
+            </div>
+            {p.models.length > 0 && (
+              <div className="model-chips">
+                {p.models.map((m) => (
+                  <span key={m} className={`tag ${m === p.model ? 'tag-accent' : ''}`} title={m === p.model ? `${m} (modelo activo)` : m}>
+                    <span>{m}</span>
+                    <button className="chip-x" onClick={() => removeModel(m)} title="Quitar de la lista" aria-label={`Quitar ${m}`}>
+                      <Icon name="close" size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <p className="muted small">
+              Todos los modelos figuran en el selector de modelo del chat y como sugerencias del campo Modelo. Bajo el mismo
+              endpoint, proxy y clave puedes usar aquí los modelos que quieras.
+            </p>
+          </div>
           {(p.kind === 'ollama' || p.kind === 'gemini' || custom) && (
             <>
               <label>URL base</label>
               <LazyInput value={p.baseURL ?? ''} placeholder="https://…/v1" onCommit={(v) => patch({ baseURL: v || undefined })} />
+            </>
+          )}
+          {p.kind !== 'anthropic' && (
+            <>
+              <label>Proxy</label>
+              <LazyInput
+                value={p.proxy ?? ''}
+                placeholder="http://usuario:clave@proxy:3128 (opcional)"
+                onCommit={(v) => patch({ proxy: v || undefined })}
+              />
+              <label>Certificado CA</label>
+              <LazyInput
+                value={p.caCertificate ?? ''}
+                placeholder="Ruta a un .pem/.crt para validar el TLS (opcional)"
+                onCommit={(v) => patch({ caCertificate: v || undefined })}
+              />
             </>
           )}
           {custom && (

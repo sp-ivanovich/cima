@@ -10,6 +10,15 @@ import type { ParamOverrides } from '../model/evaluate'
 
 export type CatiaTarget = 'v5' | '3dx'
 
+/** Local start model (Documents.NewFrom template) listed in the CATIA tab. */
+export interface CatiaStartModel {
+  /** File name without extension (shown in the UI). */
+  name: string
+  /** Absolute path of the template file. */
+  path: string
+  type: 'part' | 'product'
+}
+
 export interface CatiaScriptOptions {
   target: CatiaTarget
   /** 'vbs' = external script run by cscript (attaches via COM); 'catscript' = macro run inside CATIA. */
@@ -26,6 +35,10 @@ export interface CatiaScriptOptions {
   saveDirectory?: string
   /** If set together with saveDirectory, also export a STEP file of the root document. */
   exportStep?: boolean
+  /** V5 only: path of a local .CATPart / .CATProduct start model, opened with Documents.NewFrom instead of an empty document. */
+  startModel?: string
+  /** V5 only: custom name for the Part/Product created from the start model; overrides the model's part name (PartNumber, saved file name). */
+  startModelName?: string
 }
 
 export interface CatiaScriptRequest {
@@ -89,6 +102,13 @@ export interface CatiaStatus {
   /** Human readable version, e.g. "V5-6R2022 SP3" or "3DEXPERIENCE R2024x". */
   version?: string
   activeDocument?: { name: string; type: string }
+  /** Full path of the active document, when available (V5). */
+  docPath?: string
+  /** Session context from the CATIA window caption: program code (e.g. DERIVAIR), department and user. */
+  program?: string
+  department?: string
+  user?: string
+  host?: string
   error?: string
 }
 

@@ -110,6 +110,7 @@ export const CATIA_TEXT = {
   usage: [
     'Abre CATIA, ve a la pestaña **CATIA** y pulsa **Enviar a CATIA**. El registro muestra cada operación creada o con error.',
     'Opciones: destino (automático, V5 o 3DEXPERIENCE), adjuntar a la sesión abierta o iniciar CATIA, crear parámetros, fórmulas, colores, carpeta de guardado y STEP.',
+    '**Modelo de inicio**: en lugar de un documento vacío, CIMA puede partir de una plantilla local tuya (`.CATPart` para piezas, `.CATProduct` para ensamblajes) con sus tablas y geometrical sets. El desplegable se rellena con las plantillas del **catálogo automático** del programa (línea `Mmaterial;…` de su `DLNames` de MODLOCAL) filtrando por naturaleza del modelo. Al elegir plantilla puedes poner el **nombre que quieras** al Part/Product resultante (PartNumber y nombre de archivo al guardar). Sin plantilla elegida se crea un documento vacío; sin acceso a MODLOCAL/DLNames o a la carpeta de red no hay plantillas y, si la plantilla no abre al generar, el trabajo falla con un error claro.',
     '**Leer documento activo** lista los parámetros del documento abierto; **Enviar valores** actualiza los que tienen el mismo nombre que los parámetros de CIMA.',
     '**Exportar macro** guarda el script como `.catvbs` (macro VBScript: en CATIA, Herramientas › Macro › Macros › bibliotecas VBScript › `CATMain`) o `.vbs` (se ejecuta con cscript con CATIA abierto).',
     'Si CATIA se ejecuta como administrador, abre también CIMA como administrador.',
@@ -137,7 +138,7 @@ export const PROVIDERS = [
     text: 'Crea una clave gratuita en Google AI Studio (empieza por `AIza`) y usa un modelo como `gemini-flash-latest`. En el nivel gratuito Google puede usar los datos para mejorar sus modelos.',
   },
   { name: 'Ollama (local)', badge: 'Gratis y local', text: 'Modelos en tu equipo, sin enviar datos. Requiere una GPU potente y aumentar `num_ctx` (contexto) para modelos grandes.' },
-  { name: 'OpenAI y compatibles', badge: '', text: 'OpenAI, o cualquier servicio compatible (OpenRouter, Groq…) añadiendo su URL base en Ajustes.' },
+  { name: 'OpenAI y compatibles', badge: '', text: 'OpenAI, o cualquier servicio compatible (OpenRouter, Groq, tus proxies internos…) añadiendo su URL base en Ajustes. En cada proveedor puedes **definir la lista de modelos disponibles** que quieras: todos comparten el mismo endpoint, proxy y clave, y aparecen en el selector de modelo del chat.' },
 ]
 
 export const KEYS_NOTE = 'Las claves API se guardan cifradas en este equipo y nunca se muestran de nuevo. Configúralas en **Ajustes › Proveedores de IA**.'
@@ -188,6 +189,14 @@ export const FAQ: Array<{ q: string; a: string }> = [
   {
     q: '¿Qué hago si el modelo sale con errores?',
     a: 'CIMA envía los errores a la IA y reintenta automáticamente (configurable en Ajustes). Si persisten, describe el problema en el chat, desactiva la operación conflictiva en el Árbol o restaura una versión anterior.',
+  },
+  {
+    q: '¿Dónde están los registros de errores?',
+    a: 'Todo lo que falla (generación de la IA, construcción del modelo, envío a CATIA, errores internos) se escribe en `%APPDATA%\\CIMA\\logs\\` en un fichero diario `cima-AAAA-MM-DD.log`. Ábrelo desde el botón **Abrir carpeta de registros** de esta ayuda. Los ficheros de más de 14 días se borran solos.',
+  },
+  {
+    q: '¿Cómo funcionan los modelos de inicio de CATIA?',
+    a: 'El desplegable se rellena con las plantillas del **catálogo automático** del programa: CIMA lee el `DLNames` de MODLOCAL (`%USERPROFILE%\\MODLOCAL\\{programa}\\CATSettingsRefV5R{versión}\\{programa}_DLNames.txt`), toma la ruta de la línea `Mmaterial;…` y lista sus `.CATPart` (piezas) y `.CATProduct` (ensamblajes) según la naturaleza del modelo. **No hay fallback**: sin acceso a MODLOCAL, al DLNames o a la carpeta de red no se muestran plantillas. Al elegir una plantilla puedes **poner el nombre que quieras** al Part/Product: ese nombre se usa como PartNumber y como nombre de archivo al guardar. Sin plantilla se crea un documento vacío; si la plantilla elegida no puede abrirse al generar, el trabajo falla con un error claro en el registro.',
   },
   {
     q: '¿Puedo usarlo sin clave API?',

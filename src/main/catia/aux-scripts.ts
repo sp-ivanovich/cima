@@ -85,11 +85,31 @@ Err.Clear`
 
 export function statusScript(): string {
   return `${COMMON}
-Dim app, tgt, nm, tp, obj
+Dim app, tgt, nm, tp, obj, dp, cap, w, c
 ${ATTACH}
 tgt = Detect(app)
 Set obj = ActiveTarget(app, tgt, nm, tp)
-Emit "{""t"":""status"",""running"":true,""target"":" & Q(tgt) & ",""version"":" & Q(Version(app)) & ",""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & "}"
+dp = ""
+Err.Clear
+If tgt = "v5" Then
+  Dim d
+  Set d = app.ActiveDocument
+  If Err.Number = 0 Then dp = d.Path
+  Err.Clear
+End If
+' Caption of the main window (pipe-separated: organization | CATIA.V5Rxx | PROGRAM | DEPARTMENT | ... | User user@host)
+cap = ""
+Err.Clear
+For w = 1 To app.Windows.Count
+  If w > 10 Then Exit For
+  c = app.Windows.Item(w).Caption
+  If Err.Number = 0 And InStr(c, "|") > 0 Then
+    cap = c
+    Exit For
+  End If
+  Err.Clear
+Next
+Emit "{""t"":""status"",""running"":true,""target"":" & Q(tgt) & ",""version"":" & Q(Version(app)) & ",""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""docPath"":" & Q(dp) & ",""caption"":" & Q(cap) & "}"
 WScript.Quit 0
 `
 }

@@ -10,6 +10,7 @@ import type {
   CatiaPushRequest,
   CatiaScriptRequest,
   CatiaSetParametersRequest,
+  CatiaStartModel,
   CatiaStatus,
 } from './catia/types'
 import type { CimaProject } from './project'
@@ -42,12 +43,25 @@ export interface ProviderTestResult {
   latencyMs?: number
 }
 
+export interface StartModelCatalogView {
+  models: CatiaStartModel[]
+  /** Automatic discovery: DLNames file of the program and its MMaterial folder (when readable). */
+  dlNamesFile?: string
+  mmaterialDir?: string
+  /** Reason when there are no models (no MODLOCAL/DLNames, share without access...). No fallback. */
+  error?: string
+}
+
 export interface CimaApi {
   app: {
     info(): Promise<AppInfo>
     openExternal(url: string): Promise<void>
     /** Shows a file in the OS file explorer. */
     showItemInFolder(path: string): Promise<void>
+    /** Opens the logs folder (<userData>/logs). */
+    openLogsFolder(): Promise<void>
+    /** Fire-and-forget sink for renderer errors (written to the daily log file). */
+    clientLog(level: 'info' | 'warn' | 'error', scope: string, message: string): Promise<void>
   }
   settings: {
     get(): Promise<AppSettings>
@@ -78,6 +92,8 @@ export interface CimaApi {
     inspect(): Promise<CatiaInspection>
     /** Sets parameters of the active CATIA document by name and updates it. */
     setParameters(request: CatiaSetParametersRequest): Promise<CatiaJobResult>
+    /** Start models (Documents.NewFrom) discovered from the program's MODLOCAL DLNames (MMaterial). No fallback. */
+    listStartModels(program?: string | null, release?: string | number | null): Promise<StartModelCatalogView>
   }
   files: {
     openProject(): Promise<{ path: string; project: CimaProject } | null>
@@ -96,6 +112,8 @@ export const IPC_CHANNELS = {
   appInfo: 'cima:app:info',
   appOpenExternal: 'cima:app:openExternal',
   appShowItemInFolder: 'cima:app:showItemInFolder',
+  appOpenLogsFolder: 'cima:app:openLogsFolder',
+  appClientLog: 'cima:app:clientLog',
   settingsGet: 'cima:settings:get',
   settingsUpdate: 'cima:settings:update',
   settingsSetApiKey: 'cima:settings:setApiKey',
@@ -112,6 +130,7 @@ export const IPC_CHANNELS = {
   catiaExportMacro: 'cima:catia:exportMacro',
   catiaInspect: 'cima:catia:inspect',
   catiaSetParameters: 'cima:catia:setParameters',
+  catiaListStartModels: 'cima:catia:listStartModels',
   filesOpenProject: 'cima:files:openProject',
   filesSaveProject: 'cima:files:saveProject',
   filesSaveFile: 'cima:files:saveFile',

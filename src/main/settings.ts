@@ -109,6 +109,8 @@ function sanitizeProviderPatch(p: Partial<ProviderConfig>): Partial<ProviderConf
   if (typeof p.label === 'string') out.label = p.label
   if (typeof p.model === 'string') out.model = p.model.trim()
   if (typeof p.baseURL === 'string') out.baseURL = p.baseURL.trim()
+  if (typeof p.proxy === 'string') out.proxy = p.proxy.trim()
+  if (typeof p.caCertificate === 'string') out.caCertificate = p.caCertificate.trim()
   if (typeof p.enabled === 'boolean') out.enabled = p.enabled
   if (Array.isArray(p.models)) out.models = p.models.filter((m) => typeof m === 'string')
   if (typeof p.requiresApiKey === 'boolean') out.requiresApiKey = p.requiresApiKey
@@ -120,8 +122,18 @@ function mergeSettings(stored: Partial<AppSettings> | null): AppSettings {
   if (!stored) return base
   const providers: ProviderConfig[] = DEFAULT_PROVIDERS.map((def) => {
     const s = stored.providers?.find((p) => p.id === def.id)
-    // Keep the user's choices, but refresh the suggested model list from the defaults.
-    return s ? { ...def, model: s.model || def.model, baseURL: s.baseURL ?? def.baseURL, enabled: s.enabled ?? true } : { ...def }
+    // Keep the user's choices, including an edited model list; refresh nothing from the defaults.
+    return s
+      ? {
+          ...def,
+          model: s.model || def.model,
+          ...(Array.isArray(s.models) && s.models.length ? { models: s.models.map((m) => String(m)) } : {}),
+          baseURL: s.baseURL ?? def.baseURL,
+          proxy: s.proxy ?? def.proxy,
+          caCertificate: s.caCertificate ?? def.caCertificate,
+          enabled: s.enabled ?? true,
+        }
+      : { ...def }
   })
   for (const p of stored.providers ?? []) if (p.id.startsWith('custom-')) providers.push({ ...p })
   return {
