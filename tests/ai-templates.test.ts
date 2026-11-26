@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { buildAnthropicParams } from '../src/main/ai/anthropic'
 import { buildOpenAIParams, toOpenAIMessages } from '../src/main/ai/openai'
 import { extractModelFromText } from '../src/main/ai/extract'
 import { SYSTEM_PROMPT, buildSystemPrompt, systemPromptFor } from '../src/main/ai/prompt'
@@ -16,8 +15,6 @@ describe('templates and audit in AI requests', () => {
   it('disabled: requests are exactly the original ones', () => {
     expect(systemPromptFor(off)).toBe(SYSTEM_PROMPT)
     expect(buildSystemPrompt()).toBe(SYSTEM_PROMPT)
-    const a = buildAnthropicParams({ model: 'claude-opus-5-5', messages, ai: off, strict: true, fallbacks: false, eager: true })
-    expect(a.tools).toHaveLength(1)
     const o = buildOpenAIParams({ kind: 'gemini', model: 'g', messages, ai: off, strict: false, tools: true, reasoning: false, streamUsage: true })
     expect(o.tools).toHaveLength(1)
     expect(o.messages[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
@@ -28,8 +25,6 @@ describe('templates and audit in AI requests', () => {
     expect(prompt).toContain(TEMPLATE_TOOL_NAME)
     expect(prompt).toContain('* flange:')
     expect(prompt).toContain('"AUDIT"')
-    const a = buildAnthropicParams({ model: 'claude-opus-5-5', messages, ai: on, strict: true, fallbacks: false, eager: true })
-    expect(a.tools!.map((t) => (t as { name: string }).name)).toEqual([CAD_TOOL_NAME, TEMPLATE_TOOL_NAME])
     const o = buildOpenAIParams({ kind: 'gemini', model: 'g', messages, ai: on, strict: false, tools: true, reasoning: false, streamUsage: true })
     expect(o.tools!.map((t) => (t as { function: { name: string } }).function.name)).toEqual([CAD_TOOL_NAME, TEMPLATE_TOOL_NAME])
     // Gemini / compat variant has no additionalProperties anywhere.

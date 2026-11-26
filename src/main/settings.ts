@@ -61,7 +61,7 @@ export class SettingsStore {
     if (patch.activeProviderId && s.providers.some((p) => p.id === patch.activeProviderId)) {
       s.activeProviderId = patch.activeProviderId
     }
-    if (!s.providers.some((p) => p.id === s.activeProviderId)) s.activeProviderId = s.providers[0]?.id ?? 'anthropic'
+    if (!s.providers.some((p) => p.id === s.activeProviderId)) s.activeProviderId = s.providers[0]?.id ?? 'gemini'
     this.refreshKeyFlags()
     this.persist()
     return this.get()

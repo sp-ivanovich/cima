@@ -490,7 +490,7 @@ End Function
 
 ' Collects references of matching edges into refs (dynamic array); returns the count.
 Function CimaCollectEdges(refs, dirAxis, curve, onAxis, onAt, useBox, bmin, bmax, radius, tol)
-  Dim n, i, cand(), cnt, rf
+  Dim n, i, cand(), candV(), candN(), cnt, rf
   cnt = 0
   n = CimaSearch(True)
   If n = 0 Then
@@ -498,15 +498,25 @@ Function CimaCollectEdges(refs, dirAxis, curve, onAxis, onAt, useBox, bmin, bmax
     Exit Function
   End If
   ReDim cand(n - 1)
+  ReDim candV(n - 1)
+  ReDim candN(n - 1)
   On Error Resume Next
   For i = 1 To n
     Set cand(i - 1) = G_SEL.Item(i).Reference
+    Set candV(i - 1) = G_SEL.Item(i).Value
+    candN(i - 1) = ""
+    candN(i - 1) = G_SEL.Item(i).Reference.DisplayName
+    Err.Clear
   Next
   G_SEL.Clear
   ReDim refs(n - 1)
+  ReDim G_TOPO_VALS(n - 1)
+  ReDim G_TOPO_NAMES(n - 1)
   For i = 0 To n - 1
     If CimaEdgeMatches(cand(i), dirAxis, curve, onAxis, onAt, useBox, bmin, bmax, radius, tol) Then
       Set refs(cnt) = cand(i)
+      Set G_TOPO_VALS(cnt) = candV(i)
+      G_TOPO_NAMES(cnt) = candN(i)
       cnt = cnt + 1
     End If
   Next
@@ -515,7 +525,7 @@ Function CimaCollectEdges(refs, dirAxis, curve, onAxis, onAt, useBox, bmin, bmax
 End Function
 
 Function CimaCollectFaces(refs, nAxis, nSign, onAxis, onAt, surf, tol)
-  Dim n, i, cand(), cnt, cog(2), hasCog
+  Dim n, i, cand(), candV(), candN(), cnt, cog(2), hasCog
   cnt = 0
   hasCog = CimaBodyCog(cog)
   n = CimaSearch(False)
@@ -524,21 +534,90 @@ Function CimaCollectFaces(refs, nAxis, nSign, onAxis, onAt, surf, tol)
     Exit Function
   End If
   ReDim cand(n - 1)
+  ReDim candV(n - 1)
+  ReDim candN(n - 1)
   On Error Resume Next
   For i = 1 To n
     Set cand(i - 1) = G_SEL.Item(i).Reference
+    Set candV(i - 1) = G_SEL.Item(i).Value
+    candN(i - 1) = ""
+    candN(i - 1) = G_SEL.Item(i).Reference.DisplayName
+    Err.Clear
   Next
   G_SEL.Clear
   ReDim refs(n - 1)
+  ReDim G_TOPO_VALS(n - 1)
+  ReDim G_TOPO_NAMES(n - 1)
   For i = 0 To n - 1
     If CimaFaceMatches(cand(i), nAxis, nSign, onAxis, onAt, surf, tol, cog, hasCog) Then
       Set refs(cnt) = cand(i)
+      Set G_TOPO_VALS(cnt) = candV(i)
+      G_TOPO_NAMES(cnt) = candN(i)
       cnt = cnt + 1
     End If
   Next
   Err.Clear
   CimaCollectFaces = cnt
 End Function
+
+
+' ---------- references for dress-up features ----------
+Dim G_TOPO_VALS(), G_TOPO_NAMES()
+ReDim G_TOPO_VALS(0)
+ReDim G_TOPO_NAMES(0)
+
+Function CimaLastShape()
+  On Error Resume Next
+  Set CimaLastShape = G_BODY.Shapes.Item(G_BODY.Shapes.Count)
+  If Err.Number <> 0 Then Set CimaLastShape = G_BODY
+  Err.Clear
+End Function
+
+' Rebuilds refs(0..n-1) for dress-up features from the topology search results.
+'   mode 0: BRep name of the selection (without the "Selection_" prefix) bound to the last solid feature,
+'           the form CATIA's macro recorder uses for fillets / chamfers / shells
+'   mode 1: reference created from the selected cell object
+'   mode 2: the selection reference itself
+' Returns True when every reference could be created.
+Function CimaDressRefs(refs, n, mode)
+  Dim i, nm, k, last, r
+  CimaDressRefs = False
+  On Error Resume Next
+  Set last = CimaLastShape()
+  For i = 0 To n - 1
+    Err.Clear
+    Set r = Nothing
+    If mode = 0 Then
+      nm = G_TOPO_NAMES(i)
+      k = InStr(nm, "Selection_")
+      If k > 0 Then nm = Mid(nm, k + 10)
+      If Len(nm) > 0 Then Set r = G_PART.CreateReferenceFromBRepName(nm, last)
+    ElseIf mode = 1 Then
+      Set r = G_PART.CreateReferenceFromObject(G_TOPO_VALS(i))
+    Else
+      Set r = G_TOPO_REFS0(i)
+    End If
+    If Err.Number <> 0 Or r Is Nothing Then
+      CIMA_LASTERR = "referencia topologica (modo " & mode & "): " & Err.Description
+      Err.Clear
+      Exit Function
+    End If
+    Set refs(i) = r
+  Next
+  CimaDressRefs = True
+End Function
+
+' Keeps a copy of the original selection references (mode 2 and measurement).
+Dim G_TOPO_REFS0()
+ReDim G_TOPO_REFS0(0)
+Sub CimaKeepRefs(refs, n)
+  Dim i
+  If n <= 0 Then Exit Sub
+  ReDim G_TOPO_REFS0(n - 1)
+  For i = 0 To n - 1
+    Set G_TOPO_REFS0(i) = refs(i)
+  Next
+End Sub
 
 ' ---------- part context ----------
 Sub CimaUsePart(partId, doc, editor, part)

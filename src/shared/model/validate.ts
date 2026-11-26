@@ -50,6 +50,33 @@ function zodIssues(err: ZodError): Issue[] {
   }))
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * Repairs the most common structural slips of LLM outputs before validation (seen in real logs):
+ * the model wrapped in another object ({"model": {...}}, {"cad_model": ...}, {"input": ...}),
+ * missing "parameters" arrays, missing schemaVersion / units / kind / name. Never invents geometry.
+ */
+export function normalizeModelInput(raw: unknown): unknown {
+  let v = raw
+  // Unwrap up to two levels of single wrappers that contain the actual model.
+  for (let depth = 0; depth < 2 && isObj(v) && !Array.isArray(v.parts); depth++) {
+    const inner = Object.values(v).find((x) => isObj(x) && (Array.isArray(x.parts) || 'schemaVersion' in x))
+    if (!inner) break
+    v = inner
+  }
+  if (!isObj(v) || !Array.isArray(v.parts)) return v
+  const m: Record<string, unknown> = { ...v }
+  if (m.schemaVersion === undefined || m.schemaVersion === '1') m.schemaVersion = 1
+  if (m.units === undefined) m.units = 'mm'
+  if (!Array.isArray(m.parameters)) m.parameters = []
+  m.parts = (m.parts as unknown[]).map((p) => (isObj(p) && !Array.isArray(p.parameters) ? { ...p, parameters: [] } : p))
+  if (m.kind === undefined) m.kind = Array.isArray(m.instances) && m.instances.length > 0 ? 'assembly' : 'part'
+  const first = (m.parts as unknown[])[0]
+  if ((typeof m.name !== 'string' || !m.name) && isObj(first) && typeof first.name === 'string') m.name = first.name
+  return m
+}
+
 /** Parses and fully validates an unknown value (object or JSON string) as a CadModel. */
 export function validateModel(input: unknown): ValidationResult {
   let raw = input
@@ -60,7 +87,7 @@ export function validateModel(input: unknown): ValidationResult {
       return { ok: false, issues: [{ severity: 'error', path: '(root)', message: `Invalid JSON: ${(e as Error).message}` }] }
     }
   }
-  const parsed = CadModelSchema.safeParse(stripNulls(raw))
+  const parsed = CadModelSchema.safeParse(normalizeModelInput(stripNulls(raw)))
   if (!parsed.success) return { ok: false, issues: zodIssues(parsed.error) }
   const model = parsed.data
   const issues = semanticIssues(model)

@@ -185,6 +185,46 @@ class PartWriter {
     return L
   }
 
+  /**
+   * Dress-up feature (fillet / chamfer / shell) from topology search results. Tries the three
+   * reference strategies of CimaDressRefs until the feature is created AND updates; a failed attempt
+   * is deleted before the next one.
+   */
+  private dressUp(create: string[], addOther: string, afterCreate: string[], label: string): string[] {
+    return [
+      '  CimaKeepRefs refs, n',
+      '  ok = False',
+      '  For mode = 0 To 2',
+      '    If CimaDressRefs(refs, n, mode) Then',
+      '      Err.Clear',
+      ...create.map((l) => `  ${l}`),
+      '      If Err.Number <> 0 Then',
+      `        CIMA_LASTERR = "${label} (modo " & mode & "): " & Err.Description & " (" & Err.Number & ")"`,
+      '        Err.Clear',
+      '      Else',
+      '        For i = 1 To n - 1',
+      `          ${addOther}`,
+      '        Next',
+      '        Err.Clear',
+      ...afterCreate.map((l) => `    ${l}`),
+      '        Err.Clear',
+      '        If CimaUpdate(feat) Then',
+      '          ok = True',
+      '          Exit For',
+      '        End If',
+      '        CIMA_LASTERR = "' + label + ' (modo " & mode & "): " & CIMA_LASTERR',
+      '        CimaDelete feat',
+      '      End If',
+      '    End If',
+      '  Next',
+      '  If Not ok Then',
+      '    CimaFeature fid, "error", CIMA_LASTERR',
+      '    Exit Sub',
+      '  End If',
+      '  CimaFeature fid, "ok", ""',
+    ]
+  }
+
   // --- features ---------------------------------------------------------------
 
   private sub(featureId: string, label: string, body: string[]): void {
@@ -193,7 +233,7 @@ class PartWriter {
       [
         `Sub ${name}()`,
         `  ' ${label.replace(/\r?\n/g, ' ')}`,
-        '  Dim fid, sk, f2, P(), feat, v0, v1, refs(), n, i, ok, bmin(2), bmax(2)',
+        '  Dim fid, sk, f2, P(), feat, v0, v1, refs(), n, i, ok, mode, bmin(2), bmax(2)',
         `  fid = ${vs(featureId)}`,
         '  On Error Resume Next',
         '  Err.Clear',
@@ -303,36 +343,25 @@ class PartWriter {
             '    CimaFeature fid, "error", "Ninguna arista coincide con el selector (o la busqueda topologica no esta disponible en este idioma de CATIA)"',
             '    Exit Sub',
             '  End If',
-            ...(f.type === 'fillet'
-              ? [
-                  `  Set feat = G_SF.AddNewSolidEdgeFilletWithConstantRadius(refs(0), 1, ${vn(value)})`,
-                  '  If Err.Number <> 0 Then',
-                  '    Err.Clear',
-                  `    Set feat = G_SF.AddNewEdgeFilletWithConstantRadius(refs(0), 1, ${vn(value)})`,
-                  '  End If',
-                  '  If CimaErr("AddNewEdgeFillet") Then',
-                  '    CimaFeature fid, "error", CIMA_LASTERR',
-                  '    Exit Sub',
-                  '  End If',
-                  '  For i = 1 To n - 1',
-                  '    feat.AddObjectToFillet refs(i)',
-                  '  Next',
-                  ...this.formula('feat.Radius', f.radius, 'L', `${f.id}_radius`),
-                ]
-              : [
-                  `  Set feat = G_SF.AddNewChamfer(refs(0), 0, 1, 0, ${vn(value)}, 45)`,
-                  '  If CimaErr("AddNewChamfer") Then',
-                  '    CimaFeature fid, "error", CIMA_LASTERR',
-                  '    Exit Sub',
-                  '  End If',
-                  '  For i = 1 To n - 1',
-                  '    feat.AddElementToChamfer refs(i)',
-                  '  Next',
-                  ...this.formula('feat.Length1', f.distance, 'L', `${f.id}_distance`),
-                ]),
-            '  Err.Clear',
-            nameLine,
-            ...this.finish('update'),
+            ...this.dressUp(
+              f.type === 'fillet'
+                ? [
+                    `    Set feat = G_SF.AddNewSolidEdgeFilletWithConstantRadius(refs(0), 1, ${vn(value)})`,
+                    '    If Err.Number <> 0 Then',
+                    '      Err.Clear',
+                    `      Set feat = G_SF.AddNewEdgeFilletWithConstantRadius(refs(0), 1, ${vn(value)})`,
+                    '    End If',
+                  ]
+                : [`    Set feat = G_SF.AddNewChamfer(refs(0), 0, 1, 0, ${vn(value)}, 45)`],
+              f.type === 'fillet' ? 'feat.AddObjectToFillet refs(i)' : 'feat.AddElementToChamfer refs(i)',
+              [
+                nameLine,
+                ...(f.type === 'fillet'
+                  ? this.formula('feat.Radius', f.radius, 'L', `${f.id}_radius`)
+                  : this.formula('feat.Length1', f.distance, 'L', `${f.id}_distance`)),
+              ],
+              f.type === 'fillet' ? 'AddNewEdgeFillet' : 'AddNewChamfer',
+            ),
           ]
           break
         }
@@ -349,18 +378,12 @@ class PartWriter {
             '    CimaFeature fid, "error", "Ninguna cara coincide con el selector (o la busqueda topologica no esta disponible en este idioma de CATIA)"',
             '    Exit Sub',
             '  End If',
-            `  Set feat = G_SF.AddNewShell(refs(0), ${vn(t)}, 0)`,
-            '  If CimaErr("AddNewShell") Then',
-            '    CimaFeature fid, "error", CIMA_LASTERR',
-            '    Exit Sub',
-            '  End If',
-            '  For i = 1 To n - 1',
-            '    feat.AddFaceToRemove refs(i)',
-            '  Next',
-            '  Err.Clear',
-            nameLine,
-            ...this.formula('feat.InternalThickness', f.thickness, 'L', `${f.id}_thickness`),
-            ...this.finish('update'),
+            ...this.dressUp(
+              [`    Set feat = G_SF.AddNewShell(refs(0), ${vn(t)}, 0)`],
+              'feat.AddFaceToRemove refs(i)',
+              [nameLine, ...this.formula('feat.InternalThickness', f.thickness, 'L', `${f.id}_thickness`)],
+              'AddNewShell',
+            ),
           ]
           break
         }

@@ -113,7 +113,10 @@ export function clientConfig(provider: ProviderConfig, apiKey: string | null): {
 
 /** OpenAI reasoning models (o-series, gpt-5 family) accept `reasoning_effort`. */
 export function supportsReasoningEffort(kind: ProviderKind, model: string): boolean {
-  return kind === 'openai' && /^(o\d|gpt-5)/i.test(model)
+  // Official OpenAI reasoning models are no longer a provider kind; OpenAI-compatible servers vary.
+  void kind
+  void model
+  return false
 }
 
 export function mapReasoningEffort(effort: AiSettings['effort']): 'low' | 'medium' | 'high' {
@@ -125,7 +128,7 @@ export function mapReasoningEffort(effort: AiSettings['effort']): 'low' | 'mediu
 // ---------------------------------------------------------------------------
 
 export function buildOpenAITool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
-  if (kind === 'openai') {
+  if ((kind as string) === 'openai') {
     return {
       type: 'function',
       function: {
@@ -140,14 +143,14 @@ export function buildOpenAITool(kind: ProviderKind, strict: boolean): ChatComple
 }
 
 export function buildOpenAITemplateTool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
-  const variant = kind === 'openai' ? (strict ? 'openai-strict' : 'openai') : 'compat'
+  void strict
+  const variant = 'compat' as const
   return {
     type: 'function',
     function: {
       name: TEMPLATE_TOOL_NAME,
       description: TEMPLATE_TOOL_DESCRIPTION,
       parameters: templateToolSchema(variant),
-      ...(kind === 'openai' && strict ? { strict: true } : {}),
     },
   }
 }
@@ -293,11 +296,9 @@ export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreate
   if (o.streamUsage) params.stream_options = { include_usage: true }
   if (o.tools) {
     params.tools = o.ai.templates ? [buildOpenAITool(o.kind, o.strict), buildOpenAITemplateTool(o.kind, o.strict)] : [buildOpenAITool(o.kind, o.strict)]
-    if (o.kind === 'openai') params.parallel_tool_calls = false
     // After a text-only design answer the renderer nudges the model; force the tool on that turn.
     if (o.forceTool ?? isToolNudge(o.messages)) params.tool_choice = 'required'
   }
-  if (o.kind === 'openai') params.prompt_cache_key = 'cima-cad-v1'
   if (o.reasoning && supportsReasoningEffort(o.kind, o.model)) params.reasoning_effort = mapReasoningEffort(o.ai.effort)
   return params
 }
@@ -492,7 +493,8 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
   const kind = provider.kind
   const transport = factory(clientConfig(provider, ctx.apiKey))
 
-  let strict = kind === 'openai' && !quirks.has('no-strict', provider.id, model)
+  // Strict function calling was only used with the official OpenAI API (no longer a provider).
+  let strict = false
   let tools = !quirks.has('no-tools', provider.id, model)
   let reasoning = !quirks.has('no-reasoning', provider.id, model)
   let streamUsage = kind !== 'openai-compatible' && !quirks.has('no-stream-usage', provider.id, model)

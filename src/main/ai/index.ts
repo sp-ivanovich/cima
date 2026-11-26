@@ -1,13 +1,11 @@
 /**
  * AI service: provider-neutral chat streaming with provider dispatch by ProviderConfig.kind.
  *
- *  - anthropic                                  -> ./anthropic (Messages API, beta endpoint)
  *  - openai | gemini | ollama | openai-compatible -> ./openai (Chat Completions)
  */
 import type { ChatRequest, ChatStreamEvent, ProviderConfig } from '@shared/ai/types'
 import type { ProviderTestResult } from '@shared/ipc'
 import type { AppSettings } from '@shared/settings'
-import { mapAnthropicError, runAnthropicChat, sdkAnthropicTransport, testAnthropic, type AnthropicTransportFactory } from './anthropic'
 import { SessionQuirks, errorText, truncate, type ChatError, type StreamEventBody } from './common'
 import { mapOpenAIError, runOpenAIChat, sdkOpenAITransport, testOpenAI, type OpenAITransportFactory } from './openai'
 import { appLog } from '../logs'
@@ -29,14 +27,13 @@ export interface AiService {
 
 /** SDK transports (overridable in tests). */
 export interface AiTransports {
-  anthropic: AnthropicTransportFactory
   openai: OpenAITransportFactory
 }
 
 export const TEST_TIMEOUT_MS = 60_000
 
 export function createAiService(deps: AiServiceDeps): AiService {
-  return createAiServiceWithTransports(deps, { anthropic: sdkAnthropicTransport, openai: sdkOpenAITransport })
+  return createAiServiceWithTransports(deps, { openai: sdkOpenAITransport })
 }
 
 type Resolved = { ok: true; provider: ProviderConfig; apiKey: string | null; settings: AppSettings } | { ok: false; error: ChatError }
@@ -101,8 +98,7 @@ export function createAiServiceWithTransports(deps: AiServiceDeps, transports: A
           quirks,
           emit: send,
         }
-        if (r.provider.kind === 'anthropic') await runAnthropicChat(ctx, transports.anthropic)
-        else await runOpenAIChat(ctx, transports.openai)
+        await runOpenAIChat(ctx, transports.openai)
       } catch (err) {
         appLog('error', 'ai', `chat [${request.providerId}] internal: ${truncate(errorText(err), 300)}`)
         send({ type: 'error', error: { code: 'internal', message: `Error interno del servicio de IA: ${truncate(errorText(err), 300)}`, retryable: false } })
@@ -128,16 +124,13 @@ export function createAiServiceWithTransports(deps: AiServiceDeps, transports: A
       const model = provider.model
       const t0 = Date.now()
       try {
-        const reply =
-          provider.kind === 'anthropic'
-            ? await testAnthropic(apiKey ?? '', model, TEST_TIMEOUT_MS, transports.anthropic)
-            : await testOpenAI(provider, apiKey, model, TEST_TIMEOUT_MS, transports.openai)
+        const reply = await testOpenAI(provider, apiKey, model, TEST_TIMEOUT_MS, transports.openai)
         const latencyMs = Date.now() - t0
         const said = reply ? ` Respuesta: "${truncate(reply, 40)}".` : ''
         return { ok: true, message: `Conexión correcta con ${provider.label} (${model}) en ${latencyMs} ms.${said}`, latencyMs }
       } catch (err) {
         const latencyMs = Date.now() - t0
-        const e = provider.kind === 'anthropic' ? mapAnthropicError(err, provider.label) : mapOpenAIError(err, provider.label, provider.kind)
+        const e = mapOpenAIError(err, provider.label, provider.kind)
         appLog('error', 'ai', `test [${providerId}]: ${e.message}`)
         return { ok: false, message: e.message, latencyMs }
       }

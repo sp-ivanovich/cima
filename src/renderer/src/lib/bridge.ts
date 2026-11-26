@@ -52,7 +52,7 @@ function applyPatch(s: AppSettings, patch: SettingsPatch): AppSettings {
 
 function createMock(): CimaApi {
   let settings: AppSettings = structuredClone(DEFAULT_SETTINGS)
-  settings.providers = settings.providers.map((p) => (p.id === 'anthropic' ? { ...p, hasApiKey: true } : p))
+  settings.providers = settings.providers.map((p) => (p.id === 'gemini' ? { ...p, hasApiKey: true } : p))
   const aiListeners = new Set<(e: ChatStreamEvent) => void>()
   const catiaListeners = new Set<(e: CatiaJobEvent) => void>()
   const cancelled = new Set<string>()

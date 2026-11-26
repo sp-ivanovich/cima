@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { ProxyAgent } from 'undici'
 import { APIError, APIUserAbortError } from 'openai'
-import { APIError as AnthropicAPIError } from '@anthropic-ai/sdk'
 import type { ChatCompletionChunk, ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions/completions'
 import { buildOpenAIParams, clientConfig, toOpenAIMessages, type OpenAITransport } from '../src/main/ai/openai'
 import { buildNetworkDispatcher, splitProxyUrl } from '../src/main/ai/proxy'
@@ -54,9 +53,6 @@ function fakeTransports(script: (params: ChatCompletionCreateParamsStreaming) =>
     }
   }
   return {
-    anthropic: () => {
-      throw new Error('not used')
-    },
     openai: make,
   }
 }
@@ -87,7 +83,7 @@ const doneOf = (events: ChatStreamEvent[]) => {
 // ---------------------------------------------------------------------------
 
 describe('toOpenAIMessages', () => {
-  const opts = { kind: 'openai' as const, model: 'gpt-5.1', tools: true }
+  const opts = { kind: 'gemini' as const, model: 'gpt-5.1', tools: true }
 
   it('adds the system prompt, image data URLs before text, tool messages before the user turn', () => {
     const out = toOpenAIMessages(
@@ -138,7 +134,7 @@ describe('toOpenAIMessages', () => {
     const out = toOpenAIMessages(
       [
         { role: 'user', content: [{ type: 'text', text: 'x' }] },
-        { role: 'assistant', text: 'a', toolCalls: [{ id: 'toolu_01ABC', name: CAD_TOOL_NAME, input: {} }], raw: { providerKind: 'anthropic', model: 'claude-opus-5-5', content: [] } },
+        { role: 'assistant', text: 'a', toolCalls: [{ id: 'toolu_01ABC', name: CAD_TOOL_NAME, input: {} }], raw: { providerKind: 'ollama', model: 'other-model', content: [] } },
         { role: 'user', content: [{ type: 'text', text: 'y' }] },
       ],
       opts,
@@ -165,21 +161,6 @@ describe('toOpenAIMessages', () => {
 
 describe('buildOpenAIParams', () => {
   const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, tools: true, reasoning: true, streamUsage: true }
-
-  it('OpenAI: strict function with the strict schema, reasoning effort, no parallel calls', () => {
-    const p = buildOpenAIParams({ ...base, kind: 'openai', model: 'gpt-5.1', strict: true })
-    const tool = p.tools![0] as { type: string; function: { name: string; strict?: boolean; parameters: unknown } }
-    expect(tool.function.name).toBe(CAD_TOOL_NAME)
-    expect(tool.function.strict).toBe(true)
-    expect(tool.function.parameters).toBe(cadToolSchema('openai-strict'))
-    expect(p.parallel_tool_calls).toBe(false)
-    expect(p.reasoning_effort).toBe('high')
-    expect(p.stream_options).toEqual({ include_usage: true })
-    const nonStrict = buildOpenAIParams({ ...base, kind: 'openai', model: 'gpt-4.1', strict: false })
-    expect((nonStrict.tools![0] as { function: { strict?: boolean; parameters: unknown } }).function.strict).toBeUndefined()
-    expect((nonStrict.tools![0] as { function: { parameters: unknown } }).function.parameters).toBe(cadToolSchema('openai'))
-    expect(nonStrict.reasoning_effort).toBeUndefined()
-  })
 
   it('Gemini / Ollama: non-strict compat schema, no reasoning params', () => {
     for (const kind of ['gemini', 'ollama', 'openai-compatible'] as const) {
@@ -229,8 +210,8 @@ describe('OpenAI-compatible streaming chat', () => {
       { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'gpt-5.1', choices: [], usage: { prompt_tokens: 9000, completion_tokens: 800, total_tokens: 9800, prompt_tokens_details: { cached_tokens: 8000 } } } as ChatCompletionChunk,
     ]
     const calls: ChatCompletionCreateParamsStreaming[] = []
-    const events = await runChat(fakeTransports(() => ({ chunks }), calls), 'openai')
-    expect(events[0]).toMatchObject({ type: 'start', model: 'gpt-5.1' })
+    const events = await runChat(fakeTransports(() => ({ chunks }), calls), 'gemini')
+    expect(events[0]).toMatchObject({ type: 'start', model: 'gemini-flash-latest' })
     expect(events.filter((e) => e.type === 'text_delta').map((e) => (e as { text: string }).text).join('')).toBe('Diseño la brida.')
     expect(events.filter((e) => e.type === 'tool_progress').length).toBeGreaterThan(1)
     const done = doneOf(events)
@@ -238,8 +219,8 @@ describe('OpenAI-compatible streaming chat', () => {
     expect(done.message.text).toBe('Diseño la brida.')
     expect(done.message.toolCalls).toEqual([{ id: 'call_1', name: CAD_TOOL_NAME, input: EXAMPLE_FLANGE }])
     expect(done.usage).toEqual({ inputTokens: 9000, outputTokens: 800, cacheReadTokens: 8000 })
-    expect(done.message.raw).toMatchObject({ providerKind: 'openai', model: 'gpt-5.1', content: { role: 'assistant', tool_calls: [{ id: 'call_1', function: { arguments: args } }] } })
-    expect(calls[0]!.model).toBe('gpt-5.1')
+    expect(done.message.raw).toMatchObject({ providerKind: 'gemini', model: 'gemini-flash-latest', content: { role: 'assistant', tool_calls: [{ id: 'call_1', function: { arguments: args } }] } })
+    expect(calls[0]!.model).toBe('gemini-flash-latest')
   })
 
   it('handles Gemini-style tool calls (no index, finish "stop", extras kept for replay) and reasoning deltas', async () => {
@@ -275,33 +256,20 @@ describe('OpenAI-compatible streaming chat', () => {
 
   it('passes invalid argument JSON through as a string (renderer reports INVALID)', async () => {
     const chunks = [chunk({ tool_calls: [{ index: 0, id: 'c', function: { name: CAD_TOOL_NAME, arguments: '{"schemaVersion":1,' } }] }), chunk({}, 'tool_calls')]
-    const done = doneOf(await runChat(fakeTransports(() => ({ chunks }), []), 'openai'))
+    const done = doneOf(await runChat(fakeTransports(() => ({ chunks }), []), 'gemini'))
     expect(done.message.toolCalls![0]!.input).toBe('{"schemaVersion":1,')
   })
 
   it('reports an error when the output is cut while generating the tool call', async () => {
     const chunks = [chunk({ tool_calls: [{ index: 0, id: 'c', function: { name: CAD_TOOL_NAME, arguments: '{"schemaVersion":1,' } }] }), chunk({}, 'length')]
-    const events = await runChat(fakeTransports(() => ({ chunks }), []), 'openai')
+    const events = await runChat(fakeTransports(() => ({ chunks }), []), 'gemini')
     const t = terminal(events)
     expect(t).toHaveLength(1)
     expect((t[0] as Extract<ChatStreamEvent, { type: 'error' }>).error.code).toBe('max_tokens')
   })
 
-  it('retries without strict when OpenAI rejects the schema, and without tools when the model has none', async () => {
-    const calls: ChatCompletionCreateParamsStreaming[] = []
+  it('retries without tools when the model has none', async () => {
     const ok = { chunks: [chunk({ content: 'hola' }, 'stop')] }
-    const events = await runChat(
-      fakeTransports((p) => {
-        const fn = (p.tools?.[0] as { function: { strict?: boolean } } | undefined)?.function
-        if (fn?.strict) return { chunks: [], throwFirst: APIError.generate(400, { error: { message: "Invalid schema for function 'emit_cad_model': too many nested levels" } }, undefined, new Headers()) }
-        return ok
-      }, calls),
-      'openai',
-    )
-    expect(calls).toHaveLength(2)
-    expect((calls[1]!.tools![0] as { function: { strict?: boolean } }).function.strict).toBeUndefined()
-    expect(doneOf(events).stopReason).toBe('end_turn')
-
     const calls2: ChatCompletionCreateParamsStreaming[] = []
     const events2 = await runChat(
       fakeTransports((p) => {
@@ -357,7 +325,7 @@ describe('OpenAI-compatible streaming chat', () => {
   })
 
   it('maps errors and content filter, cancels cleanly', async () => {
-    const err = await runChat(fakeTransports(() => ({ chunks: [], throwFirst: APIError.generate(401, { error: { message: 'bad key' } }, undefined, new Headers()) }), []), 'openai')
+    const err = await runChat(fakeTransports(() => ({ chunks: [], throwFirst: APIError.generate(401, { error: { message: 'bad key' } }, undefined, new Headers()) }), []), 'gemini')
     expect(terminal(err)).toHaveLength(1)
     expect((terminal(err)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error).toMatchObject({ code: 'auth', retryable: false })
 
@@ -365,11 +333,11 @@ describe('OpenAI-compatible streaming chat', () => {
     expect((terminal(conn)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error).toMatchObject({ code: 'network', retryable: true })
     expect((terminal(conn)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error.message).toMatch(/Ollama/)
 
-    const filtered = doneOf(await runChat(fakeTransports(() => ({ chunks: [chunk({ content: 'x' }, 'content_filter')] }), []), 'openai'))
+    const filtered = doneOf(await runChat(fakeTransports(() => ({ chunks: [chunk({ content: 'x' }, 'content_filter')] }), []), 'gemini'))
     expect(filtered.stopReason).toBe('refusal')
     expect(filtered.message.toolCalls).toBeUndefined()
 
-    const cancelled = doneOf(await runChat(fakeTransports(() => ({ chunks: [chunk({ content: 'parcial' })], hang: true }), []), 'openai', { cancelAfterMs: 30 }))
+    const cancelled = doneOf(await runChat(fakeTransports(() => ({ chunks: [chunk({ content: 'parcial' })], hang: true }), []), 'gemini', { cancelAfterMs: 30 }))
     expect(cancelled.stopReason).toBe('cancelled')
     expect(cancelled.message.text).toBe('parcial')
   })
@@ -379,7 +347,7 @@ describe('AI service', () => {
   const okTransports = () => fakeTransports(() => ({ chunks: [chunk({ content: 'hola' }, 'stop')] }), [])
 
   it('refuses missing keys, disabled and unknown providers with exactly one error event', async () => {
-    const missing = await runChat(okTransports(), 'openai', { key: null })
+    const missing = await runChat(okTransports(), 'gemini', { key: null })
     expect(missing).toHaveLength(1)
     expect((missing[0] as Extract<ChatStreamEvent, { type: 'error' }>).error.code).toBe('auth')
 
@@ -395,33 +363,32 @@ describe('AI service', () => {
   it('never throws even if emit throws', async () => {
     const service = createAiServiceWithTransports({ getSettings: settingsFor, getApiKey: () => 'k' }, okTransports())
     await expect(
-      service.chat({ requestId: 'q', providerId: 'openai', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] }, () => {
+      service.chat({ requestId: 'q', providerId: 'gemini', messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] }, () => {
         throw new Error('renderer gone')
       }),
     ).resolves.toBeUndefined()
   })
 
   it('testProvider: missing key, success and failure', async () => {
-    const service = createAiServiceWithTransports({ getSettings: settingsFor, getApiKey: (id) => (id === 'openai' ? null : 'k') }, okTransports())
-    expect(await service.testProvider('openai')).toEqual({ ok: false, message: 'Falta la clave API' })
+    const service = createAiServiceWithTransports({ getSettings: settingsFor, getApiKey: (id) => (id === 'gemini' ? null : 'k') }, okTransports())
+    expect(await service.testProvider('gemini')).toEqual({ ok: false, message: 'Falta la clave API' })
     const ok = await service.testProvider('ollama')
     expect(ok.ok).toBe(true)
     expect(ok.message).toMatch(/Conexión correcta/)
     expect(typeof ok.latencyMs).toBe('number')
 
     const failing: AiTransports = {
-      anthropic: () => ({
+      openai: () => ({
         stream: () => {
           throw new Error('unused')
         },
         create: async () => {
-          throw AnthropicAPIError.generate(401, { error: { type: 'authentication_error', message: 'invalid x-api-key' } }, undefined, new Headers())
+          throw APIError.generate(401, { error: { message: 'invalid api key' } }, undefined, new Headers())
         },
       }),
-      openai: okTransports().openai,
     }
     const svc2 = createAiServiceWithTransports({ getSettings: settingsFor, getApiKey: () => 'k' }, failing)
-    const bad = await svc2.testProvider('anthropic')
+    const bad = await svc2.testProvider('gemini')
     expect(bad.ok).toBe(false)
     expect(bad.message).toMatch(/clave API/)
   })
@@ -446,9 +413,9 @@ describe('proxy / certificado CA (proveedores OpenAI-compatibles)', () => {
   const PEM = '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n'
 
   it('clientConfig propaga proxy y certificado', () => {
-    const p: ProviderConfig = { ...provider('openai'), proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' }
-    expect(clientConfig(p, 'k')).toEqual({ apiKey: 'k', baseURL: undefined, proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' })
-    expect(clientConfig(provider('openai'), 'k')).toEqual({ apiKey: 'k', baseURL: undefined, proxy: undefined, caCertificate: undefined })
+    const p: ProviderConfig = { ...provider('gemini'), proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' }
+    expect(clientConfig(p, 'k')).toEqual({ apiKey: 'k', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', proxy: 'http://pxy:3128', caCertificate: 'C:\\ca.pem' })
+    expect(clientConfig(provider('gemini'), 'k')).toEqual({ apiKey: 'k', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/', proxy: undefined, caCertificate: undefined })
   })
 
   it('sin proxy ni CA no hay dispatcher (red por defecto)', () => {

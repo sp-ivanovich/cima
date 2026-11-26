@@ -3,13 +3,14 @@
  * main process (provider adapters). API keys never leave the main process.
  */
 
-export type ProviderKind = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'openai-compatible'
+/** Supported providers: Google Gemini (OpenAI-compatible endpoint), local Ollama and any OpenAI-compatible server. */
+export type ProviderKind = 'gemini' | 'ollama' | 'openai-compatible'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 /** Public view of a provider configuration (no secrets). */
 export interface ProviderConfig {
-  /** Stable id: "anthropic", "openai", "gemini", "ollama" or "custom-<n>". */
+  /** Stable id: "gemini", "ollama" or "custom-<n>". */
   id: string
   kind: ProviderKind
   label: string

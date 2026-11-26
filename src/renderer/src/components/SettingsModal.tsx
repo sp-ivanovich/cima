@@ -9,8 +9,6 @@ import { Icon } from './Icon'
 import { Modal } from './Modal'
 
 const KIND_LABEL: Record<ProviderConfig['kind'], string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
   gemini: 'Gemini',
   ollama: 'Ollama',
   'openai-compatible': 'Compatible OpenAI',
@@ -205,7 +203,7 @@ function ProviderCard({ p, active }: { p: ProviderConfig; active: boolean }) {
               <LazyInput value={p.baseURL ?? ''} placeholder="https://…/v1" onCommit={(v) => patch({ baseURL: v || undefined })} />
             </>
           )}
-          {p.kind !== 'anthropic' && (
+          {(
             <>
               <label>Proxy</label>
               <LazyInput

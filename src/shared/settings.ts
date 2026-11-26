@@ -58,32 +58,12 @@ export type SettingsPatch = {
 
 export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   {
-    id: 'anthropic',
-    kind: 'anthropic',
-    label: 'Anthropic Claude',
-    model: 'claude-opus-5-5',
-    models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
-    hasApiKey: false,
-    requiresApiKey: true,
-    enabled: true,
-  },
-  {
-    id: 'openai',
-    kind: 'openai',
-    label: 'OpenAI',
-    model: 'gpt-5.1',
-    models: ['gpt-5.1', 'gpt-5-mini'],
-    hasApiKey: false,
-    requiresApiKey: true,
-    enabled: true,
-  },
-  {
     id: 'gemini',
     kind: 'gemini',
     label: 'Google Gemini',
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    model: 'gemini-2.5-pro',
-    models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+    model: 'gemini-flash-latest',
+    models: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-pro'],
     hasApiKey: false,
     requiresApiKey: true,
     enabled: true,
@@ -103,7 +83,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: 'es',
-  activeProviderId: 'anthropic',
+  activeProviderId: 'gemini',
   providers: DEFAULT_PROVIDERS,
   ai: { effort: 'high', maxRepairAttempts: 3, refusalFallback: true, showThinking: true, templates: true, audit: true },
   catia: {
