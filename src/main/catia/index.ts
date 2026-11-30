@@ -27,9 +27,6 @@ import { readCatiaWindowTitle } from './session-title'
 import { cscriptPath, runScript, writeScript, type RunningScript } from './runner'
 import { appLog } from '../logs'
 
-/** Folder where the reference STEP exported from CATIA is saved (kept, overwritten per document). */
-export const REFERENCE_DIR = 'C:\\temp'
-
 export interface CatiaService {
   status(): Promise<CatiaStatus>
   generateScript(request: CatiaScriptRequest): string
@@ -280,6 +277,8 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
     },
 
     async exportReference(): Promise<ReferenceFile> {
+      // Saved in %TEMP%\cima as <document name>.stp: kept, overwritten on each export of the same document.
+      const REFERENCE_DIR = deps.tempDir
       try {
         fs.mkdirSync(REFERENCE_DIR, { recursive: true })
       } catch (e) {

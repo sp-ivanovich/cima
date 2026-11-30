@@ -477,7 +477,7 @@ function ReferenceSection({ running }: { running: boolean }) {
     ? NOT_RUNNING
     : is3dx
       ? '3DEXPERIENCE no permite exportar STEP por automatización: expórtalo desde CATIA y usa «Abrir STEP»'
-      : 'Exporta el documento activo a C:\\temp\\<documento>.stp y lo muestra como referencia para diseñar piezas que encajen'
+      : 'Exporta el documento activo a %TEMP%\\cima\\<documento>.stp y lo muestra como referencia para diseñar piezas que encajen'
   const s = ref?.summary
   const fmt = (n: number) => String(Math.round(n * 10) / 10)
   return (

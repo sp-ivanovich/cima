@@ -139,7 +139,7 @@ export interface ReferenceFile {
   name?: string
   /** STEP bytes. */
   data?: Uint8Array
-  /** Where the STEP file is (exported from CATIA to C:\temp, or the file the user opened). */
+  /** Where the STEP file is (exported from CATIA to %TEMP%\cima, or the file the user opened). */
   path?: string
   error?: string
 }

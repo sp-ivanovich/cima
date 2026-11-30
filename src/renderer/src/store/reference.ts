@@ -11,7 +11,7 @@ export interface LoadedReference {
   source: 'catia' | 'file'
   summary: ReferenceSummary
   mesh: PartMesh
-  /** STEP file on disk (C:\temp\<documento>.stp when it comes from CATIA). */
+  /** STEP file on disk (%TEMP%\cima\<documento>.stp when it comes from CATIA). */
   path?: string
   /** Changes on every load (lets the chat know whether the AI already received this reference). */
   key: string
