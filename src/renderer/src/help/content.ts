@@ -56,7 +56,7 @@ export const CAPABILITIES = [
   {
     icon: 'layers',
     title: 'Geometría de referencia',
-    text: 'Pestaña CATIA › «Traer de CATIA» (V5) o «Abrir STEP…»: la pieza existente se ve translúcida, el asistente conoce sus medidas, taladros y caras para diseñar piezas que encajen, y la auditoría avisa si lo nuevo choca con ella.',
+    text: 'Pestaña CATIA › «Traer de CATIA» (V5, guarda el STEP en C:\\temp) o «Abrir STEP…»: la pieza existente se ve translúcida, el asistente conoce sus medidas, taladros y caras para diseñar piezas que encajen, y la auditoría avisa si lo nuevo choca con ella.',
   },
   {
     icon: 'list',

@@ -147,10 +147,13 @@ WScript.Quit 0
 `
 }
 
-/** Exports the active document (V5 part or product) to a STEP file. */
-export function exportStepScript(target: string): string {
+/**
+ * Exports the active document (V5 part or product) to <dir>\<document name>.stp (overwritten on each export)
+ * and reports the path.
+ */
+export function exportStepScript(dir: string): string {
   return `${COMMON}
-Dim app, tgt, d, nm, tp
+Dim app, tgt, d, nm, tp, base, sp, i, ch
 ${ATTACH}
 tgt = Detect(app)
 If tgt = "3dx" Then
@@ -168,12 +171,21 @@ If tp <> "PartDocument" And tp <> "ProductDocument" Then
   Emit "{""t"":""export"",""ok"":false,""error"":" & Q("El documento activo no es una pieza ni un producto (" & tp & ")") & "}"
   WScript.Quit 0
 End If
+' File name = document name without extension, with characters not allowed in file names replaced.
+base = nm
+If InStrRev(base, ".") > 1 Then base = Left(base, InStrRev(base, ".") - 1)
+For i = 1 To 9
+  ch = Mid("\\/:*?""<>|", i, 1)
+  base = Replace(base, ch, "_")
+Next
+If Len(base) = 0 Then base = "referencia"
+sp = ${vs(dir)} & "\\" & base & ".stp"
 app.DisplayFileAlerts = False
-d.ExportData ${vs(target)}, "stp"
+d.ExportData sp, "stp"
 If Err.Number <> 0 Then
   Emit "{""t"":""export"",""ok"":false,""error"":" & Q("ExportData: " & Err.Description) & "}"
 Else
-  Emit "{""t"":""export"",""ok"":true,""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & "}"
+  Emit "{""t"":""export"",""ok"":true,""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""path"":" & Q(sp) & "}"
 End If
 app.DisplayFileAlerts = True
 WScript.Quit 0

@@ -477,7 +477,7 @@ function ReferenceSection({ running }: { running: boolean }) {
     ? NOT_RUNNING
     : is3dx
       ? '3DEXPERIENCE no permite exportar STEP por automatización: expórtalo desde CATIA y usa «Abrir STEP»'
-      : 'Exporta el documento activo a STEP y lo muestra como referencia para diseñar piezas que encajen'
+      : 'Exporta el documento activo a C:\\temp\\<documento>.stp y lo muestra como referencia para diseñar piezas que encajen'
   const s = ref?.summary
   const fmt = (n: number) => String(Math.round(n * 10) / 10)
   return (
@@ -507,6 +507,11 @@ function ReferenceSection({ running }: { running: boolean }) {
             {s.size.map(fmt).join(' × ')} mm · {s.holes.length} taladro{s.holes.length === 1 ? '' : 's'}
             {s.bosses.length > 0 ? ` · ${s.bosses.length} cilindro${s.bosses.length === 1 ? '' : 's'}` : ''} · {s.faces} caras
           </div>
+          {ref.path && (
+            <button className="link-btn small wrap-anywhere" onClick={() => void cima.app.showItemInFolder(ref.path!)} title="Mostrar en la carpeta">
+              <Icon name="folder" size={12} /> {ref.path}
+            </button>
+          )}
           {s.holes.length > 0 && (
             <div className="ref-holes small">
               {Object.entries(

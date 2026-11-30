@@ -114,10 +114,11 @@ describe('reference geometry reaches the AI and CATIA export script', () => {
     const fs = await import('node:fs')
     const os = await import('node:os')
     // Never attach to a real CATIA from the tests: simulate "not running".
-    const text = exportStepScript('C:/temp/x.stp').replace('Set app = GetObject(, "CATIA.Application")', 'Err.Raise 429')
+    const text = exportStepScript('C:/temp').replace('Set app = GetObject(, "CATIA.Application")', 'Err.Raise 429')
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cima-ref-')), 'export.vbs')
     fs.writeFileSync(file, text, 'latin1')
     const out = execFileSync('cscript.exe', ['//nologo', file], { windowsHide: true }).toString('latin1')
     expect(out).toContain('@@CIMA@@{"t":"status","running":false')
+    expect(exportStepScript('C:\\temp')).toContain('sp = "C:\\temp" & "\\" & base & ".stp"')
   })
 })

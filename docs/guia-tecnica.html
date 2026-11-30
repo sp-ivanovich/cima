@@ -330,7 +330,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 
 <h3 id="flujo-ref">4.5 Geometría de referencia (pieza existente de CATIA)</h3>
 <ol class="flow">
-  <li>«Traer de CATIA» ejecuta un script que exporta el documento activo (V5) a un STEP temporal; «Abrir STEP…» lee un
+  <li>«Traer de CATIA» ejecuta un script que exporta el documento activo (V5) a <code>C:\temp\&lt;documento&gt;.stp</code> (se conserva y se sobrescribe en cada exportación); «Abrir STEP…» lee un
   fichero del disco (para 3DEXPERIENCE o cualquier pieza).
   <span class="where">main · <code>catia/aux-scripts.ts</code> (<code>exportStepScript</code>), <code>catia/index.ts</code> (<code>exportReference</code>), <code>files.ts</code> (<code>openReferenceStep</code>)</span></li>
   <li>El worker lee el STEP con OpenCascade, genera una malla ligera y analiza la pieza: caja envolvente, taladros

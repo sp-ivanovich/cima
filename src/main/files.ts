@@ -72,7 +72,7 @@ export async function openReferenceStep(win: BrowserWindow | null): Promise<Refe
   try {
     const size = fs.statSync(file).size
     if (size > MAX_REFERENCE_BYTES) return { ok: false, error: `El STEP ocupa ${Math.round(size / 1048576)} MB (máximo 200 MB).` }
-    return { ok: true, name: path.basename(file).replace(/\.(stp|step)$/i, ''), data: new Uint8Array(fs.readFileSync(file)) }
+    return { ok: true, path: file, name: path.basename(file).replace(/\.(stp|step)$/i, ''), data: new Uint8Array(fs.readFileSync(file)) }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
   }

@@ -11,6 +11,8 @@ export interface LoadedReference {
   source: 'catia' | 'file'
   summary: ReferenceSummary
   mesh: PartMesh
+  /** STEP file on disk (C:\temp\<documento>.stp when it comes from CATIA). */
+  path?: string
   /** Changes on every load (lets the chat know whether the AI already received this reference). */
   key: string
 }
@@ -41,11 +43,12 @@ export const useReference = create<ReferenceState>((set, get) => ({
       }
       const name = file.name || 'Referencia'
       const { summary, mesh } = await kernel.loadReference(name, file.data)
-      set({ ref: { name, source, summary, mesh, key: `${name}#${Date.now()}` }, visible: true })
+      set({ ref: { name, source, summary, mesh, path: file.path, key: `${name}#${Date.now()}` }, visible: true })
       const holes = summary.holes.length
       toast(
         'success',
-        `Referencia «${name}» cargada: ${summary.size.map((x) => Math.round(x)).join(' × ')} mm, ${holes} taladro${holes === 1 ? '' : 's'}.`,
+        `Referencia «${name}» cargada: ${summary.size.map((x) => Math.round(x)).join(' × ')} mm, ${holes} taladro${holes === 1 ? '' : 's'}.` +
+          (source === 'catia' && file.path ? ` STEP guardado en ${file.path}` : ''),
       )
     } catch (e) {
       toast('error', `No se pudo leer el STEP: ${(e as Error).message}`)
