@@ -54,6 +54,11 @@ export const CAPABILITIES = [
   { icon: 'refresh', title: 'Reparación automática', text: 'Si el modelo no es válido o no se construye, la IA recibe los errores y lo corrige sola.' },
   { icon: 'image', title: 'Imágenes de referencia', text: 'Adjunta croquis, planos o fotos (PNG, JPEG o WebP de hasta 5 MB).' },
   {
+    icon: 'layers',
+    title: 'Geometría de referencia',
+    text: 'Pestaña CATIA › «Traer de CATIA» (V5) o «Abrir STEP…»: la pieza existente se ve translúcida, el asistente conoce sus medidas, taladros y caras para diseñar piezas que encajen, y la auditoría avisa si lo nuevo choca con ella.',
+  },
+  {
     icon: 'list',
     title: 'Documentos de requisitos',
     text: 'Adjunta (o arrastra) un txt, Word .docx o PDF con requisitos de diseño: CIMA extrae el texto en tu equipo y la IA los aplica y cita. Los PDF escaneados sin texto no se pueden leer.',

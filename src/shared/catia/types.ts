@@ -132,6 +132,16 @@ export interface CatiaInspection {
   error?: string
 }
 
+/** STEP file used as reference geometry (exported from the active CATIA document or opened from disk). */
+export interface ReferenceFile {
+  ok: boolean
+  /** Display name (document or file name). */
+  name?: string
+  /** STEP bytes. */
+  data?: Uint8Array
+  error?: string
+}
+
 /** Result of importing the active CATIA document into CIMA. */
 export interface CatiaImportResult {
   ok: boolean

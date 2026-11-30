@@ -52,6 +52,10 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
     parámetros «CIMA»). «Importar a CIMA» lo recupera con los valores cambiados en CATIA, el asistente
     lo modifica y «Actualizar en CATIA» cambia los parámetros del documento o, si cambia la estructura,
     reconstruye la pieza dentro del mismo CATPart.
+  - **Geometría de referencia**: «Traer de CATIA» exporta el documento activo (V5) a STEP y lo muestra
+    translúcido en el visor (en 3DEXPERIENCE, o con cualquier pieza, «Abrir STEP…»). El asistente recibe
+    un resumen (caja, taladros con diámetro/eje/posición, caras planas principales) para diseñar piezas
+    que encajen, y la auditoría avisa si lo nuevo interfiere con ella. La referencia no se modifica.
   - **Chapa (Aerospace Sheet Metal)**: las piezas de chapa solo se crean desde modelos de inicio con
     «ASD» en el nombre (llevan la tabla de parámetros de chapa); la pieza se construye como sólido de
     espesor constante.
@@ -194,7 +198,7 @@ npm run dist
 |---|---|
 | `npm run dev` | Electron + Vite con recarga en caliente |
 | `npm run build` | compila main, preload y renderer en `out/` |
-| `npm test` | 173 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
+| `npm test` | 179 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
 | `npm run typecheck` | TypeScript estricto |
 | `npm run smoke` | abre la app compilada con Playwright, captura pantalla y falla si hay errores de consola |
 | `npm run dist` | instalador NSIS + ejecutable portable en `release/` |

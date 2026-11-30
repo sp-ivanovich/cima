@@ -9,7 +9,7 @@ import type { CimaProject } from '@shared/project'
 import type { SettingsStore } from './settings'
 import type { AiService } from './ai'
 import type { CatiaService } from './catia'
-import { openProject, sanitizeFileName, saveFile, saveProject } from './files'
+import { openProject, sanitizeFileName, saveFile, saveProject, openReferenceStep } from './files'
 import { appLog, logsDir } from './logs'
 import { listStartModels } from './start-models'
 import fs from 'node:fs'
@@ -96,6 +96,7 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
   })
   ipcMain.handle(C.catiaInspect, () => catia.inspect())
   ipcMain.handle(C.catiaImportModel, () => catia.importModel())
+  ipcMain.handle(C.catiaExportReference, () => catia.exportReference())
   ipcMain.handle(C.catiaSetParameters, (e, req: CatiaSetParametersRequest) => {
     const sender = e.sender
     return catia.setParameters(req, (event) => {
@@ -112,5 +113,6 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
     saveProject(winOf(e), project, options),
   )
   ipcMain.handle(C.filesSaveFile, (e, req) => saveFile(winOf(e), req))
+  ipcMain.handle(C.filesOpenReferenceStep, (e) => openReferenceStep(winOf(e)))
   ipcMain.handle(C.filesExtractDocument, (_e, name: string, data: Uint8Array) => extractDocument(String(name), new Uint8Array(data)))
 }

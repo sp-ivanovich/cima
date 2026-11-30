@@ -7,6 +7,8 @@
  * message), so every assistant tool call has a result before any new user text.
  */
 import { create } from 'zustand'
+import { referenceText } from '@shared/reference'
+import { useReference } from './reference'
 import type { DocumentPart } from '@shared/ai/documents'
 import type {
   ChatContentPart,
@@ -92,6 +94,8 @@ interface ChatState {
   repairing: number
   /** Compact JSON of the model the AI last emitted or was last shown (null = unknown to the AI). */
   knownModelJson: string | null
+  /** Key of the reference geometry already described to the AI in this conversation. */
+  knownReferenceKey: string | null
   send(text: string, images: PendingImage[], documents?: DocumentPart[]): Promise<boolean>
   retry(): Promise<void>
   stop(): void
@@ -114,6 +118,21 @@ function finish(requestId: string, t: Terminal): void {
 }
 
 const AUTH_RE = /api[ _-]?key|401|403|unauthori[sz]ed|authentication|permission/i
+
+/** Reference geometry parts for the next user message: its summary once per loaded reference, or a removal note. */
+function referenceParts(): ChatContentPart[] {
+  const ref = useReference.getState().ref
+  const known = useChat.getState().knownReferenceKey
+  if (ref && ref.key !== known) {
+    useChat.setState({ knownReferenceKey: ref.key })
+    return [{ type: 'reference', name: ref.name, text: referenceText(ref.summary) }]
+  }
+  if (!ref && known) {
+    useChat.setState({ knownReferenceKey: null })
+    return [{ type: 'reference', name: '', text: '(The user removed the reference geometry: ignore it from now on.)' }]
+  }
+  return []
+}
 
 export const useChat = create<ChatState>((set, get) => {
   const append = (m: ChatMessage) => {
@@ -324,6 +343,7 @@ export const useChat = create<ChatState>((set, get) => {
     busy: false,
     repairing: 0,
     knownModelJson: null,
+    knownReferenceKey: null,
 
     async send(text, images, documents = []) {
       if (get().busy) return false
@@ -361,6 +381,7 @@ export const useChat = create<ChatState>((set, get) => {
       const content: ChatContentPart[] = [
         ...images.map((im) => ({ type: 'image' as const, mediaType: im.mediaType, data: im.data, name: im.name })),
         ...documents,
+        ...referenceParts(),
         { type: 'text', text: full },
       ]
       const msg: UserMessage = toolResults.length ? { role: 'user', content, toolResults } : { role: 'user', content }
@@ -403,6 +424,7 @@ export const useChat = create<ChatState>((set, get) => {
         busy: false,
         repairing: 0,
         knownModelJson: null,
+        knownReferenceKey: null,
       })
     },
 

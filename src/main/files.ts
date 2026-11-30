@@ -3,6 +3,7 @@ import { dialog, type BrowserWindow } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FileFilter, SaveResult } from '@shared/ipc'
+import type { ReferenceFile } from '@shared/catia/types'
 import { PROJECT_EXTENSION, isCimaProject, type CimaProject } from '@shared/project'
 
 const PROJECT_FILTERS = [{ name: 'Proyecto CIMA', extensions: [PROJECT_EXTENSION] }]
@@ -51,6 +52,27 @@ export async function saveFile(
   try {
     fs.writeFileSync(res.filePath, typeof req.data === 'string' ? req.data : Buffer.from(req.data))
     return { ok: true, path: res.filePath }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message }
+  }
+}
+
+/** Maximum size of a reference STEP file (larger files make the viewer and the analysis too slow). */
+const MAX_REFERENCE_BYTES = 200 * 1024 * 1024
+
+export async function openReferenceStep(win: BrowserWindow | null): Promise<ReferenceFile | null> {
+  const opts = {
+    title: 'Abrir STEP de referencia',
+    filters: [{ name: 'STEP', extensions: ['stp', 'step', 'STP', 'STEP'] }],
+    properties: ['openFile' as const],
+  }
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  if (res.canceled || res.filePaths.length === 0) return null
+  const file = res.filePaths[0]!
+  try {
+    const size = fs.statSync(file).size
+    if (size > MAX_REFERENCE_BYTES) return { ok: false, error: `El STEP ocupa ${Math.round(size / 1048576)} MB (máximo 200 MB).` }
+    return { ok: true, name: path.basename(file).replace(/\.(stp|step)$/i, ''), data: new Uint8Array(fs.readFileSync(file)) }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
   }

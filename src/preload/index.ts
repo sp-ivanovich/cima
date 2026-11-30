@@ -39,6 +39,7 @@ const api: CimaApi = {
     exportMacro: (request, suggestedName) => ipcRenderer.invoke(C.catiaExportMacro, request, suggestedName),
     inspect: () => ipcRenderer.invoke(C.catiaInspect),
     importModel: () => ipcRenderer.invoke(C.catiaImportModel),
+    exportReference: () => ipcRenderer.invoke(C.catiaExportReference),
     setParameters: (request) => ipcRenderer.invoke(C.catiaSetParameters, request),
     listStartModels: (program, release) => ipcRenderer.invoke(C.catiaListStartModels, program, release),
   },
@@ -47,6 +48,7 @@ const api: CimaApi = {
     saveProject: (project, options) => ipcRenderer.invoke(C.filesSaveProject, project, options),
     saveFile: (request) => ipcRenderer.invoke(C.filesSaveFile, request),
     extractDocument: (name, data) => ipcRenderer.invoke(C.filesExtractDocument, name, data),
+    openReferenceStep: () => ipcRenderer.invoke(C.filesOpenReferenceStep),
   },
 }
 

@@ -5,6 +5,7 @@ import wasmUrl from 'replicad-opencascadejs/wasm?url'
 import { makeCompound, setOC, type Shape3D } from 'replicad'
 import { buildModel, errorMessage, modelToStep, placeShape, type ModelBuildResult } from '@kernel/builder'
 import { auditModel } from '@kernel/audit'
+import { analyzeReference, loadReferenceStep } from '@kernel/reference'
 import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
 import type { BuildResponse, BuiltPart, KernelRequest, KernelResponse } from './protocol'
@@ -24,6 +25,8 @@ function init(): Promise<void> {
 }
 
 let cache: { key: string; built: ModelBuildResult } | null = null
+/** Reference geometry (existing part from CATIA), used by the audit. */
+let reference: Shape3D | null = null
 
 /** Cache key that ignores display colors (a color change must not rebuild the geometry). */
 function geometryKey(model: CadModel, overrides: ParamOverrides): string {
@@ -95,7 +98,34 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
     }
     if (req.type === 'audit') {
       const built = build(req.model, req.overrides)
-      return reply({ id: req.id, ok: true, type: 'audit', findings: auditModel(req.model, built, req.request) })
+      return reply({ id: req.id, ok: true, type: 'audit', findings: auditModel(req.model, built, req.request, reference) })
+    }
+    if (req.type === 'loadReference') {
+      const shape = await loadReferenceStep(req.data)
+      const summary = analyzeReference(shape, req.name)
+      // Coarser mesh than the model: reference parts can be big.
+      const extent = Math.max(...summary.size, 1)
+      const tol = Math.min(0.5, Math.max(0.05, extent / 2000))
+      const m = shape.mesh({ tolerance: tol, angularTolerance: 0.3 })
+      const e = shape.meshEdges({ tolerance: tol, angularTolerance: 0.3 })
+      const mesh = {
+        vertices: Float32Array.from(m.vertices),
+        normals: Float32Array.from(m.normals),
+        triangles: Uint32Array.from(m.triangles),
+        faceGroups: [],
+        edges: Float32Array.from(e.lines),
+      }
+      reference = shape
+      return reply({ id: req.id, ok: true, type: 'loadReference', summary, mesh }, [
+        mesh.vertices.buffer,
+        mesh.normals.buffer,
+        mesh.triangles.buffer,
+        mesh.edges.buffer,
+      ])
+    }
+    if (req.type === 'clearReference') {
+      reference = null
+      return reply({ id: req.id, ok: true, type: 'clearReference' })
     }
     if (req.type === 'export') {
       const built = build(req.model, req.overrides)

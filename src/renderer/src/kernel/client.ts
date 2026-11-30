@@ -1,7 +1,8 @@
 /** Promise-based client of the geometry kernel worker (single shared instance). */
 import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
-import type { AuditFinding, BuildResponse, KernelRequest, KernelResponse } from './protocol'
+import type { AuditFinding, BuildResponse, KernelRequest, KernelResponse, PartMesh } from './protocol'
+import type { ReferenceSummary } from '@shared/reference'
 
 type Pending = { resolve: (v: KernelResponse) => void; reject: (e: Error) => void }
 /** Distributive Omit so each request variant keeps its own fields. */
@@ -59,6 +60,20 @@ class KernelClient {
     if (!r.ok) throw new Error(r.error)
     if (r.type !== 'audit') throw new Error('unexpected kernel response')
     return r.findings
+  }
+
+  /** Loads a STEP file as reference geometry; the worker keeps it for the audit. */
+  async loadReference(name: string, data: Uint8Array): Promise<{ summary: ReferenceSummary; mesh: PartMesh }> {
+    const buf = data.slice().buffer as ArrayBuffer
+    const r = await this.send({ type: 'loadReference', name, data: buf })
+    if (!r.ok) throw new Error(r.error)
+    if (r.type !== 'loadReference') throw new Error('unexpected kernel response')
+    return { summary: r.summary, mesh: r.mesh }
+  }
+
+  async clearReference(): Promise<void> {
+    const r = await this.send({ type: 'clearReference' })
+    if (!r.ok) throw new Error(r.error)
   }
 
   async export(format: 'step' | 'stl', model: CadModel, overrides: ParamOverrides): Promise<Uint8Array> {

@@ -26,6 +26,11 @@ const PROTOCOL = `# Conversation protocol
   materials, minimum radii, edge distances, hole standards, thicknesses, naming...). Briefly list which requirements you
   applied and cite them (document and section/page). If a requirement conflicts with the user's request or cannot be
   modelled, say so instead of silently ignoring it. They stay valid for the rest of the conversation.
+- A <geometria_referencia> block describes an existing part brought from CATIA (overall box, holes with diameter/axis/
+  centre, largest planar faces), in the same coordinate system as your model. Never model the reference itself: design
+  the requested part(s) to fit it — sit on its faces, align holes with its holes (same axis and position, clearance
+  diameter for the bolt size), keep requested clearances and avoid interference. Use its coordinates directly in your
+  sketches and planes. The audit reports interference with the reference.
 - For pure questions (how something works, advice, explanations) answer in text without calling the tool.
 - User messages may end with a <current_model> ... </current_model> block containing the JSON of the model currently on
   screen. It may have been edited by the user (parameter values from sliders, renamed features, manual changes). Treat it as

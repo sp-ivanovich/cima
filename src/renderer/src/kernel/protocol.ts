@@ -4,6 +4,7 @@ import type { ParamOverrides } from '@shared/model/evaluate'
 import type { RigidTransform } from '@shared/model/geometry'
 import type { FeatureBuildResult } from '@kernel/builder'
 import type { AuditFinding } from '@kernel/audit'
+import type { ReferenceSummary } from '@shared/reference'
 
 export type { AuditFinding }
 
@@ -39,10 +40,15 @@ export type KernelRequest =
   | { id: number; type: 'export'; format: 'step' | 'stl'; model: CadModel; overrides: ParamOverrides }
   /** Audits a model (reuses the cached build) against the user's request text. */
   | { id: number; type: 'audit'; model: CadModel; overrides: ParamOverrides; request?: string }
+  /** Loads a STEP file as reference geometry (kept in the worker for the audit). */
+  | { id: number; type: 'loadReference'; name: string; data: ArrayBuffer }
+  | { id: number; type: 'clearReference' }
 
 export type KernelResponse =
   | { id: number; ok: true; type: 'init' }
   | { id: number; ok: true; type: 'build'; result: BuildResponse }
   | { id: number; ok: true; type: 'export'; data: ArrayBuffer }
   | { id: number; ok: true; type: 'audit'; findings: AuditFinding[] }
+  | { id: number; ok: true; type: 'loadReference'; summary: ReferenceSummary; mesh: PartMesh }
+  | { id: number; ok: true; type: 'clearReference' }
   | { id: number; ok: false; error: string }

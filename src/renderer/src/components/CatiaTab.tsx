@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CatiaParameterInfo, CatiaScriptOptions } from '@shared/catia/types'
+import { useReference } from '../store/reference'
 import type { CatiaStartModel } from '@shared/catia/types'
 import { resolveModelParameters } from '@shared/model/evaluate'
 import { allowedStartModels, isSheetMetalModel, sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
@@ -462,6 +463,79 @@ function ImportResultView() {
   )
 }
 
+/** Reference geometry: existing part from CATIA (or a STEP file) to design new parts against it. */
+function ReferenceSection({ running }: { running: boolean }) {
+  const status = useCatia((s) => s.status)
+  const ref = useReference((s) => s.ref)
+  const visible = useReference((s) => s.visible)
+  const loading = useReference((s) => s.loading)
+  const load = useReference((s) => s.load)
+  const clear = useReference((s) => s.clear)
+  const setVisible = useReference((s) => s.setVisible)
+  const is3dx = status?.target === '3dx'
+  const catiaTip = !running
+    ? NOT_RUNNING
+    : is3dx
+      ? '3DEXPERIENCE no permite exportar STEP por automatización: expórtalo desde CATIA y usa «Abrir STEP»'
+      : 'Exporta el documento activo a STEP y lo muestra como referencia para diseñar piezas que encajen'
+  const s = ref?.summary
+  const fmt = (n: number) => String(Math.round(n * 10) / 10)
+  return (
+    <Section title="Geometría de referencia" count={ref ? 1 : undefined} defaultOpen={!!ref}>
+      <p className="small muted">
+        Trae una pieza existente para diseñar contra ella: se ve en el visor, el asistente conoce sus medidas, taladros y caras, y
+        la auditoría avisa si lo nuevo choca con ella. No se modifica ni se envía a CATIA.
+      </p>
+      <div className="btn-row">
+        <button className="btn btn-sm pill" disabled={!running || is3dx || !!loading} onClick={() => void load('catia')} data-tip={catiaTip}>
+          {loading === 'catia' ? <span className="spinner sm" /> : <Icon name="download" size={13} />} Traer de CATIA
+        </button>
+        <button className="btn btn-sm pill" disabled={!!loading} onClick={() => void load('file')} data-tip="Abre un fichero STEP (.stp / .step) como referencia">
+          {loading === 'file' ? <span className="spinner sm" /> : <Icon name="open" size={13} />} Abrir STEP…
+        </button>
+      </div>
+      {ref && s && (
+        <div className="ref-card">
+          <div className="ref-head">
+            <Icon name="layers" size={14} />
+            <strong className="ellipsis" title={ref.name}>
+              {ref.name}
+            </strong>
+            <span className="ref-source">{ref.source === 'catia' ? 'CATIA' : 'STEP'}</span>
+          </div>
+          <div className="small muted">
+            {s.size.map(fmt).join(' × ')} mm · {s.holes.length} taladro{s.holes.length === 1 ? '' : 's'}
+            {s.bosses.length > 0 ? ` · ${s.bosses.length} cilindro${s.bosses.length === 1 ? '' : 's'}` : ''} · {s.faces} caras
+          </div>
+          {s.holes.length > 0 && (
+            <div className="ref-holes small">
+              {Object.entries(
+                s.holes.reduce<Record<string, number>>((acc, h) => {
+                  const k = `Ø${fmt(h.diameter)}`
+                  acc[k] = (acc[k] ?? 0) + 1
+                  return acc
+                }, {}),
+              ).map(([d, n]) => (
+                <span key={d} className="chip">
+                  {n} × {d}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="btn-row">
+            <button className="btn btn-xs pill" onClick={() => setVisible(!visible)}>
+              <Icon name={visible ? 'eyeOff' : 'eye'} size={12} /> {visible ? 'Ocultar' : 'Mostrar'}
+            </button>
+            <button className="btn btn-xs pill" onClick={() => void clear()}>
+              <Icon name="trash" size={12} /> Quitar
+            </button>
+          </div>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 export function CatiaTab() {
   const model = useModel((s) => s.model)
   const status = useCatia((s) => s.status)
@@ -566,6 +640,8 @@ export function CatiaTab() {
         )}
         <ImportResultView />
       </div>
+
+      <ReferenceSection running={running} />
 
       <div className="btn-row export-row">
         <button className="btn btn-sm pill" disabled={!model} onClick={() => setShowScript(true)}>

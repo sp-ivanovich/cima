@@ -6,6 +6,7 @@ import type { ChatRequest, ChatStreamEvent } from './ai/types'
 import type { DocumentPart } from './ai/documents'
 import type {
   CatiaImportResult,
+  ReferenceFile,
   CatiaInspection,
   CatiaJobEvent,
   CatiaJobResult,
@@ -94,6 +95,8 @@ export interface CimaApi {
     inspect(): Promise<CatiaInspection>
     /** Imports the active CATIA document into CIMA (full model when the document was made by CIMA). */
     importModel(): Promise<CatiaImportResult>
+    /** Exports the active CATIA document (V5) to STEP and returns it, to show it as reference geometry. */
+    exportReference(): Promise<ReferenceFile>
     /** Sets parameters of the active CATIA document by name and updates it. */
     setParameters(request: CatiaSetParametersRequest): Promise<CatiaJobResult>
     /** Start models (Documents.NewFrom) discovered from the program's MODLOCAL DLNames (MMaterial). No fallback. */
@@ -104,6 +107,8 @@ export interface CimaApi {
     saveProject(project: CimaProject, options?: { path?: string; saveAs?: boolean }): Promise<SaveResult>
     /** Extracts the text of a requirement document (txt / docx / pdf) locally. */
     extractDocument(name: string, data: Uint8Array): Promise<ExtractDocumentResult>
+    /** Opens a STEP file chosen by the user as reference geometry (null when cancelled). */
+    openReferenceStep(): Promise<ReferenceFile | null>
     /** Generic "save as" for exports. `data` is text or binary. */
     saveFile(request: {
       title?: string
@@ -138,12 +143,14 @@ export const IPC_CHANNELS = {
   catiaExportMacro: 'cima:catia:exportMacro',
   catiaInspect: 'cima:catia:inspect',
   catiaImportModel: 'cima:catia:importModel',
+  catiaExportReference: 'cima:catia:exportReference',
   catiaSetParameters: 'cima:catia:setParameters',
   catiaListStartModels: 'cima:catia:listStartModels',
   filesOpenProject: 'cima:files:openProject',
   filesSaveProject: 'cima:files:saveProject',
   filesSaveFile: 'cima:files:saveFile',
   filesExtractDocument: 'cima:files:extractDocument',
+  filesOpenReferenceStep: 'cima:files:openReferenceStep',
 } as const
 
 declare global {

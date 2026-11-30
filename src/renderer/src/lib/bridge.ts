@@ -143,6 +143,7 @@ function createMock(): CimaApi {
       exportMacro: async (req, name) =>
         download(`${name}.${req.options.flavor === 'catscript' ? 'catvbs' : 'vbs'}`, `' ${req.model.name}\n`, 'text/plain'),
       inspect: async () => unavailable(),
+      exportReference: async () => ({ ok: false, error: 'Modo navegador: CATIA no disponible.' }),
       importModel: async () => ({
         ok: false,
         cimaOrigin: false,
@@ -161,6 +162,7 @@ function createMock(): CimaApi {
           ? { ok: true, path: options.path }
           : download(`${project.name || 'proyecto'}.cima`, JSON.stringify(project, null, 2), 'application/json'),
       saveFile: async (req) => download(req.defaultName, req.data),
+      openReferenceStep: async () => null,
       // Browser mode: plain text files only (Word/PDF extraction runs in the desktop app).
       extractDocument: async (name, data) => {
         if (!/\.(txt|md|csv|json|xml|ini|log|tsv)$/i.test(name)) return { ok: false, error: `${name}: en modo navegador solo se admiten archivos de texto.` }

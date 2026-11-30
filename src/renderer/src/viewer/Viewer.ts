@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type { BuildResponse } from '../kernel/protocol'
+import type { BuildResponse, PartMesh } from '../kernel/protocol'
 import type { RigidTransform } from '@shared/model/geometry'
 import { niceStep } from '../lib/params'
 
@@ -125,6 +125,11 @@ export class Viewer {
   onSelect: ((instanceId: string | null) => void) | null = null
 
   private readonly root = new THREE.Group()
+  /** Reference geometry (existing part from CATIA): translucent, not selectable, not part of the model. */
+  private readonly refGroup = new THREE.Group()
+  private refGeometries: THREE.BufferGeometry[] = []
+  private refMaterials: THREE.Material[] = []
+  private refEdges: THREE.LineSegments | null = null
   private readonly grid: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
   private readonly keyLight = new THREE.DirectionalLight(0xffffff, 0.75)
   private readonly envTexture: THREE.Texture
@@ -202,6 +207,7 @@ export class Viewer {
     this.grid.raycast = () => {}
     this.scene.add(this.grid)
     this.scene.add(this.root)
+    this.scene.add(this.refGroup)
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = false
@@ -439,13 +445,73 @@ export class Viewer {
   }
 
   private modelBox(): THREE.Box3 | null {
-    if (!this.instances.length) return null
     const box = new THREE.Box3()
     for (const iv of this.instances) {
       const b = iv.mesh.geometry.boundingBox
       if (b) box.union(b.clone().applyMatrix4(iv.mesh.matrixWorld))
     }
+    if (this.refGroup.visible) {
+      for (const g of this.refGeometries) if (g.boundingBox) box.union(g.boundingBox)
+    }
     return box.isEmpty() ? null : box
+  }
+
+  /** Shows (or removes, with null) the reference geometry. */
+  setReference(mesh: PartMesh | null, fit = false): void {
+    for (const g of this.refGeometries) g.dispose()
+    for (const m of this.refMaterials) m.dispose()
+    this.refGroup.clear()
+    this.refGeometries = []
+    this.refMaterials = []
+    this.refEdges = null
+    if (mesh && mesh.triangles.length > 0) {
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.BufferAttribute(mesh.vertices, 3))
+      geo.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3))
+      geo.setIndex(new THREE.BufferAttribute(mesh.triangles, 1))
+      geo.computeBoundingBox()
+      geo.computeBoundingSphere()
+      const material = new THREE.MeshStandardMaterial({
+        color: '#8f9bb0',
+        metalness: 0.1,
+        roughness: 0.7,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
+      })
+      const m = new THREE.Mesh(geo, material)
+      m.raycast = () => {}
+      m.renderOrder = 2
+      this.refGroup.add(m)
+      this.refGeometries.push(geo)
+      this.refMaterials.push(material)
+      if (mesh.edges.length >= 6) {
+        const eg = new THREE.BufferGeometry()
+        eg.setAttribute('position', new THREE.BufferAttribute(mesh.edges, 3))
+        const em = new THREE.LineBasicMaterial({ color: '#56627a', transparent: true, opacity: 0.75 })
+        const edges = new THREE.LineSegments(eg, em)
+        edges.raycast = () => {}
+        edges.visible = this.showEdges
+        edges.renderOrder = 3
+        this.refGroup.add(edges)
+        this.refGeometries.push(eg)
+        this.refMaterials.push(em)
+        this.refEdges = edges
+      }
+    }
+    const box = this.modelBox()
+    this.layoutGrid(box ?? new THREE.Box3(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 20)))
+    if (fit && box) this.fit()
+    this.requestRender()
+  }
+
+  setReferenceVisible(visible: boolean): void {
+    this.refGroup.visible = visible
+    this.requestRender()
   }
 
   private layoutGrid(box: THREE.Box3): void {
@@ -551,6 +617,7 @@ export class Viewer {
     this.showGrid = o.grid
     this.showAxes = o.axes
     for (const iv of this.instances) if (iv.edges) iv.edges.visible = o.edges
+    if (this.refEdges) this.refEdges.visible = o.edges
     this.requestRender()
   }
 
@@ -693,6 +760,7 @@ export class Viewer {
     canvas.removeEventListener('pointerleave', this.onPointerLeave)
     this.controls.dispose()
     this.clearModel()
+    this.setReference(null)
     this.grid.geometry.dispose()
     this.grid.material.dispose()
     this.envTexture.dispose()

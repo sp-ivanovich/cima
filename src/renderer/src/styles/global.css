@@ -3638,3 +3638,52 @@ input[type='number'].num-input::-webkit-outer-spin-button {
   border-color: var(--accent);
   box-shadow: var(--glow);
 }
+
+/* ----------------------------------------------------------------- reference geometry (CATIA tab) */
+
+.ref-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ref-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ref-head > .icon {
+  flex: none;
+  color: var(--accent);
+}
+.ref-head strong {
+  min-width: 0;
+  flex: 1;
+}
+.ref-source {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  border: 1px solid var(--line-3);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+.ref-holes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ref-holes .chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--text-2);
+}

@@ -5,6 +5,7 @@ import path from 'node:path'
 import type {
   CatiaFeatureResult,
   CatiaImportResult,
+  ReferenceFile,
   CatiaInspection,
   CatiaJobEvent,
   CatiaJobResult,
@@ -20,7 +21,7 @@ import { validateModel } from '@shared/model/validate'
 import { applyCatiaValues, joinChunks } from '@shared/catia/roundtrip'
 import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { generateScript } from './generator'
-import { inspectScript, setParametersScript, statusScript } from './aux-scripts'
+import { exportStepScript, inspectScript, setParametersScript, statusScript } from './aux-scripts'
 import { parseCatiaCaption } from './caption'
 import { readCatiaWindowTitle } from './session-title'
 import { cscriptPath, runScript, writeScript, type RunningScript } from './runner'
@@ -33,6 +34,7 @@ export interface CatiaService {
   cancel(jobId: string): void
   inspect(): Promise<CatiaInspection>
   importModel(): Promise<CatiaImportResult>
+  exportReference(): Promise<ReferenceFile>
   setParameters(request: CatiaSetParametersRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
 }
 
@@ -272,6 +274,33 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       }
       appLog('info', 'catia', `importModel: ${insp.documentName} -> modelo CIMA «${model.name}» (${changed.length} parámetros cambiados en CATIA)`)
       return { ...base, cimaOrigin: true, model, partId, changedInCatia: changed }
+    },
+
+    async exportReference(): Promise<ReferenceFile> {
+      const target = scriptFile(`cima-ref-${Date.now()}.stp`)
+      try {
+        // Big assemblies can take a while to export.
+        const r = await runAux('cima-export-step.vbs', exportStepScript(target), 300_000)
+        const ev = r.events.find((e) => (e as { t: string }).t === 'export') as unknown as
+          | { ok: boolean; docName?: string; error?: string }
+          | undefined
+        const status = r.events.find((e) => (e as { t: string }).t === 'status') as unknown as { error?: string } | undefined
+        if (!ev) {
+          const msg = status?.error ?? (r.stderr.join(' ') || (r.timedOut ? 'Tiempo de espera agotado' : 'CATIA no responde'))
+          appLog('error', 'catia', `exportReference: ${msg}`)
+          return { ok: false, error: msg }
+        }
+        if (!ev.ok) return { ok: false, error: ev.error }
+        if (!fs.existsSync(target)) return { ok: false, error: 'CATIA no generó el fichero STEP.' }
+        const data = new Uint8Array(fs.readFileSync(target))
+        appLog('info', 'catia', `exportReference: ${ev.docName} -> ${data.byteLength} bytes`)
+        return { ok: true, name: (ev.docName ?? 'CATIA').replace(/\.(CATPart|CATProduct)$/i, ''), data }
+      } catch (e) {
+        appLog('error', 'catia', `exportReference: ${(e as Error).message}`)
+        return { ok: false, error: (e as Error).message }
+      } finally {
+        fs.rmSync(target, { force: true })
+      }
     },
 
     async setParameters(req, emit) {

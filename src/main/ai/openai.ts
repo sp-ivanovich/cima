@@ -255,6 +255,7 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
     for (const t of orphanTexts) parts.push({ type: 'text', text: t })
     for (const p of m.content) {
       if (p.type === 'document') parts.push({ type: 'text', text: documentPrompt(p) })
+      if (p.type === 'reference') parts.push({ type: 'text', text: p.text })
     }
     for (const p of m.content) {
       if (p.type === 'text' && p.text.trim()) parts.push({ type: 'text', text: p.text })

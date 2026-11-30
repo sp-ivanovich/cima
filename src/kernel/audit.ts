@@ -13,7 +13,7 @@ import { placeShape, type ModelBuildResult } from './builder'
 
 export interface AuditFinding {
   severity: 'error' | 'warning' | 'info'
-  code: 'dims' | 'holes' | 'diameter' | 'thickness' | 'disconnected' | 'no_effect' | 'interference' | 'floating' | 'skipped'
+  code: 'dims' | 'holes' | 'diameter' | 'thickness' | 'disconnected' | 'no_effect' | 'interference' | 'floating' | 'skipped' | 'reference'
   /** Spanish message for the user. */
   message: string
   /** English message for the LLM. */
@@ -67,7 +67,10 @@ function holeCount(model: CadModel, built: ModelBuildResult): number {
   return n
 }
 
-export function auditModel(model: CadModel, built: ModelBuildResult, request?: string): AuditFinding[] {
+/**
+ * @param reference optional reference geometry (existing part from CATIA): new parts must not interfere with it.
+ */
+export function auditModel(model: CadModel, built: ModelBuildResult, request?: string, reference?: Shape3D | null): AuditFinding[] {
   const findings: AuditFinding[] = []
   const byId = new Map(built.parts.map((p) => [p.partId, p]))
 
@@ -220,7 +223,66 @@ export function auditModel(model: CadModel, built: ModelBuildResult, request?: s
       }
     }
   }
+  if (reference) findings.push(...referenceFindings(model, built, reference))
   return findings
+}
+
+/** Interference / contact of the new parts with the reference geometry. */
+function referenceFindings(model: CadModel, built: ModelBuildResult, reference: Shape3D): AuditFinding[] {
+  const out: AuditFinding[] = []
+  const byId = new Map(built.parts.map((p) => [p.partId, p.shape]))
+  if (built.placements.length > 12) {
+    return [{ severity: 'info', code: 'skipped', fix: false, message: 'Más de 12 instancias: no se comprueba la interferencia con la referencia.', llm: '' }]
+  }
+  let touching = 0
+  let checked = 0
+  for (const pl of built.placements) {
+    const s = byId.get(pl.partId)
+    if (!s) continue
+    let shape: Shape3D
+    try {
+      shape = model.kind === 'assembly' ? placeShape(s, pl.transform) : s
+    } catch {
+      continue
+    }
+    checked++
+    let dist = Infinity
+    try {
+      dist = measureDistanceBetween(shape, reference)
+    } catch {
+      continue
+    }
+    if (dist <= 0.05) touching++
+    if (dist > 1e-6) continue
+    let common = 0
+    let volume = 0
+    try {
+      volume = measureVolume(shape)
+      common = measureVolume(shape.clone().intersect(reference.clone()) as Shape3D)
+    } catch {
+      common = 0
+    }
+    if (common > Math.max(1, 0.002 * volume)) {
+      out.push({
+        severity: 'error',
+        code: 'reference',
+        part: pl.partId,
+        fix: true,
+        message: `«${pl.name}» se interpenetra con la geometría de referencia (${fmt(common)} mm³ en común).`,
+        llm: `"${pl.instanceId}" interferes with the reference geometry: they share ${fmt(common)} mm3 of material. Move or resize it so it only touches the reference (or keep the requested clearance). If the overlap is intended, say so.`,
+      })
+    }
+  }
+  if (checked > 0 && touching === 0) {
+    out.push({
+      severity: 'info',
+      code: 'reference',
+      fix: false,
+      message: 'Las piezas nuevas no tocan la geometría de referencia.',
+      llm: '',
+    })
+  }
+  return out
 }
 
 /** Formats findings for the LLM tool result ("AUDIT" block). */

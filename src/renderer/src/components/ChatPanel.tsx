@@ -110,6 +110,7 @@ function UserBubble({ msg }: { msg: UserMessage }) {
   const { text, hasModel } = splitUserText(userText(msg))
   const images = msg.content.filter((p) => p.type === 'image')
   const docs = msg.content.filter((p): p is DocumentPart => p.type === 'document')
+  const refs = msg.content.filter((p): p is Extract<UserMessage['content'][number], { type: 'reference' }> => p.type === 'reference' && !!p.name)
   return (
     <div className="msg msg-user">
       <div className="bubble">
@@ -128,6 +129,11 @@ function UserBubble({ msg }: { msg: UserMessage }) {
           </div>
         )}
         {text && <div className="user-text">{text}</div>}
+        {refs.map((r, i) => (
+          <div key={i} className="attach-chip" title="Se envió al asistente un resumen de la geometría de referencia (medidas, taladros, caras)">
+            <Icon name="layers" size={11} /> referencia «{r.name}» adjunta
+          </div>
+        ))}
         {hasModel && (
           <div className="attach-chip" title="Se adjuntó el modelo actual (con los valores de los deslizadores) para que la IA lo modifique">
             <Icon name="cube" size={11} /> modelo actual adjunto

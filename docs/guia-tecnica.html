@@ -116,6 +116,7 @@ ol.flow .where { display: block; font-size: 12.5px; color: var(--text-3); margin
     <a class="l2" href="#flujo-catia">Del 3D a CATIA</a>
     <a class="l2" href="#flujo-vuelta">CATIA → CIMA → CATIA</a>
     <a class="l2" href="#flujo-docs">Documentos adjuntos</a>
+    <a class="l2" href="#flujo-ref">Geometría de referencia</a>
     <a href="#ficheros">5. Carpetas y ficheros</a>
     <a class="l2" href="#f-raiz">Raíz del proyecto</a>
     <a class="l2" href="#f-shared">src/shared</a>
@@ -327,6 +328,24 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
   <span class="where">main · <code>ai/openai.ts</code>, <code>ai/prompt.ts</code></span></li>
 </ol>
 
+<h3 id="flujo-ref">4.5 Geometría de referencia (pieza existente de CATIA)</h3>
+<ol class="flow">
+  <li>«Traer de CATIA» ejecuta un script que exporta el documento activo (V5) a un STEP temporal; «Abrir STEP…» lee un
+  fichero del disco (para 3DEXPERIENCE o cualquier pieza).
+  <span class="where">main · <code>catia/aux-scripts.ts</code> (<code>exportStepScript</code>), <code>catia/index.ts</code> (<code>exportReference</code>), <code>files.ts</code> (<code>openReferenceStep</code>)</span></li>
+  <li>El worker lee el STEP con OpenCascade, genera una malla ligera y analiza la pieza: caja envolvente, taladros
+  (cilindros cóncavos completos: diámetro, eje, centro, profundidad), cilindros salientes y caras planas mayores.
+  Los redondeos (cilindros parciales) se descartan.
+  <span class="where">worker · <code>src/kernel/reference.ts</code></span></li>
+  <li>El visor la muestra translúcida y no seleccionable; se puede ocultar o quitar.
+  <span class="where">renderer · <code>store/reference.ts</code>, <code>viewer/Viewer.ts</code> (<code>setReference</code>), <code>components/CatiaTab.tsx</code></span></li>
+  <li>En el siguiente mensaje del chat se envía una vez el resumen como bloque <code>&lt;geometria_referencia&gt;</code>; el prompt
+  pide diseñar contra ella sin modelarla.
+  <span class="where">shared · <code>reference.ts</code> (<code>referenceText</code>) · renderer · <code>store/chat.ts</code></span></li>
+  <li>La auditoría comprueba que las piezas nuevas no interfieren con la referencia (y avisa si ni la tocan).
+  <span class="where">worker · <code>src/kernel/audit.ts</code> (<code>referenceFindings</code>)</span></li>
+</ol>
+
 <!-- ===================================================================== -->
 <h2 id="ficheros">5. Carpetas y ficheros</h2>
 <p>Recorrido por todo lo que está en el repositorio. Lo que no aparece (<code>node_modules/</code>, <code>out/</code>,
@@ -361,6 +380,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>ai/documents.ts</td><td>Documentos de requisitos: extensiones admitidas, límite de tamaño, normalización y recorte del texto, bloque <code>&lt;documento_requisitos&gt;</code>.</td></tr>
 <tr><td>catia/types.ts</td><td>Contratos del conector CATIA: opciones de envío, eventos del script, resultado de un trabajo, estado, inspección e importación.</td></tr>
 <tr><td>catia/roundtrip.ts</td><td>Ida y vuelta con CATIA: trocear/recomponer el JSON, interpretar valores de CATIA ("25mm"), aplicar valores cambiados y <code>structureKey()</code>.</td></tr>
+<tr><td>reference.ts</td><td>Tipos del resumen de la geometría de referencia y el bloque de texto <code>&lt;geometria_referencia&gt;</code> que recibe la IA.</td></tr>
 <tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
 <tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
 <tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor).</td></tr>
@@ -371,7 +391,8 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Fichero</th><th>Qué hace</th></tr>
 <tr><td>builder.ts</td><td>Convierte el modelo CIMA en sólidos de OpenCascade operación a operación, con estado por operación (ok / error), variación de volumen y nº de sólidos. Exporta STEP.</td></tr>
-<tr><td>audit.ts</td><td>Auditoría tras construir: requisitos del usuario frente al modelo y comprobaciones geométricas (sólidos sueltos, operaciones sin efecto, interferencias y piezas flotando en ensamblajes).</td></tr>
+<tr><td>reference.ts</td><td>Lee un STEP como geometría de referencia y la analiza: caja, taladros, cilindros salientes y caras planas principales.</td></tr>
+<tr><td>audit.ts</td><td>Auditoría tras construir: requisitos del usuario frente al modelo y comprobaciones geométricas (sólidos sueltos, operaciones sin efecto, interferencias y piezas flotando en ensamblajes, e interferencia con la geometría de referencia).</td></tr>
 </table></div>
 
 <div class="folder" id="f-main"><h3>src/main/</h3><span class="pill p-main">main</span><span class="what">proceso principal de Electron (Node.js)</span></div>
@@ -413,6 +434,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>store/model.ts</td><td>Estado del modelo: modelo actual, overrides, historial de versiones, resultado de construcción, selección y proyecto.</td></tr>
 <tr><td>store/chat.ts</td><td>Conversación y <strong>bucle del agente</strong>: enviar, recibir streaming, aplicar modelos, reparar automáticamente, avisos.</td></tr>
 <tr><td>store/catia.ts</td><td>Estado de CATIA, modelos de inicio, trabajos de envío con su registro, importación y actualización en CATIA.</td></tr>
+<tr><td>store/reference.ts</td><td>Geometría de referencia cargada (de CATIA o de un STEP): nombre, resumen, malla y visibilidad.</td></tr>
 <tr><td>store/settings.ts · store/ui.ts</td><td>Copia de los ajustes (sin secretos) y estado de interfaz (pestaña activa, anchos, avisos, diálogos).</td></tr>
 <tr><td>components/TopBar.tsx</td><td>Barra superior: proyecto, nuevo/abrir/guardar, plantillas, exportar, logo, ayuda y ajustes.</td></tr>
 <tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento, pantalla de bienvenida y caja de texto con adjuntos (imágenes y documentos).</td></tr>
@@ -449,6 +471,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>catia-generator.test.ts</td><td>Contenido de los scripts generados.</td></tr>
 <tr><td>catia-mock-run.test.ts + fixtures/mock-catia.js</td><td>Ejecuta de verdad los scripts con <code>cscript</code> contra un <strong>CATIA simulado</strong> en JScript: detecta errores de VBScript, argumentos mal pasados, ejes no ortonormales… Incluye la ida y vuelta y la reconstrucción en el documento.</td></tr>
 <tr><td>sheet-metal.test.ts</td><td>Reglas de chapa y modelos de inicio ASD.</td></tr>
+<tr><td>reference.test.ts</td><td>Lectura de un STEP como referencia (taladros, redondeos descartados), texto para la IA, interferencia en la auditoría y script de exportación.</td></tr>
 <tr><td>documents.test.ts + fixtures/docs/</td><td>Extracción de txt, Word y PDF y su envío a la IA.</td></tr>
 <tr><td>local-support.test.ts</td><td>Proxy, certificado, logs, modelos de inicio y título de la ventana de CATIA.</td></tr>
 </table></div>
@@ -474,8 +497,8 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>app</td><td><code>info</code>, <code>openExternal</code>, <code>showItemInFolder</code>, <code>openLogsFolder</code>, <code>clientLog</code></td></tr>
 <tr><td>settings</td><td><code>get</code>, <code>update</code>, <code>setApiKey</code>, <code>chooseDirectory</code></td></tr>
 <tr><td>ai</td><td><code>chat</code>, <code>cancel</code>, <code>onEvent</code> (streaming), <code>testProvider</code></td></tr>
-<tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
-<tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code></td></tr>
+<tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>exportReference</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
+<tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code>, <code>openReferenceStep</code></td></tr>
 </table></div>
 <p class="note">Para añadir un método nuevo hay que tocar <strong>cuatro sitios</strong>: el tipo en <code>shared/ipc.ts</code> (y su canal en
 <code>IPC_CHANNELS</code>), el preload, el <code>ipcMain.handle</code> en <code>main/ipc.ts</code> y la simulación de <code>renderer/src/lib/bridge.ts</code>.

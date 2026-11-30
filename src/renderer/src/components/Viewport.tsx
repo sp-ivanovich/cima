@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Viewer, type Projection, type ViewName } from '../viewer/Viewer'
+import { useReference } from '../store/reference'
 import { useModel } from '../store/model'
 import { useSettings } from '../store/settings'
 import { useChat } from '../store/chat'
@@ -99,6 +100,16 @@ export function Viewport() {
     viewerRef.current?.setSelected(selected)
   }, [selected, result])
 
+  // Reference geometry from CATIA (fit the view when a new one is loaded).
+  const reference = useReference((s) => s.ref)
+  const refVisible = useReference((s) => s.visible)
+  useEffect(() => {
+    viewerRef.current?.setReference(reference?.mesh ?? null, !!reference)
+  }, [reference])
+  useEffect(() => {
+    viewerRef.current?.setReferenceVisible(refVisible)
+  }, [refVisible, reference])
+
   // Keyboard: F = fit, 0-3 = standard views (when not typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -175,6 +186,19 @@ export function Viewport() {
             <Icon name="axes" />
           </button>
         </div>
+        {reference && (
+          <div className="seg seg-floating">
+            <button
+              className={refVisible ? 'active' : ''}
+              onClick={() => useReference.getState().setVisible(!refVisible)}
+              data-tip={refVisible ? `Ocultar referencia «${reference.name}»` : `Mostrar referencia «${reference.name}»`}
+              data-tip-pos="bottom-end"
+              aria-label="Geometría de referencia"
+            >
+              <Icon name="layers" />
+            </button>
+          </div>
+        )}
         <div className="seg seg-floating">
           <button
             onClick={() => void updateSettings({ viewer: { background: lightBg ? 'dark' : 'light' } })}
@@ -232,7 +256,7 @@ export function Viewport() {
         </div>
       )}
 
-      {!model && (
+      {!model && !(reference && refVisible) && (
         <div className="viewport-empty">
           <div className="empty-ring">
             <Icon name="cube" size={30} />

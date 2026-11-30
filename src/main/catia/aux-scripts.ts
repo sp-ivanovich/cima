@@ -147,6 +147,39 @@ WScript.Quit 0
 `
 }
 
+/** Exports the active document (V5 part or product) to a STEP file. */
+export function exportStepScript(target: string): string {
+  return `${COMMON}
+Dim app, tgt, d, nm, tp
+${ATTACH}
+tgt = Detect(app)
+If tgt = "3dx" Then
+  Emit "{""t"":""export"",""ok"":false,""error"":" & Q("3DEXPERIENCE no permite exportar STEP por automatizacion: exportalo desde CATIA y usa Abrir STEP de referencia") & "}"
+  WScript.Quit 0
+End If
+Set d = app.ActiveDocument
+If Err.Number <> 0 Then
+  Emit "{""t"":""export"",""ok"":false,""error"":" & Q("No hay ningun documento activo en CATIA") & "}"
+  WScript.Quit 0
+End If
+nm = d.Name
+tp = TypeName(d)
+If tp <> "PartDocument" And tp <> "ProductDocument" Then
+  Emit "{""t"":""export"",""ok"":false,""error"":" & Q("El documento activo no es una pieza ni un producto (" & tp & ")") & "}"
+  WScript.Quit 0
+End If
+app.DisplayFileAlerts = False
+d.ExportData ${vs(target)}, "stp"
+If Err.Number <> 0 Then
+  Emit "{""t"":""export"",""ok"":false,""error"":" & Q("ExportData: " & Err.Description) & "}"
+Else
+  Emit "{""t"":""export"",""ok"":true,""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & "}"
+End If
+app.DisplayFileAlerts = True
+WScript.Quit 0
+`
+}
+
 export function setParametersScript(values: Array<{ name: string; value: number }>): string {
   const sets = values
     .map(
