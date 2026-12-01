@@ -10,6 +10,7 @@ import { TooltipLayer } from './components/TooltipLayer'
 import { HelpOverlay } from './help/HelpOverlay'
 import { TemplatesModal } from './components/TemplatesModal'
 import { SplashScreen } from './branding/Brand'
+import { AjustinLayer } from './components/ajustin'
 import { useSettings } from './store/settings'
 import { startKernel } from './store/model'
 import { startChatEvents } from './store/chat'
@@ -109,6 +110,7 @@ export function App() {
       <ConfirmDialog />
       <Toasts />
       <TooltipLayer />
+      <AjustinLayer />
       <SplashScreen />
     </div>
   )

@@ -38,6 +38,8 @@ export interface ViewerSettings {
   showAnnotations: boolean
   /** Clipping view: left of a draggable vertical line the model is drawn as wireframe (edges and points), right of it solid. */
   clipView: boolean
+  /** Interface: Ajustín's one-time contextual tips ("Consejos de Ajustín"). Absent = on. */
+  ajustinTips?: boolean
 }
 
 export interface AppSettings {

@@ -6,6 +6,7 @@ import { useUi } from '../store/ui'
 import { exportAs, newProject, openProject, saveProject, type ExportKind } from '../lib/actions'
 import { Icon } from './Icon'
 import { CimaLogo } from './CimaLogo'
+import { AjustinLauncher } from './ajustin'
 import { AirbusLogo, BRAND_TAGLINE } from '../branding/Brand'
 
 const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
@@ -100,6 +101,7 @@ export function TopBar() {
       <div className="topbar-brand" title="Airbus Defence & Space · Métodos, Procesos y Herramientas CAD">
         <AirbusLogo height={16} />
       </div>
+      <AjustinLauncher />
       <button className="tb-btn icon" onClick={() => openHelp(true)} data-tip="Ayuda (F1)" data-tip-pos="bottom-end" aria-label="Ayuda" data-tour="help">
         <Icon name="help" />
       </button>

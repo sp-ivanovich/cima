@@ -7,6 +7,7 @@ import { cima, isMock } from '../lib/bridge'
 import { errorText } from '../lib/labels'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
+import { AjustinIcon, AjustinSettings } from './ajustin'
 
 const KIND_LABEL: Record<ProviderConfig['kind'], string> = {
   gemini: 'Gemini',
@@ -252,7 +253,7 @@ function ProviderCard({ p, active }: { p: ProviderConfig; active: boolean }) {
   )
 }
 
-type Section = 'providers' | 'ai' | 'viewer'
+type Section = 'providers' | 'ai' | 'viewer' | 'ajustin'
 
 export function SettingsModal() {
   const open = useUi((s) => s.settingsOpen)
@@ -295,6 +296,9 @@ export function SettingsModal() {
           </button>
           <button className={section === 'viewer' ? 'on' : ''} onClick={() => setSection('viewer')}>
             <Icon name="cube" size={14} /> Visor
+          </button>
+          <button className={section === 'ajustin' ? 'on' : ''} onClick={() => setSection('ajustin')}>
+            <AjustinIcon size={15} /> Ajustín
           </button>
         </nav>
         <div className="settings-content">
@@ -387,6 +391,7 @@ export function SettingsModal() {
               </div>
             </div>
           )}
+          {section === 'ajustin' && <AjustinSettings />}
         </div>
       </div>
     </Modal>

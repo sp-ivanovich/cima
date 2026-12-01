@@ -1,0 +1,423 @@
+/* =====================================================================================
+   Ajustín — tour, first-launch offer, one-time tips, launcher and settings section.
+   Uses the design tokens of styles/global.css.
+   ===================================================================================== */
+
+/* ----------------------------------------------------------------- avatar */
+
+.ajt-avatar {
+  position: relative;
+}
+.ajt-avatar > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ajt-avatar-fallback {
+  position: absolute;
+  inset: 18% 10%;
+  width: 80% !important;
+  height: auto !important;
+}
+
+/* ----------------------------------------------------------------- card (bubble, offer, tip) */
+
+.ajt-card {
+  --ajt-bg: #202226;
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr);
+  min-height: 132px;
+  background: var(--ajt-bg);
+  border: 1px solid var(--line-3);
+  border-radius: var(--r-xl);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+}
+.ajt-card.measuring {
+  visibility: hidden;
+}
+/* Ajustín stands in front of the card, at its bottom-left corner (he may peek over a short card). */
+.ajt-card .ajt-stage {
+  position: absolute;
+  left: 2px;
+  bottom: 4px;
+  width: 96px;
+  height: 140px;
+  pointer-events: none;
+  background: radial-gradient(ellipse 58% 34% at 50% 84%, rgba(76, 141, 255, 0.24), transparent 72%);
+}
+.ajt-content {
+  grid-column: 2;
+}
+.ajt-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px 18px 15px 6px;
+}
+.ajt-text h2 {
+  margin: 0 26px 5px 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.ajt-text p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.75px;
+  line-height: 1.52;
+}
+.ajt-count {
+  margin-bottom: 4px;
+  color: var(--accent-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.ajt-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+}
+.ajt-foot .btn-primary {
+  min-width: 96px;
+}
+.ajt-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.ajt-close:hover {
+  background: var(--bg-4);
+  color: var(--text);
+}
+
+/* Arrow: a rotated square on the edge facing the target, only its two outer borders drawn. */
+.ajt-arrow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: var(--ajt-bg);
+  border: 1px solid transparent;
+  transform: rotate(45deg);
+}
+/* at-<side>: side of the target where the bubble sits (the arrow is on the opposite edge). */
+.ajt-arrow.at-right {
+  border-left-color: var(--line-3);
+  border-bottom-color: var(--line-3);
+}
+.ajt-arrow.at-left {
+  border-top-color: var(--line-3);
+  border-right-color: var(--line-3);
+}
+.ajt-arrow.at-bottom {
+  border-top-color: var(--line-3);
+  border-left-color: var(--line-3);
+}
+.ajt-arrow.at-top {
+  border-bottom-color: var(--line-3);
+  border-right-color: var(--line-3);
+}
+
+/* ----------------------------------------------------------------- tour */
+
+.ajt-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  animation: ajt-fade 0.25s ease-out;
+}
+.ajt-catch {
+  position: absolute;
+  inset: 0;
+}
+.ajt-spot {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 9px;
+  box-shadow:
+    0 0 0 1.5px rgba(124, 170, 255, 0.85),
+    0 0 26px 3px rgba(76, 141, 255, 0.3),
+    0 0 0 200vmax rgba(5, 7, 10, 0.64);
+  transition:
+    left 0.5s cubic-bezier(0.22, 0.9, 0.24, 1),
+    top 0.5s cubic-bezier(0.22, 0.9, 0.24, 1),
+    width 0.5s cubic-bezier(0.22, 0.9, 0.24, 1),
+    height 0.5s cubic-bezier(0.22, 0.9, 0.24, 1),
+    border-radius 0.5s,
+    box-shadow 0.35s;
+}
+.ajt-spot.off {
+  box-shadow:
+    0 0 0 0 rgba(124, 170, 255, 0),
+    0 0 0 0 rgba(76, 141, 255, 0),
+    0 0 0 200vmax rgba(5, 7, 10, 0.64);
+}
+.ajt-focus {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--accent);
+  animation: ajt-pulse 1.6s ease-out infinite;
+}
+.ajt-bubble {
+  width: 384px;
+}
+.ajt-bubble.settled {
+  transition: transform 0.5s cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+.ajt-bubble:not(.measuring) {
+  animation: ajt-pop 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.ajt-bubble.nudge {
+  animation: ajt-nudge 0.42s ease-in-out;
+}
+.ajt-bubble .ajt-text {
+  animation: ajt-text-in 0.3s ease-out;
+}
+.ajt-progress {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.ajt-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent-3));
+  transition: width 0.45s ease;
+}
+
+/* ----------------------------------------------------------------- first-launch offer */
+
+.ajt-offer {
+  z-index: 450;
+  width: 352px;
+  animation: ajt-rise 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.ajt-offer .ajt-text p {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+/* ----------------------------------------------------------------- tips */
+
+.ajt-tip {
+  z-index: 450;
+  width: 320px;
+  min-height: 96px;
+  grid-template-columns: 70px minmax(0, 1fr);
+  animation: ajt-rise 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.ajt-tip .ajt-stage {
+  width: 68px;
+  height: 98px;
+}
+.ajt-tip .ajt-content {
+  gap: 6px;
+  padding: 12px 14px 11px 4px;
+}
+.ajt-tip .ajt-text h2 {
+  font-size: 13.5px;
+  margin-bottom: 3px;
+}
+.ajt-tip .ajt-text p {
+  font-size: 12.25px;
+}
+.ajt-tip.leaving {
+  animation: ajt-leave 0.22s ease-in forwards;
+}
+.ajt-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ajt-link:hover {
+  color: var(--text-2);
+  text-decoration: underline;
+}
+
+/* ----------------------------------------------------------------- launcher (top bar) */
+
+.ajt-launcher .ajt-icon {
+  transform-origin: 50% 90%;
+}
+.ajt-launcher:hover .ajt-icon,
+.ajt-launcher.on .ajt-icon {
+  animation: ajt-wiggle 0.7s ease-in-out;
+}
+.ajt-launcher.on {
+  background: var(--bg-3);
+}
+/* global.css is bundled after this file: qualify to win over `.menu`. */
+.menu.ajt-menu {
+  left: auto;
+  right: 0;
+  min-width: 256px;
+}
+.ajt-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-2);
+}
+.ajt-menu-head strong {
+  display: block;
+  font-size: 13px;
+}
+.ajt-menu-head span {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.ajt-menu .menu-main .icon {
+  margin-right: 6px;
+  vertical-align: -1px;
+  color: var(--accent);
+}
+
+/* ----------------------------------------------------------------- settings section */
+
+.ajt-settings-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: radial-gradient(ellipse 30% 90% at 8% 70%, rgba(76, 141, 255, 0.16), transparent 70%), var(--bg-2);
+}
+.ajt-settings-hero strong {
+  font-size: 14px;
+}
+.ajt-settings-hero p {
+  margin: 2px 0 0;
+}
+.ajt-settings-avatar {
+  flex: none;
+  width: 64px;
+  height: 86px;
+}
+
+/* ----------------------------------------------------------------- motion */
+
+@keyframes ajt-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ajt-pop {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes ajt-rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes ajt-leave {
+  to {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes ajt-text-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes ajt-nudge {
+  20% {
+    translate: -6px 0;
+  }
+  45% {
+    translate: 5px 0;
+  }
+  70% {
+    translate: -3px 0;
+  }
+  90% {
+    translate: 1px 0;
+  }
+}
+@keyframes ajt-pulse {
+  0% {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 0 rgba(76, 141, 255, 0.45);
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 10px rgba(76, 141, 255, 0);
+  }
+}
+@keyframes ajt-wiggle {
+  25% {
+    rotate: -12deg;
+  }
+  55% {
+    rotate: 9deg;
+  }
+  80% {
+    rotate: -4deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ajt-spot,
+  .ajt-bubble.settled,
+  .ajt-progress > i {
+    transition: none;
+  }
+  .ajt-tour,
+  .ajt-bubble:not(.measuring),
+  .ajt-bubble .ajt-text,
+  .ajt-bubble.nudge,
+  .ajt-offer,
+  .ajt-tip,
+  .ajt-focus,
+  .ajt-launcher:hover .ajt-icon,
+  .ajt-launcher.on .ajt-icon {
+    animation: none;
+  }
+  .ajt-tip.leaving {
+    animation: ajt-fade 0.01s reverse forwards;
+  }
+}
