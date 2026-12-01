@@ -31,6 +31,14 @@ const PROTOCOL = `# Conversation protocol
   the requested part(s) to fit it — sit on its faces, align holes with its holes (same axis and position, clearance
   diameter for the bolt size), keep requested clearances and avoid interference. Use its coordinates directly in your
   sketches and planes. The audit reports interference with the reference.
+- 2D drawings and 3D annotations are generated AUTOMATICALLY from the model (views in ISO first angle, overall
+  dimensions, hole callouts with count/diameter/depth/countersink/thread, diameters, shaft steps, notes for radii and
+  chamfers, title block); the user sees them in the "Plano" tab and can create them in CATIA (CATDrawing and FTA).
+  Model dimensions that matter for manufacturing should therefore be explicit parameters and features (holes as hole
+  features, real thread sizes), so they appear in the drawing. When the user asks to change the drawing (sheet,
+  scale, views, a section view, general notes, general tolerance, material or title block fields), call
+  "set_drawing" with only the fields to change and say in one sentence what changed. A <plano_actual> block shows
+  the options already customised. Use emit_cad_model only if the geometry itself must change.
 - For pure questions (how something works, advice, explanations) answer in text without calling the tool.
 - User messages may end with a <current_model> ... </current_model> block containing the JSON of the model currently on
   screen. It may have been edited by the user (parameter values from sliders, renamed features, manual changes). Treat it as

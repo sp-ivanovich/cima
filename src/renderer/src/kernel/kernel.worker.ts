@@ -6,6 +6,8 @@ import { makeCompound, setOC, type Shape3D } from 'replicad'
 import { buildModel, errorMessage, modelToStep, placeShape, type ModelBuildResult } from '@kernel/builder'
 import { auditModel } from '@kernel/audit'
 import { analyzeReference, loadReferenceStep } from '@kernel/reference'
+import { computeDrawingGeometry } from '@kernel/drawing'
+import type { DrawingGeometry } from '@shared/drawing/types'
 import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
 import type { BuildResponse, BuiltPart, KernelRequest, KernelResponse } from './protocol'
@@ -27,6 +29,8 @@ function init(): Promise<void> {
 let cache: { key: string; built: ModelBuildResult } | null = null
 /** Reference geometry (existing part from CATIA), used by the audit. */
 let reference: Shape3D | null = null
+/** Last drawing geometry (HLR is the slow part; options that only change the sheet layout reuse it). */
+let drawingCache: { key: string; geometry: DrawingGeometry } | null = null
 
 /** Cache key that ignores display colors (a color change must not rebuild the geometry). */
 function geometryKey(model: CadModel, overrides: ParamOverrides): string {
@@ -122,6 +126,32 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
         mesh.triangles.buffer,
         mesh.edges.buffer,
       ])
+    }
+    if (req.type === 'drawing') {
+      const o = req.options
+      const key = JSON.stringify([geometryKey(req.model, req.overrides), o.target, o.views, o.projection, o.sections, o.hiddenLines])
+      if (drawingCache?.key !== key) {
+        const built = build(req.model, req.overrides)
+        drawingCache = { key, geometry: computeDrawingGeometry(req.model, built, o) }
+      }
+      return reply({ id: req.id, ok: true, type: 'drawing', geometry: drawingCache.geometry })
+    }
+    if (req.type === 'preview') {
+      const t0 = performance.now()
+      const built = buildModel(req.model, {})
+      const transfer: Transferable[] = []
+      const parts: BuiltPart[] = built.parts.map((p) => {
+        let meshed: Pick<BuiltPart, 'mesh' | 'bbox'> = { mesh: null, bbox: null }
+        try {
+          meshed = meshPart(p.shape)
+        } catch {
+          /* no mesh */
+        }
+        if (meshed.mesh) transfer.push(meshed.mesh.vertices.buffer, meshed.mesh.normals.buffer, meshed.mesh.triangles.buffer, meshed.mesh.edges.buffer)
+        return { partId: p.partId, features: p.features, volume: p.volume, error: p.error, ...meshed }
+      })
+      const result: BuildResponse = { parts, placements: built.placements, errors: built.errors, durationMs: performance.now() - t0 }
+      return reply({ id: req.id, ok: true, type: 'preview', result }, transfer)
     }
     if (req.type === 'clearReference') {
       reference = null

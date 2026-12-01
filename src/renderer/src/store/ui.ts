@@ -10,7 +10,7 @@ export interface Toast {
   action?: { label: string; run: () => void }
 }
 
-export type RightTab = 'params' | 'tree' | 'catia' | 'json'
+export type RightTab = 'params' | 'tree' | 'drawing' | 'catia' | 'json'
 
 interface ConfirmState {
   title: string

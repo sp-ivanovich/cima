@@ -1,0 +1,534 @@
+/* =====================================================================================
+   "Qué puede hacer CIMA" — animated showcase at the top of the help page.
+   Line-art stages on a near-black grid, monospace labels, one accent colour (--accent).
+   ===================================================================================== */
+
+.sc {
+  /* Keep --sc-bg in sync with STAGE_BG in components/showcase/materials.ts (the meshes are filled with it). */
+  --sc-bg: #0b0c0e;
+  --sc-grid: rgba(255, 255, 255, 0.045);
+  --sc-grid-major: rgba(255, 255, 255, 0.075);
+  --sc-mono: var(--mono, 'Cascadia Mono', Consolas, monospace);
+  container-type: inline-size;
+  margin: 18px 0 4px;
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.sc-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(250px, 1fr);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg-1);
+}
+
+.sc-stage,
+.sc-card-stage {
+  position: relative;
+  overflow: hidden;
+  background: var(--sc-bg);
+  isolation: isolate;
+}
+/* Faint drafting grid that fades out towards the edges. */
+.sc-stage::before,
+.sc-card-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: linear-gradient(var(--sc-grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--sc-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--sc-grid) 1px, transparent 1px), linear-gradient(90deg, var(--sc-grid) 1px, transparent 1px);
+  background-size: 110px 110px, 110px 110px, 22px 22px, 22px 22px;
+  background-position: center center;
+  -webkit-mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, #000 40%, transparent 100%);
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, #000 40%, transparent 100%);
+}
+.sc-card-stage::before {
+  background-size: 55px 55px, 55px 55px, 11px 11px, 11px 11px;
+  opacity: 0.85;
+}
+
+.sc-stage {
+  /* Side by side with the info panel: as tall as the hero row (the tallest info panel). */
+  min-height: 300px;
+  border-right: 1px solid var(--line-2);
+}
+
+.sc-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.sc-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Crop marks in the corners of the hero stage. */
+.sc-corner {
+  position: absolute;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  border: 0 solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+.sc-corner.tl {
+  top: 8px;
+  left: 8px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+.sc-corner.tr {
+  top: 8px;
+  right: 8px;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+.sc-corner.bl {
+  bottom: 8px;
+  left: 8px;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+.sc-corner.br {
+  bottom: 8px;
+  right: 8px;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+}
+
+/* Loading / unavailable placeholder. */
+.sc-ph {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--sc-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.sc-ph.loading::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: sc-pulse 1.2s ease-in-out infinite;
+}
+.sc-ph.small {
+  font-size: 9px;
+}
+.sc-ph.small.loading::before {
+  width: 4px;
+  height: 4px;
+}
+@keyframes sc-pulse {
+  50% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+}
+
+/* Pause / play. */
+.sc-play {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 12, 14, 0.78);
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+.sc-play:hover,
+.sc-play:focus-visible {
+  opacity: 1;
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+.sc-play[aria-pressed='true'] {
+  color: var(--accent-3);
+  border-color: var(--accent-line);
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- info panel */
+
+/* All panels share one grid cell: the hero keeps the height of the tallest, whatever card is shown. */
+.sc-infos {
+  min-width: 0;
+  display: grid;
+  background: radial-gradient(120% 70% at 100% 0%, rgba(76, 141, 255, 0.07), transparent 60%), var(--bg-1);
+}
+.sc-info {
+  grid-area: 1 / 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px 22px 20px;
+  visibility: hidden;
+}
+.sc-info.on {
+  visibility: visible;
+}
+.sc-info.on > * {
+  animation: sc-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.sc-info.on > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.sc-info.on > :nth-child(3) {
+  animation-delay: 0.08s;
+}
+.sc-info.on > :nth-child(4) {
+  animation-delay: 0.12s;
+}
+.sc-info.on > :nth-child(5) {
+  animation-delay: 0.16s;
+}
+@keyframes sc-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.sc-label {
+  font-family: var(--sc-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sc-label-num {
+  color: var(--accent-3);
+}
+.sc .sc-title {
+  display: block;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  color: var(--text);
+}
+.sc .sc-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+/* Info box drawn like a drawing title block: first cell across, then a 2 x 2 grid. */
+.sc-tb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: 4px 0 0;
+  border: 1px solid var(--line-3);
+  border-radius: 6px;
+  overflow: hidden;
+  font-family: var(--sc-mono);
+  background: rgba(0, 0, 0, 0.16);
+}
+.sc-tb > div {
+  min-width: 0;
+  padding: 6px 9px 7px;
+  border-top: 1px solid var(--line-2);
+  border-left: 1px solid var(--line-2);
+}
+.sc-tb > div:first-child {
+  grid-column: 1 / -1;
+  border-top: 0;
+  border-left: 0;
+}
+.sc-tb > div:nth-child(2n) {
+  border-left: 0;
+}
+.sc-tb dt {
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sc-tb dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-tb > div:first-child dd {
+  font-size: 13px;
+}
+
+.sc-actions {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sc-try {
+  padding: 0 14px 0 16px;
+}
+.sc-count {
+  margin-left: auto;
+  font-family: var(--sc-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.sc-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.sc-card {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.sc-card:hover {
+  border-color: var(--line-3);
+  background: var(--bg-2);
+}
+.sc-card.on {
+  border-color: var(--accent-line);
+  background: linear-gradient(180deg, rgba(76, 141, 255, 0.06), transparent 60%), var(--bg-1);
+}
+.sc-card-stage {
+  aspect-ratio: 16 / 10;
+  border-bottom: 1px solid var(--line);
+}
+.sc-card:not(.on) .sc-canvas {
+  opacity: 0.82;
+  transition: opacity 0.2s;
+}
+.sc-card:hover .sc-canvas {
+  opacity: 1;
+}
+.sc-card-label {
+  display: block;
+  padding: 10px 11px 0;
+  font-family: var(--sc-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  line-height: 1.35;
+  text-transform: uppercase;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.sc-card.on .sc-card-label {
+  color: var(--accent-3);
+}
+.sc-card-title {
+  display: block;
+  padding: 4px 11px 12px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+  color: var(--text-2);
+}
+.sc-card.on .sc-card-title,
+.sc-card:hover .sc-card-title {
+  color: var(--text);
+}
+/* Time left before the hero moves on (auto-advance). */
+.sc-card-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- drawing sheet (inline SVG, dark) */
+
+.sc-sheet {
+  position: absolute;
+  --p-sheet: 1;
+  --p-geo: 1;
+  --p-hid: 1;
+  --p-ann: 1;
+  --p-txt: 1;
+  --sd-line: #eef1f4;
+  --sd-ann: rgba(156, 192, 255, 0.82);
+  --sd-text: #aab1ba;
+  --sd-frame: #8a919b;
+}
+.sc-sheet-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sc-sheet .sd-paper {
+  fill: #0f1114;
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: var(--sd-w-thin, 0.25);
+}
+.sc-sheet .sd-frame {
+  fill: none;
+  stroke: var(--sd-frame);
+  stroke-width: var(--sd-w-frame, 0.5);
+}
+.sc-sheet .sd-thin,
+.sc-sheet .sd-cut {
+  fill: none;
+  stroke: var(--sd-frame);
+  stroke-width: var(--sd-w-thin, 0.25);
+}
+.sc-sheet .sdc-ann.sd-thin,
+.sc-sheet .sdc-ann.sd-cut {
+  stroke: var(--sd-ann);
+}
+.sc-sheet .sd-center {
+  fill: none;
+  stroke: rgba(156, 192, 255, 0.45);
+  stroke-width: var(--sd-w-thin, 0.25);
+  stroke-dasharray: 8 1.5 1.5 1.5;
+  opacity: var(--p-ann);
+}
+.sc-sheet .sd-arrow {
+  fill: var(--sd-ann);
+  stroke: none;
+  opacity: var(--p-ann);
+}
+.sc-sheet .sd-geo {
+  stroke: var(--sd-line);
+}
+.sc-sheet .sd-vis {
+  stroke-width: var(--sd-w-vis, 0.5);
+}
+.sc-sheet .sd-hid {
+  stroke: rgba(238, 241, 244, 0.55);
+  stroke-width: var(--sd-w-hid, 0.25);
+  opacity: var(--p-hid);
+}
+.sc-sheet .sd-hatch {
+  opacity: calc(var(--p-hid) * 0.5);
+}
+.sc-sheet text {
+  fill: var(--sd-text);
+  font-family: 'Segoe UI', Arial, sans-serif;
+}
+.sc-sheet .sdc-txt {
+  opacity: var(--p-txt);
+}
+.sc-sheet.is-small .sdc-txt {
+  display: none;
+}
+/* Draw-on: every drawable path has pathLength="1". */
+.sc-sheet .sd-draw,
+.sc-sheet .sd-vis > * {
+  stroke-dasharray: 1 1;
+}
+.sc-sheet .sdc-sheet.sd-draw {
+  stroke-dashoffset: calc(1 - var(--p-sheet));
+  opacity: min(1, calc(var(--p-sheet) * 12));
+}
+.sc-sheet .sdc-ann.sd-draw {
+  stroke-dashoffset: calc(1 - var(--p-ann));
+  opacity: min(1, calc(var(--p-ann) * 12));
+}
+.sc-sheet .sd-geo .sd-vis > * {
+  stroke-dashoffset: calc(1 - var(--p-geo));
+  opacity: min(1, calc(var(--p-geo) * 12));
+}
+.sc-sheet .sd-geo0 .sd-vis > * {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- responsive */
+
+@container (max-width: 700px) {
+  .sc-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 640px) {
+  .sc-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-stage {
+    min-height: 0;
+    aspect-ratio: 16 / 10;
+    border-right: 0;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .sc .sc-title {
+    font-size: 24px;
+  }
+}
+@container (max-width: 430px) {
+  .sc-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sc-info {
+    padding: 18px 16px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-info.on > * {
+    animation: none;
+  }
+  .sc-ph.loading::before {
+    animation: none;
+  }
+}

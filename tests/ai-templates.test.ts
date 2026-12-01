@@ -6,17 +6,18 @@ import { templateToolSchema } from '../src/main/ai/schema'
 import { TEMPLATE_TOOL_NAME, instantiateTemplate } from '../src/shared/templates'
 import { CAD_TOOL_NAME, type ChatMessage } from '../src/shared/ai/types'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
+import { DRAWING_TOOL_NAME } from '../src/shared/drawing/tool'
 
 const messages: ChatMessage[] = [{ role: 'user', content: [{ type: 'text', text: 'Brida de 200 mm con 8 taladros' }] }]
 const off = { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }
 const on = { ...DEFAULT_SETTINGS.ai, templates: true, audit: true }
 
 describe('templates and audit in AI requests', () => {
-  it('disabled: requests are exactly the original ones', () => {
+  it('disabled: the CAD tool plus the drawing tool, original prompt', () => {
     expect(systemPromptFor(off)).toBe(SYSTEM_PROMPT)
     expect(buildSystemPrompt()).toBe(SYSTEM_PROMPT)
     const o = buildOpenAIParams({ kind: 'gemini', model: 'g', messages, ai: off, strict: false, tools: true, reasoning: false, streamUsage: true })
-    expect(o.tools).toHaveLength(1)
+    expect(o.tools!.map((t) => (t as { function: { name: string } }).function.name)).toEqual([CAD_TOOL_NAME, DRAWING_TOOL_NAME])
     expect(o.messages[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
   })
 
@@ -26,7 +27,7 @@ describe('templates and audit in AI requests', () => {
     expect(prompt).toContain('* flange:')
     expect(prompt).toContain('"AUDIT"')
     const o = buildOpenAIParams({ kind: 'gemini', model: 'g', messages, ai: on, strict: false, tools: true, reasoning: false, streamUsage: true })
-    expect(o.tools!.map((t) => (t as { function: { name: string } }).function.name)).toEqual([CAD_TOOL_NAME, TEMPLATE_TOOL_NAME])
+    expect(o.tools!.map((t) => (t as { function: { name: string } }).function.name)).toEqual([CAD_TOOL_NAME, TEMPLATE_TOOL_NAME, DRAWING_TOOL_NAME])
     // Gemini / compat variant has no additionalProperties anywhere.
     expect(JSON.stringify(templateToolSchema('compat'))).not.toContain('additionalProperties')
     expect(JSON.stringify(templateToolSchema('anthropic')).length).toBeLessThan(2000)

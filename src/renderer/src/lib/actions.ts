@@ -11,6 +11,7 @@ import { kernel } from '../kernel/client'
 import { effectiveModel, useModel, type UiVersion } from '../store/model'
 import { useChat } from '../store/chat'
 import { useCatia } from '../store/catia'
+import { useDrawing } from '../store/drawing'
 import { toast, useUi } from '../store/ui'
 
 async function confirmDiscard(): Promise<boolean> {
@@ -29,6 +30,7 @@ export async function newProject(): Promise<void> {
   useChat.getState().reset()
   useModel.getState().resetProject()
   useCatia.getState().clearOrigin()
+  useDrawing.getState().loadOptions(null)
 }
 
 export async function openProject(): Promise<void> {
@@ -39,6 +41,7 @@ export async function openProject(): Promise<void> {
     const p = res.project
     useChat.getState().reset(Array.isArray(p.chat) ? p.chat : [])
     useCatia.getState().clearOrigin()
+    useDrawing.getState().loadOptions(p.drawing ?? null)
     useModel.getState().loadProject({
       name: p.name || 'Proyecto',
       createdAt: p.createdAt || new Date().toISOString(),
@@ -65,6 +68,7 @@ export function currentProject(): CimaProject {
     overrides: m.overrides,
     history: m.versions,
     chat: useChat.getState().messages,
+    drawing: useDrawing.getState().options,
   }
 }
 

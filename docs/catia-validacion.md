@@ -46,3 +46,34 @@ cscript //nologo //U "$env:TEMP\cima\<script>.vbs"
 Si tu CATIA está en un idioma cuya palabra clave de búsqueda topológica no está en la lista
 (`src/main/catia/vbs-runtime.ts`, función `CimaSearch`), graba una macro de «Edición → Buscar» de
 aristas y añade la palabra clave que aparezca.
+
+## 4. Plano 2D (CATDrawing) y anotaciones 3D (FTA)
+
+Se lanzan desde la pestaña **Plano** sobre el documento activo de CATIA (abre o envía antes la pieza). El
+script queda en `%TEMP%\cima\cima-drawing-*.vbs` / `cima-fta-*.vbs` y el registro de la pestaña CATIA indica el
+resultado de cada vista y de cada anotación.
+
+Prueba recomendada: carga el ejemplo «Escuadra en L», envíala a CATIA y, con la pieza activa, pulsa
+**Crear plano en CATIA** (sin plantilla y luego con una plantilla `.CATDrawing` del programa) y
+**Anotaciones 3D (FTA)**.
+
+| Punto | Dónde | Qué comprobar / si falla |
+|---|---|---|
+| `Documents.Add("Drawing")` / `Documents.NewFrom(<plantilla>.CATDrawing)` | plano | se abre un CATDrawing nuevo |
+| `PaperSize = 13` (formato de usuario) + `SetPaperWidth/Height` | plano sin plantilla | la hoja mide lo que indica CIMA; si no, aviso «la composición se adapta a la hoja» |
+| `GenerativeBehavior.Document = <pieza>` | cada vista | se prueban la pieza, su Product y el documento; error «No se pudo asociar la pieza 3D a la vista» si ninguno vale |
+| `DefineFrontView` / `DefineIsometricView` con vectores H y V | alzado, planta, perfil, isométrica | orientación igual que en el plano de CIMA (alzado visto desde −Y, planta desde +Z) |
+| `xAxisData` / `yAxisData` y `Scale` de la vista | posición y escala | vistas en el mismo sitio que en el PDF de CIMA |
+| `DefineSectionView perfil, "SectionView", "Offset", lado, vistaBase` | sección A-A | si la sección sale mirando al lado contrario, el lado (0/1) está invertido |
+| `Texts.Add` + `Leaders.Add` | llamadas de taladros | texto con línea de referencia apuntando al taladro |
+| `Views.Item(2)` (fondo) + `Factory2D.CreateLine` | marco y cajetín sin plantilla | marco y cajetín dibujados en la vista de fondo |
+| `Tables.Add` + `SetCellString` | lista de piezas (conjuntos) | tabla encima del cajetín |
+| `DrawingSheet.GenerateDimensions` | «Cotas asociativas de CATIA» | cotas generadas; si CATIA muestra un diálogo y el trabajo se queda esperando, desactiva la opción |
+| `Part.AnnotationSets` + `AddInAProduct(Product, "ISO")` | FTA | se crea (o reutiliza) el conjunto de anotaciones; error claro si la licencia FTA no está disponible |
+| `TPSViewFactory.CreateView(plano, 1)` + `ActiveView` | FTA | vistas de anotación en XY, YZ y ZX |
+| `UserSurfaces.Generate` / `MakeUserSurfaceNode` | FTA | depende de la búsqueda topológica (mismas palabras clave que los redondeos) |
+| `AnnotationFactory2.CreateSemanticDimension(sup, 1, 1)` (diámetro) y `CreateNonSemanticDimension(sup, 1, 0)` (distancia) | FTA | cotas de diámetro de taladros y cotas generales |
+| `CreateEvoluateText` + `Text.Get2dAnnot.Text` | FTA | llamadas de taladro y notas con el texto de CIMA |
+
+En 3DEXPERIENCE el plano se crea con `PLMNewService.PLMCreate "Drawing"` y las anotaciones con la misma API
+que en V5: ambas cosas están pendientes de validar en vuestra versión.

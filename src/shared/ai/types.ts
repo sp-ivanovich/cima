@@ -36,6 +36,8 @@ export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/
 export type ChatContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; /** base64 without data: prefix */ data: string; name?: string }
+  /** Context for the assistant only (e.g. current drawing options); not shown in the chat. */
+  | { type: 'context'; text: string }
   /** Reference geometry summary (existing part from CATIA), sent as text. */
   | { type: 'reference'; name: string; text: string }
   /** Requirement document (txt / Word / PDF) whose text was extracted locally. */

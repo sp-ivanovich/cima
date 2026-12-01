@@ -34,6 +34,8 @@ const api: CimaApi = {
     status: () => ipcRenderer.invoke(C.catiaStatus),
     generateScript: (request) => ipcRenderer.invoke(C.catiaGenerateScript, request),
     push: (request) => ipcRenderer.invoke(C.catiaPush, request),
+    createDrawing: (request) => ipcRenderer.invoke(C.catiaCreateDrawing, request),
+    createAnnotations: (request) => ipcRenderer.invoke(C.catiaCreateAnnotations, request),
     cancel: (jobId) => ipcRenderer.invoke(C.catiaCancel, jobId),
     onEvent: (listener) => subscribe(C.catiaEvent, listener),
     exportMacro: (request, suggestedName) => ipcRenderer.invoke(C.catiaExportMacro, request, suggestedName),
@@ -49,6 +51,7 @@ const api: CimaApi = {
     saveFile: (request) => ipcRenderer.invoke(C.filesSaveFile, request),
     extractDocument: (name, data) => ipcRenderer.invoke(C.filesExtractDocument, name, data),
     openReferenceStep: () => ipcRenderer.invoke(C.filesOpenReferenceStep),
+    exportDrawingPdf: (request) => ipcRenderer.invoke(C.filesExportDrawingPdf, request),
   },
 }
 

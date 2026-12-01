@@ -43,6 +43,11 @@ interface InstanceView {
 }
 
 /** Builds a Matrix4 from a row-major 3x3 rotation + translation (world = R * local + t). */
+/** 3D annotation shown over the model: a callout (leader + text) or a dimension between two points. */
+export type ViewerAnnotation =
+  | { kind: 'label'; anchor: [number, number, number]; lines: string[] }
+  | { kind: 'dim'; a: [number, number, number]; b: [number, number, number]; text: string }
+
 export function matrixFromRigid(T: RigidTransform, out = new THREE.Matrix4()): THREE.Matrix4 {
   const R = T.R
   // Matrix4.set takes its arguments in row-major order.
@@ -151,6 +156,10 @@ export class Viewer {
   private disposed = false
   private lastRadius = 100
   private background: 'dark' | 'light' = 'dark'
+  /** HTML/SVG overlay with the 3D annotations (positions updated on every render). */
+  private annoLayer: HTMLDivElement | null = null
+  private annoSvg: SVGSVGElement | null = null
+  private annoItems: Array<{ item: ViewerAnnotation; el: HTMLDivElement; lines: SVGElement[] }> = []
   private lightBg: THREE.CanvasTexture | null = null
 
   constructor(private readonly container: HTMLElement) {
@@ -258,6 +267,7 @@ export class Viewer {
     r.clear()
     this.grid.visible = this.showGrid
     r.render(this.scene, this.camera)
+    this.updateAnnotations()
     if (!withHud) return
     const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize()
     this.hudCamera.position.copy(dir).multiplyScalar(4)
@@ -659,6 +669,94 @@ export class Viewer {
     this.requestRender()
   }
 
+  /** Shows (or clears, with null / []) the 3D annotations over the model. */
+  setAnnotations(items: ViewerAnnotation[] | null): void {
+    for (const a of this.annoItems) {
+      a.el.remove()
+      a.lines.forEach((l) => l.remove())
+    }
+    this.annoItems = []
+    if (!items || items.length === 0) {
+      this.annoLayer?.classList.add('hidden')
+      this.requestRender()
+      return
+    }
+    if (!this.annoLayer) {
+      const layer = document.createElement('div')
+      layer.className = 'anno-layer'
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.classList.add('anno-svg')
+      layer.appendChild(svg)
+      this.container.appendChild(layer)
+      this.annoLayer = layer
+      this.annoSvg = svg
+    }
+    this.annoLayer.classList.remove('hidden')
+    const ns = 'http://www.w3.org/2000/svg'
+    for (const item of items) {
+      const el = document.createElement('div')
+      el.className = `anno-label ${item.kind === 'dim' ? 'dim' : ''}`
+      el.textContent = item.kind === 'dim' ? item.text : item.lines.join('\n')
+      this.annoLayer.appendChild(el)
+      const lines: SVGElement[] = []
+      if (item.kind === 'label') {
+        const leader = document.createElementNS(ns, 'polyline')
+        leader.setAttribute('class', 'anno-leader')
+        const dot = document.createElementNS(ns, 'circle')
+        dot.setAttribute('class', 'anno-dot')
+        dot.setAttribute('r', '2.5')
+        lines.push(leader, dot)
+      } else {
+        const line = document.createElementNS(ns, 'line')
+        line.setAttribute('class', 'anno-dim')
+        const t1 = document.createElementNS(ns, 'circle')
+        const t2 = document.createElementNS(ns, 'circle')
+        for (const t of [t1, t2]) {
+          t.setAttribute('class', 'anno-dot')
+          t.setAttribute('r', '2')
+        }
+        lines.push(line, t1, t2)
+      }
+      lines.forEach((l) => this.annoSvg!.appendChild(l))
+      this.annoItems.push({ item, el, lines })
+    }
+    this.requestRender()
+  }
+
+  private updateAnnotations(): void {
+    if (!this.annoItems.length || !this.annoLayer) return
+    const w = this.container.clientWidth
+    const h = this.container.clientHeight
+    const v = new THREE.Vector3()
+    const toScreen = (p: [number, number, number]): [number, number] => {
+      v.set(p[0], p[1], p[2]).project(this.camera)
+      return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h]
+    }
+    for (const { item, el, lines } of this.annoItems) {
+      if (item.kind === 'label') {
+        const [x, y] = toScreen(item.anchor)
+        const lx = x + 34
+        const ly = y - 34
+        el.style.transform = `translate(${lx + 4}px, ${ly - 9}px)`
+        lines[0]!.setAttribute('points', `${x},${y} ${lx},${ly} ${lx + 4},${ly}`)
+        lines[1]!.setAttribute('cx', String(x))
+        lines[1]!.setAttribute('cy', String(y))
+      } else {
+        const [ax, ay] = toScreen(item.a)
+        const [bx, by] = toScreen(item.b)
+        lines[0]!.setAttribute('x1', String(ax))
+        lines[0]!.setAttribute('y1', String(ay))
+        lines[0]!.setAttribute('x2', String(bx))
+        lines[0]!.setAttribute('y2', String(by))
+        lines[1]!.setAttribute('cx', String(ax))
+        lines[1]!.setAttribute('cy', String(ay))
+        lines[2]!.setAttribute('cx', String(bx))
+        lines[2]!.setAttribute('cy', String(by))
+        el.style.transform = `translate(calc(${(ax + bx) / 2}px - 50%), calc(${(ay + by) / 2}px - 50%))`
+      }
+    }
+  }
+
   setSelected(instanceId: string | null): void {
     this.selected = instanceId
     this.applySelection()
@@ -761,6 +859,8 @@ export class Viewer {
     this.controls.dispose()
     this.clearModel()
     this.setReference(null)
+    this.setAnnotations(null)
+    this.annoLayer?.remove()
     this.grid.geometry.dispose()
     this.grid.material.dispose()
     this.envTexture.dispose()

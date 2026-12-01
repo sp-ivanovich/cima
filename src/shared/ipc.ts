@@ -5,6 +5,8 @@
 import type { ChatRequest, ChatStreamEvent } from './ai/types'
 import type { DocumentPart } from './ai/documents'
 import type {
+  CatiaAnnotationRequest,
+  CatiaDrawingRequest,
   CatiaImportResult,
   ReferenceFile,
   CatiaInspection,
@@ -87,6 +89,10 @@ export interface CimaApi {
     generateScript(request: CatiaScriptRequest): Promise<string>
     /** Generates and runs the script with cscript.exe; progress arrives via onEvent. */
     push(request: CatiaPushRequest): Promise<CatiaJobResult>
+    /** Creates the native drawing (CATDrawing) of the active document; progress arrives via onEvent. */
+    createDrawing(request: CatiaDrawingRequest): Promise<CatiaJobResult>
+    /** Creates the 3D annotations (FTA) on the active part; progress arrives via onEvent. */
+    createAnnotations(request: CatiaAnnotationRequest): Promise<CatiaJobResult>
     cancel(jobId: string): Promise<void>
     onEvent(listener: (event: CatiaJobEvent) => void): () => void
     /** Saves the macro (.catvbs or .vbs according to request.options.flavor). */
@@ -107,6 +113,8 @@ export interface CimaApi {
     saveProject(project: CimaProject, options?: { path?: string; saveAs?: boolean }): Promise<SaveResult>
     /** Extracts the text of a requirement document (txt / docx / pdf) locally. */
     extractDocument(name: string, data: Uint8Array): Promise<ExtractDocumentResult>
+    /** Saves a drawing sheet (SVG, paper size in mm) as a PDF. */
+    exportDrawingPdf(request: { svg: string; width: number; height: number; defaultName: string }): Promise<SaveResult>
     /** Opens a STEP file chosen by the user as reference geometry (null when cancelled). */
     openReferenceStep(): Promise<ReferenceFile | null>
     /** Generic "save as" for exports. `data` is text or binary. */
@@ -138,6 +146,8 @@ export const IPC_CHANNELS = {
   catiaStatus: 'cima:catia:status',
   catiaGenerateScript: 'cima:catia:generateScript',
   catiaPush: 'cima:catia:push',
+  catiaCreateDrawing: 'cima:catia:createDrawing',
+  catiaCreateAnnotations: 'cima:catia:createAnnotations',
   catiaCancel: 'cima:catia:cancel',
   catiaEvent: 'cima:catia:event',
   catiaExportMacro: 'cima:catia:exportMacro',
@@ -151,6 +161,7 @@ export const IPC_CHANNELS = {
   filesSaveFile: 'cima:files:saveFile',
   filesExtractDocument: 'cima:files:extractDocument',
   filesOpenReferenceStep: 'cima:files:openReferenceStep',
+  filesExportDrawingPdf: 'cima:files:exportDrawingPdf',
 } as const
 
 declare global {

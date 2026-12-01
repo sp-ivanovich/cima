@@ -1,5 +1,5 @@
 /** File dialogs: projects (.cima) and generic exports. */
-import { dialog, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FileFilter, SaveResult } from '@shared/ipc'
@@ -75,6 +75,43 @@ export async function openReferenceStep(win: BrowserWindow | null): Promise<Refe
     return { ok: true, path: file, name: path.basename(file).replace(/\.(stp|step)$/i, ''), data: new Uint8Array(fs.readFileSync(file)) }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
+  }
+}
+
+/**
+ * Saves a drawing sheet (SVG) as a PDF page of the exact paper size, printed by a hidden window (no scripts).
+ */
+export async function exportDrawingPdf(
+  win: BrowserWindow | null,
+  req: { svg: string; width: number; height: number; defaultName: string },
+): Promise<SaveResult> {
+  const opts = {
+    title: 'Exportar plano (PDF)',
+    defaultPath: sanitizeFileName(req.defaultName.endsWith('.pdf') ? req.defaultName : `${req.defaultName}.pdf`),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  }
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+  const w = Math.max(10, Number(req.width) || 297)
+  const h = Math.max(10, Number(req.height) || 210)
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0;padding:0;background:#fff}svg{display:block;width:${w}mm;height:${h}mm}</style></head><body>${req.svg}</body></html>`
+  const tmp = path.join(app.getPath('temp'), `cima-plano-${Date.now()}.html`)
+  const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } })
+  try {
+    fs.writeFileSync(tmp, html, 'utf8')
+    await printer.loadFile(tmp)
+    const pdf = await printer.webContents.printToPDF({
+      printBackground: true,
+      preferCSSPageSize: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    })
+    fs.writeFileSync(res.filePath, pdf)
+    return { ok: true, path: res.filePath }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message }
+  } finally {
+    printer.destroy()
+    fs.rmSync(tmp, { force: true })
   }
 }
 

@@ -34,6 +34,8 @@ export interface ViewerSettings {
   showAxes: boolean
   /** Background of the 3D view only ('dark' gradient or 'light' studio grey). */
   background: 'dark' | 'light'
+  /** Show the automatic 3D annotations (dimensions, hole callouts) over the model. */
+  showAnnotations: boolean
 }
 
 export interface AppSettings {
@@ -96,5 +98,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
     exportStep: false,
     timeoutSec: 600,
   },
-  viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark' },
+  viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark', showAnnotations: false },
 }

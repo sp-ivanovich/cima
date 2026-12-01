@@ -4,12 +4,14 @@ import { useCatia } from '../store/catia'
 import { ParametersTab } from './ParametersTab'
 import { TreeTab } from './TreeTab'
 import { CatiaTab } from './CatiaTab'
+import { DrawingTab } from './DrawingTab'
 import { JsonTab } from './JsonTab'
 import { Icon } from './Icon'
 
 const TABS: Array<{ id: RightTab; label: string; icon: string }> = [
   { id: 'params', label: 'Parámetros', icon: 'sliders' },
   { id: 'tree', label: 'Árbol', icon: 'tree' },
+  { id: 'drawing', label: 'Plano', icon: 'sheet' },
   { id: 'catia', label: 'CATIA', icon: 'bolt' },
   { id: 'json', label: 'JSON', icon: 'braces' },
 ]
@@ -36,6 +38,7 @@ export function RightPanel() {
       <div className="tab-body">
         {tab === 'params' && <ParametersTab />}
         {tab === 'tree' && <TreeTab />}
+        {tab === 'drawing' && <DrawingTab />}
         {tab === 'catia' && <CatiaTab />}
         {tab === 'json' && <JsonTab />}
       </div>

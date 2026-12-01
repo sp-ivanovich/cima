@@ -60,6 +60,7 @@ import { TEMPLATE_TOOL_NAME } from '../../shared/templates'
 import { fetch as undiciFetch } from 'undici'
 import { buildNetworkDispatcher } from './proxy'
 import { documentPrompt } from '@shared/ai/documents'
+import { DRAWING_TOOL_DESCRIPTION, DRAWING_TOOL_NAME, DRAWING_TOOL_SCHEMA } from '@shared/drawing/tool'
 
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434/v1'
@@ -142,6 +143,17 @@ export function buildOpenAITool(kind: ProviderKind, strict: boolean): ChatComple
     }
   }
   return { type: 'function', function: { name: CAD_TOOL_NAME, description: CAD_TOOL_DESCRIPTION, parameters: cadToolSchema('compat') } }
+}
+
+export function buildOpenAIDrawingTool(): ChatCompletionFunctionTool {
+  return {
+    type: 'function',
+    function: {
+      name: DRAWING_TOOL_NAME,
+      description: DRAWING_TOOL_DESCRIPTION,
+      parameters: DRAWING_TOOL_SCHEMA as unknown as Record<string, unknown>,
+    },
+  }
 }
 
 export function buildOpenAITemplateTool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
@@ -255,7 +267,7 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
     for (const t of orphanTexts) parts.push({ type: 'text', text: t })
     for (const p of m.content) {
       if (p.type === 'document') parts.push({ type: 'text', text: documentPrompt(p) })
-      if (p.type === 'reference') parts.push({ type: 'text', text: p.text })
+      if (p.type === 'reference' || p.type === 'context') parts.push({ type: 'text', text: p.text })
     }
     for (const p of m.content) {
       if (p.type === 'text' && p.text.trim()) parts.push({ type: 'text', text: p.text })
@@ -301,7 +313,9 @@ export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreate
   }
   if (o.streamUsage) params.stream_options = { include_usage: true }
   if (o.tools) {
-    params.tools = o.ai.templates ? [buildOpenAITool(o.kind, o.strict), buildOpenAITemplateTool(o.kind, o.strict)] : [buildOpenAITool(o.kind, o.strict)]
+    params.tools = o.ai.templates
+      ? [buildOpenAITool(o.kind, o.strict), buildOpenAITemplateTool(o.kind, o.strict), buildOpenAIDrawingTool()]
+      : [buildOpenAITool(o.kind, o.strict), buildOpenAIDrawingTool()]
     // After a text-only design answer the renderer nudges the model; force the tool on that turn.
     if (o.forceTool ?? isToolNudge(o.messages)) params.tool_choice = 'required'
   }

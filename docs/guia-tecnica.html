@@ -117,6 +117,7 @@ ol.flow .where { display: block; font-size: 12.5px; color: var(--text-3); margin
     <a class="l2" href="#flujo-vuelta">CATIA → CIMA → CATIA</a>
     <a class="l2" href="#flujo-docs">Documentos adjuntos</a>
     <a class="l2" href="#flujo-ref">Geometría de referencia</a>
+    <a class="l2" href="#flujo-plano">Planos 2D y anotaciones 3D</a>
     <a href="#ficheros">5. Carpetas y ficheros</a>
     <a class="l2" href="#f-raiz">Raíz del proyecto</a>
     <a class="l2" href="#f-shared">src/shared</a>
@@ -346,6 +347,31 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
   <span class="where">worker · <code>src/kernel/audit.ts</code> (<code>referenceFindings</code>)</span></li>
 </ol>
 
+<h3 id="flujo-plano">4.6 Planos 2D y anotaciones 3D</h3>
+<p>Una sola descripción del plano alimenta tres salidas: el plano de la pestaña Plano (SVG/PDF), el CATDrawing nativo y
+las anotaciones 3D (en el visor y como FTA en CATIA).</p>
+<ol class="flow">
+  <li>A partir del modelo se deducen las <em>anotaciones</em>: medidas generales, taladros (número, diámetro, profundidad,
+  avellanado, abocardado, rosca, círculo de taladros), diámetros de perfiles circulares, escalones de ejes y notas.
+  <span class="where">shared · <code>drawing/annotate.ts</code></span></li>
+  <li>El worker proyecta la pieza en cada vista con eliminación de líneas ocultas (HLR de OpenCascade): alzado, planta,
+  perfil e isométrica, más las secciones (corte + caras de corte para el rayado).
+  <span class="where">worker · <code>src/kernel/drawing.ts</code></span></li>
+  <li>El compositor elige formato y escala (A4/A3 a 1:1 si cabe, después formatos mayores), coloca las vistas en
+  proyección europea o americana, sitúa cotas y llamadas sin solaparlas y dibuja marco, cajetín, notas y lista de piezas.
+  Devuelve el SVG y un <em>layout</em> con las mismas posiciones.
+  <span class="where">shared · <code>drawing/compose.ts</code>, <code>drawing/views.ts</code></span></li>
+  <li>La pestaña Plano muestra el SVG; PDF lo imprime una ventana oculta al tamaño exacto del formato.
+  <span class="where">renderer · <code>components/DrawingTab.tsx</code>, <code>store/drawing.ts</code> · main · <code>files.ts</code> (<code>exportDrawingPdf</code>)</span></li>
+  <li>«Crear plano en CATIA» convierte el layout en un script: vistas con <code>DefineFrontView</code>/<code>DefineIsometricView</code>
+  y los mismos vectores, escala y origen, secciones con <code>DefineSectionView</code>, llamadas, notas, cajetín y, opcionalmente,
+  «Generar cotas» de CATIA. «Anotaciones 3D» crea un conjunto FTA con cotas y llamadas sobre las caras de la pieza.
+  <span class="where">main · <code>catia/drawing-script.ts</code>, <code>catia/index.ts</code></span></li>
+  <li>El asistente puede cambiar el plano con la herramienta <code>set_drawing</code> (formato, escala, vistas, secciones, notas,
+  tolerancia general, cajetín); recibe las opciones ya cambiadas como bloque <code>&lt;plano_actual&gt;</code>.
+  <span class="where">shared · <code>drawing/tool.ts</code> · renderer · <code>store/chat.ts</code></span></li>
+</ol>
+
 <!-- ===================================================================== -->
 <h2 id="ficheros">5. Carpetas y ficheros</h2>
 <p>Recorrido por todo lo que está en el repositorio. Lo que no aparece (<code>node_modules/</code>, <code>out/</code>,
@@ -380,6 +406,10 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>ai/documents.ts</td><td>Documentos de requisitos: extensiones admitidas, límite de tamaño, normalización y recorte del texto, bloque <code>&lt;documento_requisitos&gt;</code>.</td></tr>
 <tr><td>catia/types.ts</td><td>Contratos del conector CATIA: opciones de envío, eventos del script, resultado de un trabajo, estado, inspección e importación.</td></tr>
 <tr><td>catia/roundtrip.ts</td><td>Ida y vuelta con CATIA: trocear/recomponer el JSON, interpretar valores de CATIA ("25mm"), aplicar valores cambiados y <code>structureKey()</code>.</td></tr>
+<tr><td>drawing/types.ts · views.ts</td><td>Contrato del plano (opciones, anotaciones, geometría de vistas, layout), formatos y escalas normalizados y orientación de cada vista en 1.er y 3.er diedro.</td></tr>
+<tr><td>drawing/annotate.ts</td><td>Anotaciones automáticas deducidas del modelo (medidas generales, taladros, diámetros, ejes escalonados, notas).</td></tr>
+<tr><td>drawing/compose.ts</td><td>Compone la hoja: formato y escala, colocación de vistas, cotas, llamadas, ejes, secciones, notas, cajetín y lista de piezas. Devuelve SVG y layout.</td></tr>
+<tr><td>drawing/tool.ts</td><td>Herramienta <code>set_drawing</code> del asistente: esquema, validación y contexto <code>&lt;plano_actual&gt;</code>.</td></tr>
 <tr><td>reference.ts</td><td>Tipos del resumen de la geometría de referencia y el bloque de texto <code>&lt;geometria_referencia&gt;</code> que recibe la IA.</td></tr>
 <tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
 <tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
@@ -391,6 +421,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Fichero</th><th>Qué hace</th></tr>
 <tr><td>builder.ts</td><td>Convierte el modelo CIMA en sólidos de OpenCascade operación a operación, con estado por operación (ok / error), variación de volumen y nº de sólidos. Exporta STEP.</td></tr>
+<tr><td>drawing.ts</td><td>Vistas del plano con eliminación de líneas ocultas (HLR), secciones con caras de corte para el rayado, longitud real de los taladros pasantes y lista de piezas.</td></tr>
 <tr><td>reference.ts</td><td>Lee un STEP como geometría de referencia y la analiza: caja, taladros, cilindros salientes y caras planas principales.</td></tr>
 <tr><td>audit.ts</td><td>Auditoría tras construir: requisitos del usuario frente al modelo y comprobaciones geométricas (sólidos sueltos, operaciones sin efecto, interferencias y piezas flotando en ensamblajes, e interferencia con la geometría de referencia).</td></tr>
 </table></div>
@@ -415,6 +446,7 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>catia/index.ts</td><td>Servicio CATIA: estado, generar script, enviar (bloquea si CATIA no está activo), cancelar, inspeccionar, importar y escribir parámetros.</td></tr>
 <tr><td>catia/generator.ts</td><td><strong>Traductor modelo → VBScript.</strong> Parámetros y fórmulas, bocetos con ejes explícitos, cada tipo de operación, patrones, ensamblajes, colores, modelos de inicio, guardado y reconstrucción en el documento abierto.</td></tr>
 <tr><td>catia/vbs-runtime.ts</td><td>Librería VBScript que se incrusta en cada script: registro de eventos, parámetros, fórmulas, búsqueda topológica, medición, redondeos con varios métodos de referencia, colores, guardar y limpiar el modelo CIMA.</td></tr>
+<tr><td>catia/drawing-script.ts</td><td>Scripts del plano nativo (CATDrawing: vistas, secciones, llamadas, notas, cajetín, lista de piezas, «Generar cotas») y de las anotaciones 3D FTA.</td></tr>
 <tr><td>catia/aux-scripts.ts</td><td>Scripts pequeños: estado de la sesión, lectura de parámetros del documento activo, escritura de parámetros.</td></tr>
 <tr><td>catia/runner.ts</td><td>Ejecuta un <code>.vbs</code> con <code>cscript.exe</code> (UTF-16), lee la salida línea a línea y gestiona cancelación y tiempo máximo.</td></tr>
 <tr><td>catia/caption.ts · session-title.ts</td><td>Leen el título de la ventana de CATIA y sacan programa, departamento y usuario.</td></tr>
@@ -434,6 +466,9 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>store/model.ts</td><td>Estado del modelo: modelo actual, overrides, historial de versiones, resultado de construcción, selección y proyecto.</td></tr>
 <tr><td>store/chat.ts</td><td>Conversación y <strong>bucle del agente</strong>: enviar, recibir streaming, aplicar modelos, reparar automáticamente, avisos.</td></tr>
 <tr><td>store/catia.ts</td><td>Estado de CATIA, modelos de inicio, trabajos de envío con su registro, importación y actualización en CATIA.</td></tr>
+<tr><td>store/drawing.ts</td><td>Opciones del plano (se guardan con el proyecto), hoja compuesta actual y acciones «Crear plano» y «Anotaciones 3D» en CATIA.</td></tr>
+<tr><td>components/DrawingTab.tsx</td><td>Pestaña Plano: vista previa, ampliación con zoom, PDF/SVG, opciones sencillas, cajetín y notas, y botones de CATIA.</td></tr>
+<tr><td>components/showcase/</td><td>Animaciones de presentación de la ayuda («Qué puede hacer CIMA»).</td></tr>
 <tr><td>store/reference.ts</td><td>Geometría de referencia cargada (de CATIA o de un STEP): nombre, resumen, malla y visibilidad.</td></tr>
 <tr><td>store/settings.ts · store/ui.ts</td><td>Copia de los ajustes (sin secretos) y estado de interfaz (pestaña activa, anchos, avisos, diálogos).</td></tr>
 <tr><td>components/TopBar.tsx</td><td>Barra superior: proyecto, nuevo/abrir/guardar, plantillas, exportar, logo, ayuda y ajustes.</td></tr>
@@ -471,6 +506,8 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>catia-generator.test.ts</td><td>Contenido de los scripts generados.</td></tr>
 <tr><td>catia-mock-run.test.ts + fixtures/mock-catia.js</td><td>Ejecuta de verdad los scripts con <code>cscript</code> contra un <strong>CATIA simulado</strong> en JScript: detecta errores de VBScript, argumentos mal pasados, ejes no ortonormales… Incluye la ida y vuelta y la reconstrucción en el documento.</td></tr>
 <tr><td>sheet-metal.test.ts</td><td>Reglas de chapa y modelos de inicio ASD.</td></tr>
+<tr><td>drawing.test.ts · drawing-tool.test.ts</td><td>Planos de todos los ejemplos (vistas dentro del marco, formato y escala, llamadas, secciones, lista de piezas, proyección) y herramienta <code>set_drawing</code>.</td></tr>
+<tr><td>catia-drawing-run.test.ts</td><td>Ejecuta los scripts de plano y de anotaciones FTA contra el CATIA simulado.</td></tr>
 <tr><td>reference.test.ts</td><td>Lectura de un STEP como referencia (taladros, redondeos descartados), texto para la IA, interferencia en la auditoría y script de exportación.</td></tr>
 <tr><td>documents.test.ts + fixtures/docs/</td><td>Extracción de txt, Word y PDF y su envío a la IA.</td></tr>
 <tr><td>local-support.test.ts</td><td>Proxy, certificado, logs, modelos de inicio y título de la ventana de CATIA.</td></tr>
@@ -497,8 +534,8 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
 <tr><td>app</td><td><code>info</code>, <code>openExternal</code>, <code>showItemInFolder</code>, <code>openLogsFolder</code>, <code>clientLog</code></td></tr>
 <tr><td>settings</td><td><code>get</code>, <code>update</code>, <code>setApiKey</code>, <code>chooseDirectory</code></td></tr>
 <tr><td>ai</td><td><code>chat</code>, <code>cancel</code>, <code>onEvent</code> (streaming), <code>testProvider</code></td></tr>
-<tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>exportReference</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
-<tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code>, <code>openReferenceStep</code></td></tr>
+<tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>exportReference</code>, <code>createDrawing</code>, <code>createAnnotations</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
+<tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code>, <code>openReferenceStep</code>, <code>exportDrawingPdf</code></td></tr>
 </table></div>
 <p class="note">Para añadir un método nuevo hay que tocar <strong>cuatro sitios</strong>: el tipo en <code>shared/ipc.ts</code> (y su canal en
 <code>IPC_CHANNELS</code>), el preload, el <code>ipcMain.handle</code> en <code>main/ipc.ts</code> y la simulación de <code>renderer/src/lib/bridge.ts</code>.

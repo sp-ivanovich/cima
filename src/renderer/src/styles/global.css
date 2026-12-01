@@ -3687,3 +3687,215 @@ input[type='number'].num-input::-webkit-outer-spin-button {
   background: var(--bg-3);
   color: var(--text-2);
 }
+
+/* ----------------------------------------------------------------- drawing (Plano tab) */
+
+.drawing-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.drawing-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: #fff;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.drawing-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.drawing-preview.working img {
+  opacity: 0.55;
+}
+.drawing-placeholder {
+  aspect-ratio: 1.414;
+  display: grid;
+  place-items: center;
+  color: #6b7280;
+  font-size: 12px;
+}
+.drawing-busy {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 17, 21, 0.78);
+  color: #fff;
+  font-size: 11px;
+}
+.drawing-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.hint-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-radius: var(--r);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.hint-card > .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.hint-card em {
+  font-style: normal;
+  color: var(--text);
+}
+.view-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 6px;
+}
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggle-chip.on {
+  border-color: var(--accent-line, rgba(76, 141, 255, 0.5));
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.drawing-tab .checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.drawing-tab textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+}
+.drawing-catia {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tab-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 28px 16px;
+  color: var(--text-2);
+}
+.tab-empty > .icon {
+  color: var(--accent);
+}
+.sheet-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10, 11, 14, 0.94);
+}
+.sheet-viewer-bar {
+  background: var(--bg-1, #111318);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--text);
+}
+.sheet-viewer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+  cursor: grab;
+}
+.sheet-viewer-body:active {
+  cursor: grabbing;
+}
+.sheet-viewer-body img {
+  display: block;
+  margin: 0 auto;
+  max-width: none;
+  background: #fff;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  user-select: none;
+}
+
+/* ----------------------------------------------------------------- 3D annotations over the viewer */
+
+.anno-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+.anno-layer.hidden {
+  display: none;
+}
+.anno-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.anno-leader,
+.anno-dim {
+  fill: none;
+  stroke: #ff5fa2;
+  stroke-width: 1.2;
+}
+.anno-dot {
+  fill: #ff5fa2;
+}
+.anno-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: pre;
+  font: 600 11px/1.3 var(--mono-font, ui-monospace, Consolas, monospace);
+  color: #fff;
+  background: rgba(20, 10, 18, 0.82);
+  border: 1px solid rgba(255, 95, 162, 0.75);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.anno-label.dim {
+  padding: 1px 5px;
+}
+.viewport.light .anno-label {
+  color: #1b2130;
+  background: rgba(255, 255, 255, 0.9);
+}

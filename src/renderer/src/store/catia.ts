@@ -70,6 +70,8 @@ interface CatiaState {
   setStartModelName(name: string): void
   refresh(): Promise<void>
   push(opts?: { inPlace?: boolean }): Promise<boolean>
+  /** Runs another CATIA job (drawing, 3D annotations) with the same log, status and cancel handling. */
+  runJob(startText: string, okText: string, run: (jobId: string) => Promise<CatiaJobResult>): Promise<boolean>
   importModel(): Promise<void>
   /** Sends the current model back to the document it was imported from. */
   updateInCatia(): Promise<void>
@@ -158,6 +160,36 @@ export const useCatia = create<CatiaState>((set, get) => {
       } finally {
         set({ jobId: null })
         void get().refresh()
+      }
+      return ok
+    },
+
+    async runJob(startText, okText, run) {
+      if (get().jobId) return false
+      if (!get().status?.running) {
+        toast('warning', 'CATIA no está activo: abre CATIA y pulsa Actualizar.')
+        return false
+      }
+      const jobId = uid('job')
+      set({ jobId, log: [], result: null, jobError: null })
+      log('info', startText)
+      let ok = false
+      try {
+        const result = await run(jobId)
+        set({ result })
+        ok = result.ok
+        if (result.cancelled) log('warn', 'Trabajo cancelado.')
+        else if (result.timedOut) log('error', 'Tiempo de espera agotado.')
+        else log(result.ok ? 'ok' : 'error', result.ok ? `Completado en ${(result.durationMs / 1000).toFixed(1)} s` : 'Terminado con errores.')
+        if (result.ok) toast('success', okText)
+        else if (!result.cancelled) toast('error', 'CATIA terminó con errores. Revisa el registro en la pestaña CATIA.')
+      } catch (e) {
+        const msg = errorText(e)
+        set({ jobError: msg })
+        log('error', msg)
+        toast('error', msg)
+      } finally {
+        set({ jobId: null })
       }
       return ok
     },

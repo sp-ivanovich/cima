@@ -16,6 +16,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   { id: 'prompts', title: 'Escribir buenos prompts' },
   { id: 'parametros', title: 'Parámetros y versiones' },
   { id: 'plantillas', title: 'Plantillas y auditoría' },
+  { id: 'planos', title: 'Planos y anotaciones 3D' },
   { id: 'catia', title: 'Conector CATIA' },
   { id: 'proveedores', title: 'Proveedores de IA y claves' },
   { id: 'exportar', title: 'Exportar' },
@@ -45,6 +46,11 @@ export const STEPS = [
     title: 'Envía a CATIA',
     text: 'Con un clic CIMA crea el Part o el Product en CATIA con parámetros, fórmulas y operaciones de Part Design editables.',
   },
+  {
+    icon: 'sheet',
+    title: 'Documenta',
+    text: 'La pestaña Plano tiene el plano 2D automático (vistas, cotas, taladros, cajetín) para PDF o CATIA, y las anotaciones 3D.',
+  },
 ]
 
 export const CAPABILITIES = [
@@ -63,7 +69,17 @@ export const CAPABILITIES = [
     title: 'Documentos de requisitos',
     text: 'Adjunta (o arrastra) un txt, Word .docx o PDF con requisitos de diseño: CIMA extrae el texto en tu equipo y la IA los aplica y cita. Los PDF escaneados sin texto no se pueden leer.',
   },
-  { icon: 'export', title: 'Exportación', text: 'STEP y STL sin CATIA, macros de CATIA (.catvbs) y scripts VBS, y el modelo en JSON.' },
+  {
+    icon: 'sheet',
+    title: 'Planos 2D automáticos',
+    text: 'Pestaña **Plano**: vistas en proyección europea o americana, cotas generales, llamadas de taladros, diámetros, secciones, notas y cajetín. PDF, SVG o CATDrawing en CATIA.',
+  },
+  {
+    icon: 'tag',
+    title: 'Anotaciones 3D',
+    text: 'Las mismas cotas y llamadas sobre el modelo 3D (botón de etiqueta del visor) y como anotaciones FTA en la pieza de CATIA.',
+  },
+  { icon: 'export', title: 'Exportación', text: 'STEP y STL sin CATIA, plano en PDF o SVG, macros de CATIA (.catvbs) y scripts VBS, y el modelo en JSON.' },
 ]
 
 export interface PromptExample {
@@ -87,6 +103,8 @@ export const PROMPT_EXAMPLES: PromptExample[] = [
   { label: 'Placa y columnas', text: 'Ensamblaje de dos placas de 200x140x10 mm unidas por cuatro columnas de Ø20 mm y 120 mm de alto situadas a 20 mm de los bordes.' },
   { label: 'Editar: pared', text: 'Haz la pared de 3 mm.' },
   { label: 'Editar: taladros', text: 'Pon 8 taladros en lugar de 6 y aumenta su diámetro a 14 mm.' },
+  { label: 'Plano: sección', text: 'En el plano, dibuja el alzado en sección A-A por el centro y añade la nota «Anodizado duro negro».' },
+  { label: 'Plano: cajetín', text: 'Pon en el plano material 7075-T6, tolerancia general ISO 2768-fH y número de plano DRW-0042.' },
 ]
 
 export const PARAMS_TEXT = [
@@ -110,9 +128,41 @@ export const TEMPLATES_TEXT = {
   toggle: 'Ambas funciones se activan o desactivan en **Ajustes › Opciones de IA**.',
 }
 
+/** "Planos y anotaciones 3D" section. */
+export const DRAWING_TEXT = {
+  intro:
+    'Cada modelo tiene su **plano 2D automático** en la pestaña **Plano**: no hay que configurar nada. CIMA elige formato y escala, coloca las vistas y acota a partir del propio modelo paramétrico.',
+  what: [
+    '**Vistas**: alzado, planta, perfil e isométrica en proyección europea (1.er diedro, ISO E) o americana, con líneas ocultas, ejes y centros.',
+    '**Cotas automáticas**: medidas generales, posición de los taladros, llamadas de taladro (`4× Ø9 pasante`, avellanados `⌵`, abocardados `⌴`, roscas), diámetros, escalones de ejes y círculos de taladros.',
+    '**Notas** con las tolerancias generales, radios y chaflanes no indicados, espesor de pared o de chapa, y las tuyas.',
+    '**Cajetín** con título, nº de plano, material, autor (tu usuario de CATIA), fecha, escala, formato y símbolo de proyección. En ensamblajes, **lista de piezas**.',
+  ],
+  use: [
+    '**Ampliar** abre el plano a pantalla completa (rueda con Ctrl para zoom, arrastra para moverte). **PDF** y **SVG** lo guardan a tamaño real del formato.',
+    'Lo básico se cambia en la propia pestaña: formato, escala, proyección, vistas, sección A-A, cajetín y notas. **Restablecer el plano automático** vuelve a los valores por defecto.',
+    'Para todo lo demás, **pídeselo al asistente** con tus palabras: «añade una sección por los taladros», «tolerancia general ISO 2768-fH», «el material es 7075-T6». El plano se actualiza solo.',
+    'Las opciones del plano se guardan con el proyecto.',
+  ],
+  annotations: [
+    'El botón de **etiqueta** del visor muestra sobre el modelo 3D las mismas cotas y llamadas que lleva el plano.',
+    'En CATIA, **Anotaciones 3D (FTA)** las crea en la pieza activa: cotas entre caras extremas, diámetros de taladro como cotas semánticas, llamadas de taladro y notas generales, en un conjunto de anotaciones ISO.',
+  ],
+  catia: [
+    '**Crear plano en CATIA** genera un CATDrawing nuevo de la pieza o el producto **activo** (normalmente el que acabas de enviar): las mismas vistas, escala, sección, llamadas, notas y cajetín. Con una **plantilla de plano** del programa (`.CATDrawing` del catálogo MODLOCAL) se usa su cajetín.',
+    '**Cotas asociativas de CATIA** ejecuta «Generar cotas» de CATIA: cotas ligadas al 3D a partir de las operaciones.',
+    'El registro de la pestaña CATIA muestra el resultado de cada vista y anotación.',
+  ],
+  limits: [
+    'Las cotas del plano de CIMA (PDF/SVG) se recalculan con cada versión del modelo; en el CATDrawing, las vistas son asociativas y las llamadas son textos con línea de referencia.',
+    'Las anotaciones 3D se crean pieza a pieza (en ensamblajes, elige la pieza en «Dibujar»).',
+    'En 3DEXPERIENCE el plano y las anotaciones usan la misma API que V5 y están pendientes de validar en vuestra versión.',
+  ],
+}
+
 export const CATIA_TEXT = {
   intro:
-    'CIMA genera un script que CATIA ejecuta por automatización COM (solo Windows). El resultado es un documento **nuevo**: tu documento activo no se modifica.',
+    'CIMA genera un script que CATIA ejecuta por automatización COM (solo Windows) sobre la **sesión abierta**. «Enviar a CATIA» crea un documento **nuevo**; «Actualizar en CATIA», el plano y las anotaciones 3D trabajan sobre el **documento activo**.',
   targets: [
     { title: 'CATIA V5', text: 'Crea un **CATPart** (o un **CATProduct** con sus piezas para ensamblajes) con parámetros de usuario, fórmulas y operaciones de Part Design. Puede guardar los archivos y exportar STEP.' },
     { title: '3DEXPERIENCE', text: 'Crea una **3D Shape** por pieza con parámetros y operaciones nativas. Los ensamblajes todavía no se crean como Physical Product.' },
@@ -122,6 +172,7 @@ export const CATIA_TEXT = {
     'Opciones: destino (automático, V5 o 3DEXPERIENCE), crear parámetros, fórmulas, colores, carpeta de guardado y STEP. CIMA siempre trabaja sobre la sesión de CATIA abierta.',
     '**Modelo de inicio**: en lugar de un documento vacío, CIMA puede partir de una plantilla local tuya (`.CATPart` para piezas, `.CATProduct` para ensamblajes) con sus tablas y geometrical sets. El desplegable se rellena con las plantillas del **catálogo automático** del programa (línea `Mmaterial;…` de su `DLNames` de MODLOCAL) filtrando por naturaleza del modelo. Al elegir plantilla puedes poner el **nombre que quieras** al Part/Product resultante (PartNumber y nombre de archivo al guardar). Sin plantilla elegida se crea un documento vacío; sin acceso a MODLOCAL/DLNames o a la carpeta de red no hay plantillas y, si la plantilla no abre al generar, el trabajo falla con un error claro.',
     '**Leer documento activo** lista los parámetros del documento abierto; **Enviar valores** actualiza los que tienen el mismo nombre que los parámetros de CIMA.',
+    '**Importar a CIMA** recupera un modelo que creó CIMA (con los valores cambiados en CATIA); pide los cambios al asistente y **Actualizar en CATIA** los aplica en el mismo documento.',
     '**Exportar macro** guarda el script como `.catvbs` (macro VBScript: en CATIA, Herramientas › Macro › Macros › bibliotecas VBScript › `CATMain`) o `.vbs` (se ejecuta con cscript con CATIA abierto).',
     'Si CATIA se ejecuta como administrador, abre también CIMA como administrador.',
   ],
@@ -137,6 +188,7 @@ export const CATIA_TEXT = {
     'Los patrones se crean como copias individuales (desenrollados).',
     'Los redondeos y chaflanes dependen de la búsqueda de aristas por topología y pueden fallar en geometrías complejas.',
     'En 3DEXPERIENCE se crean 3D Shapes sueltas, sin ensamblaje.',
+    'Plano y anotaciones 3D en 3DEXPERIENCE: pendientes de validar en vuestra versión.',
   ],
 }
 
@@ -155,6 +207,7 @@ export const KEYS_NOTE = 'Las claves API se guardan cifradas en este equipo y nu
 export const EXPORTS = [
   { format: 'STEP (.step)', text: 'Sólido exacto para cualquier CAD. No necesita CATIA.' },
   { format: 'STL (.stl)', text: 'Malla triangulada para impresión 3D o visualización.' },
+  { format: 'Plano (.pdf / .svg)', text: 'Plano 2D automático a tamaño real del formato (pestaña Plano).' },
   { format: 'Macro (.catvbs / .vbs)', text: 'Script que reconstruye el modelo en CATIA en otro equipo.' },
   { format: 'Modelo (.json)', text: 'El modelo paramétrico CIMA con los valores actuales.' },
   { format: 'Proyecto (.cima)', text: 'Modelo, versiones y conversación completa (Guardar / Abrir).' },
@@ -185,7 +238,15 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Incluye chapa / Aerospace Sheet Metal?',
-    a: 'Todavía no: CIMA modela sólidos de Part Design. Una chapa se puede aproximar como sólido de espesor constante con pads y redondeos, pero no se crean operaciones de Sheet Metal / Aerospace Sheet Metal Design ni desarrollos planos. Está previsto como ampliación.',
+    a: 'En parte: si pides una pieza de chapa, CIMA la modela como sólido de espesor constante (espesor y radio de plegado como parámetros) y en CATIA V5 la crea dentro del **modelo de inicio ASD** del programa, que lleva la tabla de chapa. Las operaciones propias de Aerospace Sheet Metal (Web, Flange, Joggle) y el desarrollo plano no tienen API de automatización pública.',
+  },
+  {
+    q: '¿Cómo saco el plano 2D?',
+    a: 'Pestaña **Plano**: ya está hecho. Expórtalo en **PDF** o **SVG**, o con CATIA abierto pulsa **Crear plano en CATIA**. Para cambiarlo, usa las opciones de la pestaña o pídeselo al asistente.',
+  },
+  {
+    q: '¿Las cotas del plano son asociativas?',
+    a: 'En el plano de CIMA se recalculan solas con cada versión del modelo. En CATIA las vistas son asociativas y, con **Cotas asociativas de CATIA**, también las cotas que CATIA genera desde el 3D; las llamadas de taladro y las notas son textos.',
   },
   {
     q: '¿Mis datos salen del equipo?',

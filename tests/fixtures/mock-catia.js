@@ -2,7 +2,10 @@
 // under cscript. It records what the script does and validates argument shapes. Out-parameter
 // measurement methods are not mockable from JScript: they throw, so topology-based features
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
-var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null };
+var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
+  views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0 };
+// FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
+function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
 
 function mockProblem(msg) { MOCK.problems.push(msg); }
 function toArr(a) { try { return new VBArray(a).toArray(); } catch (e) { return null; } }
@@ -139,6 +142,15 @@ function newPart(doc) {
     return obj({});
   };
   part.Relations = rel;
+  var asets = obj({ Count: 0 });
+  var setList = [];
+  asets.AddInAProduct = function (prod, std) { if (!prod || std !== 'ISO') mockProblem('AddInAProduct(product, "ISO")'); var s = newAnnotationSet(); setList.push(s); asets.Count = setList.length; return s; };
+  asets.Item = function (i) { return setList[i - 1]; };
+  part.AnnotationSets = asets;
+  var us = obj({});
+  us.Generate = function (ref) { if (!ref) mockProblem('UserSurfaces.Generate(null)'); return obj({ __us: true }); };
+  us.MakeUserSurfaceNode = function (a, b) { if (!a || !b) mockProblem('MakeUserSurfaceNode'); return obj({ __us: true }); };
+  part.UserSurfaces = us;
   var hbs = obj({ Count: 0 });
   hbs.Item = function (i) { return obj({ Name: 'x' }); };
   hbs.Add = function () { var hb = obj({ Name: '' }); hb.AppendHybridShape = function () {}; return hb; };
@@ -150,7 +162,7 @@ function newSelection() {
   var s = obj({ Count: 0 });
   s.Clear = function () { s.Count = 0; };
   s.Add = function () {};
-  s.Search = function (q) { s.Count = 0; };
+  s.Search = function (q) { s.Count = (MOCK.faceRadius > 0 && String(q).indexOf('Face') >= 0) ? 2 : 0; };
   s.Delete = function () { mockProblem('a feature was deleted after a failed update'); };
   s.Item = function (i) { return obj({ Reference: obj({ __ref: true }), Value: obj({}) }); };
   s.VisProperties = obj({});
@@ -162,6 +174,12 @@ function newSelection() {
 function newSpa() {
   var spa = obj({});
   spa.GetMeasurable = function (ref) {
+    if (MOCK.faceRadius > 0) {
+      var cyl = obj({ Radius: MOCK.faceRadius, Volume: MOCK.volume });
+      cyl.GetCOG = function () { throw new Error('out-params not mockable'); };
+      cyl.GetPlane = function () { throw new Error('not a plane'); };
+      return cyl;
+    }
     var m = obj({ Volume: MOCK.volume, Length: 1 });
     m.GetCOG = function () { throw new Error('out-params not mockable'); };
     m.GetPointsOnCurve = function () { throw new Error('out-params not mockable'); };
@@ -215,12 +233,116 @@ function newDocument(kind) {
   return d;
 }
 
+function checkPlaneVectors(name, a) {
+  if (a.length !== 6) { mockProblem(name + ' expects 6 args'); return; }
+  var u = [a[0], a[1], a[2]], w = [a[3], a[4], a[5]];
+  var dot = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+  var lu = Math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+  var lw = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+  if (Math.abs(dot) > 1e-6 || Math.abs(lu - 1) > 1e-6 || Math.abs(lw - 1) > 1e-6) mockProblem(name + ': vectors not orthonormal');
+}
+
+function newDrawingView(name) {
+  var v = obj({ Name: name, Scale: 1, xAxisData: 0, yAxisData: 0, X: 0, Y: 0 });
+  var gb = obj({ Document: null, defined: false });
+  gb.DefineFrontView = function () { checkPlaneVectors('DefineFrontView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; };
+  gb.DefineIsometricView = function () { checkPlaneVectors('DefineIsometricView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; };
+  gb.DefineSectionView = function (prof, type, profType, side, parent) {
+    var p = toArr(prof);
+    if (!p || p.length < 4 || p.length % 2) mockProblem('DefineSectionView profile');
+    if (type !== 'SectionView' && type !== 'SectionCut') mockProblem('DefineSectionView type ' + type);
+    if (profType !== 'Offset' && profType !== 'Aligned') mockProblem('DefineSectionView profile type ' + profType);
+    if (side !== 0 && side !== 1) mockProblem('DefineSectionView side ' + side);
+    if (!parent || !parent.defined) mockProblem('DefineSectionView without a defined parent view');
+    gb.defined = true;
+  };
+  gb.Update = function () { if (!gb.defined) mockProblem('Update of undefined view ' + name); };
+  v.GenerativeBehavior = gb;
+  v.Activate = function () {};
+  var texts = obj({});
+  texts.Add = function (t, x, y) {
+    if (arguments.length !== 3 || typeof t !== 'string' || typeof x !== 'number' || typeof y !== 'number') mockProblem('Texts.Add(text, x, y)');
+    MOCK.texts++;
+    var tx = obj({ Text: t });
+    tx.SetFontSize = function (a, b, c) { if (arguments.length !== 3) mockProblem('SetFontSize expects 3 args'); };
+    var lds = obj({});
+    lds.Add = function (x2, y2) { if (arguments.length !== 2) mockProblem('Leaders.Add expects 2 args'); MOCK.leaders++; return obj({}); };
+    tx.Leaders = lds;
+    return tx;
+  };
+  v.Texts = texts;
+  var f2 = obj({});
+  f2.CreateLine = function (a, b, c, d) { if (arguments.length !== 4) mockProblem('Factory2D.CreateLine expects 4 args'); MOCK.lines2d++; return obj({}); };
+  v.Factory2D = f2;
+  var tables = obj({});
+  tables.Add = function (x, y, r, c, rh, cw) {
+    if (arguments.length !== 6) mockProblem('Tables.Add expects 6 args');
+    MOCK.tables++;
+    var t = obj({});
+    t.SetCellString = function (rr, cc, s) { if (arguments.length !== 3 || rr < 1 || cc < 1 || rr > r || cc > c) mockProblem('SetCellString(' + rr + ',' + cc + ')'); };
+    t.SetColumnSize = function (cc, w) { if (arguments.length !== 2) mockProblem('SetColumnSize'); };
+    return t;
+  };
+  v.Tables = tables;
+  return v;
+}
+
+function newDrawing() {
+  docCount++;
+  var d = obj({ Name: 'Drawing' + docCount });
+  var sheet = obj({ PaperSize: 2, w: 1189, h: 841 });
+  sheet.SetPaperWidth = function (w) { if (sheet.PaperSize !== 13) mockProblem('SetPaperWidth without user paper size'); sheet.w = w; };
+  sheet.SetPaperHeight = function (h) { if (sheet.PaperSize !== 13) mockProblem('SetPaperHeight without user paper size'); sheet.h = h; };
+  sheet.GetPaperWidth = function () { return sheet.w; };
+  sheet.GetPaperHeight = function () { return sheet.h; };
+  sheet.GenerateDimensions = function () { MOCK.genDims++; };
+  sheet.Update = function () {};
+  var list = [newDrawingView('Main View'), newDrawingView('Background View')];
+  var views = obj({ Count: 2 });
+  views.Add = function (name) { var v = newDrawingView(name); list.push(v); views.Count = list.length; MOCK.views.push(name); return v; };
+  views.Item = function (i) { return list[i - 1]; };
+  sheet.Views = views;
+  var sheets = obj({ Count: 1, ActiveSheet: sheet });
+  sheets.Item = function () { return sheet; };
+  d.Sheets = sheets;
+  MOCK.lastDrawing = d;
+  return d;
+}
+
+function newAnnotationSet() {
+  var set = obj({ Name: 'Set', ActiveView: null });
+  var annotation = function () {
+    MOCK.annotations++;
+    var a = obj({});
+    var d2 = obj({ Text: '' });
+    var t = obj({ Text: '' });
+    t.Get2dAnnot = function () { return d2; };
+    a.Text = t;
+    a.ModifyVisu = function () {};
+    return a;
+  };
+  var fac = obj({});
+  fac.CreateEvoluateText = function (us, x, y, z, lead) { if (arguments.length !== 5 || !us) mockProblem('CreateEvoluateText(us, x, y, z, leader)'); return annotation(); };
+  fac.CreateNonSemanticDimension = function (us, t, st) { if (arguments.length !== 3 || !us) mockProblem('CreateNonSemanticDimension(us, type, subtype)'); MOCK.ftaDims++; return annotation(); };
+  fac.CreateSemanticDimension = function (us, t, st) { if (arguments.length !== 3 || !us) mockProblem('CreateSemanticDimension(us, type, subtype)'); MOCK.ftaDims++; return annotation(); };
+  set.AnnotationFactory = fac;
+  set.AnnotationFactory2 = fac;
+  var vf = obj({});
+  vf.CreateView = function (ref, type) { if (!ref || !ref.__ref) mockProblem('TPSViewFactory.CreateView without plane reference'); if (type !== 1) mockProblem('TPS view type ' + type); return obj({}); };
+  set.TPSViewFactory = vf;
+  return set;
+}
+
 function MockCATIA() {
   var app = obj({ Name: 'CNEXT', RefreshDisplay: true, DisplayFileAlerts: true, Visible: true });
   app.SystemConfiguration = obj({ Version: 5, Release: 28, ServicePack: 3 });
   app.GetSessionService = function () { throw new Error('Object doesn\'t support this property or method'); };
   var docs = obj({});
-  docs.Add = function (kind) { if (kind !== 'Part' && kind !== 'Product') mockProblem('Documents.Add(' + kind + ')'); return newDocument(kind); };
+  docs.Add = function (kind) {
+    if (kind === 'Drawing') return newDrawing();
+    if (kind !== 'Part' && kind !== 'Product') mockProblem('Documents.Add(' + kind + ')');
+    return newDocument(kind);
+  };
   app.Documents = docs;
   // In-place rebuild works on the active document: a pre-existing part.
   app.ActiveDocument = newDocument('Part');
@@ -231,6 +353,8 @@ function MockReport() {
   WScript.StdOut.WriteLine('@@MOCK@@' + '{"sketches":' + MOCK.sketches + ',"features":' + MOCK.features.length +
     ',"formulas":' + MOCK.formulas.length + ',"params":' + MOCK.params.length + ',"saved":' + MOCK.saved.length +
     ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
+    ',"views":' + MOCK.views.length + ',"texts":' + MOCK.texts + ',"leaders":' + MOCK.leaders + ',"lines2d":' + MOCK.lines2d +
+    ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims +
     ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
   // CIMA model stored in the first document (chunks in creation order).
   var chunks = [], seen = {};

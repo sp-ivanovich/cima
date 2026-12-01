@@ -7,7 +7,7 @@ import { allowedStartModels, isSheetMetalModel, sheetMetalStartModelProblem } fr
 import { isCimaInternalParam, useCatia } from '../store/catia'
 import { useModel } from '../store/model'
 import { useSettings } from '../store/settings'
-import { toast } from '../store/ui'
+import { toast, useUi } from '../store/ui'
 import { cima } from '../lib/bridge'
 import { catiaOptions, exportAs } from '../lib/actions'
 import { errorText } from '../lib/labels'
@@ -696,6 +696,11 @@ export function CatiaTab() {
                     <Icon name="folder" size={12} /> {p}
                   </button>
                 ))}
+                {result.ok && model && (
+                  <button className="link-btn small" onClick={() => useUi.getState().setRightTab('drawing')}>
+                    <Icon name="sheet" size={12} /> Siguiente: plano 2D y anotaciones 3D →
+                  </button>
+                )}
               </div>
             </div>
           )}

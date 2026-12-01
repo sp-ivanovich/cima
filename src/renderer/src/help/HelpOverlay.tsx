@@ -4,6 +4,8 @@ import { Icon } from '../components/Icon'
 import { Markdown } from '../components/Markdown'
 import { cima } from '../lib/bridge'
 import { BRAND_TAGLINE } from '../branding/Brand'
+import { Showcase } from '../components/showcase/Showcase'
+import { DrawingHelpSection } from './DrawingHelp'
 import logoUrl from '../assets/logo.png'
 import {
   CAPABILITIES,
@@ -136,6 +138,8 @@ export function HelpOverlay() {
               <HeroArt />
             </section>
 
+            <Showcase />
+
             <section id="como-funciona">
               <h2>Cómo funciona</h2>
               <div className="steps">
@@ -216,6 +220,8 @@ export function HelpOverlay() {
                 <Markdown text={TEMPLATES_TEXT.toggle} />
               </div>
             </section>
+
+            <DrawingHelpSection />
 
             <section id="catia">
               <h2>Conector CATIA</h2>

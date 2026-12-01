@@ -3,6 +3,7 @@ import type { CadModel } from '@shared/model/schema'
 import type { ParamOverrides } from '@shared/model/evaluate'
 import type { AuditFinding, BuildResponse, KernelRequest, KernelResponse, PartMesh } from './protocol'
 import type { ReferenceSummary } from '@shared/reference'
+import type { DrawingGeometry, DrawingOptions } from '@shared/drawing/types'
 
 type Pending = { resolve: (v: KernelResponse) => void; reject: (e: Error) => void }
 /** Distributive Omit so each request variant keeps its own fields. */
@@ -69,6 +70,22 @@ class KernelClient {
     if (!r.ok) throw new Error(r.error)
     if (r.type !== 'loadReference') throw new Error('unexpected kernel response')
     return { summary: r.summary, mesh: r.mesh }
+  }
+
+  /** Views (hidden-line projections), annotations and parts list of the current model for the 2D drawing. */
+  async drawing(model: CadModel, overrides: ParamOverrides, options: DrawingOptions): Promise<DrawingGeometry> {
+    const r = await this.send({ type: 'drawing', model, overrides, options })
+    if (!r.ok) throw new Error(r.error)
+    if (r.type !== 'drawing') throw new Error('unexpected kernel response')
+    return r.geometry
+  }
+
+  /** Builds and meshes any model (e.g. an example for an animation) without affecting the current model's cache. */
+  async preview(model: CadModel): Promise<BuildResponse> {
+    const r = await this.send({ type: 'preview', model })
+    if (!r.ok) throw new Error(r.error)
+    if (r.type !== 'preview') throw new Error('unexpected kernel response')
+    return r.result
   }
 
   async clearReference(): Promise<void> {

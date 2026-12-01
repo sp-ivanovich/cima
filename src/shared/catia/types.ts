@@ -7,6 +7,7 @@
  */
 import type { CadModel } from '../model/schema'
 import type { ParamOverrides } from '../model/evaluate'
+import type { Annotation3D, DrawingLayout } from '../drawing/types'
 
 export type CatiaTarget = 'v5' | '3dx'
 
@@ -16,7 +17,7 @@ export interface CatiaStartModel {
   name: string
   /** Absolute path of the template file. */
   path: string
-  type: 'part' | 'product'
+  type: 'part' | 'product' | 'drawing'
 }
 
 export interface CatiaScriptOptions {
@@ -54,6 +55,25 @@ export interface CatiaPushRequest extends CatiaScriptRequest {
   jobId: string
   /** Kill cscript after this many milliseconds (default 10 minutes). */
   timeoutMs?: number
+}
+
+/** Native 2D drawing (CATDrawing) of the active CATIA document, from the CIMA drawing layout. */
+export interface CatiaDrawingRequest {
+  jobId: string
+  target: CatiaTarget
+  layout: DrawingLayout
+  /** .CATDrawing template (V5). Empty = CIMA frame and title block. */
+  template?: string
+  /** Run CATIA "Generate dimensions" (associative dimensions from the 3D). */
+  generateDimensions: boolean
+}
+
+/** 3D annotations (FTA) on the active CATIA part. */
+export interface CatiaAnnotationRequest {
+  jobId: string
+  target: CatiaTarget
+  annotations: Annotation3D[]
+  notes: string[]
 }
 
 /** Prefix of machine-readable stdout lines emitted by generated scripts. */

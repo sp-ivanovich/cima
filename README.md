@@ -26,7 +26,13 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
 - **Modelo paramétrico**: parámetros con rango, paso y descripción; parámetros derivados por
   expresión (`(outer_d + bore_d) / 2`); operaciones con cotas expresadas en función de parámetros.
 - **Vista 3D** (three.js): aristas, rejilla, vistas estándar, selección de instancias, ensamblajes, fondo
-  oscuro o claro.
+  oscuro o claro y **anotaciones 3D** (cotas y llamadas de taladros sobre el modelo).
+- **Planos 2D automáticos** (pestaña **Plano**): alzado, planta, perfil e isométrica con líneas ocultas
+  (proyección europea o americana), cotas generales, posición de taladros, llamadas de taladro (avellanados,
+  abocardados, roscas), diámetros, escalones de ejes, secciones con rayado, notas, cajetín y lista de piezas.
+  Formato y escala automáticos. Exportación a **PDF** y **SVG**, o **CATDrawing nativo** en CATIA con las mismas
+  vistas (y «Generar cotas» asociativas de CATIA). El asistente puede cambiarlo con la herramienta `set_drawing`.
+- **Anotaciones 3D (FTA)** en la pieza de CATIA: cotas generales, diámetros de taladros y llamadas.
 - **Pestañas**: Parámetros (deslizadores), Árbol (estado de cada operación), CATIA, JSON (edición directa).
 - **Exportación**: STEP (con nombres y colores, ensamblajes posicionados), STL, JSON, macro de CATIA
   (`.catvbs`) y script externo (`.vbs`).
@@ -198,7 +204,7 @@ npm run dist
 |---|---|
 | `npm run dev` | Electron + Vite con recarga en caliente |
 | `npm run build` | compila main, preload y renderer en `out/` |
-| `npm test` | 179 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
+| `npm test` | 202 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
 | `npm run typecheck` | TypeScript estricto |
 | `npm run smoke` | abre la app compilada con Playwright, captura pantalla y falla si hay errores de consola |
 | `npm run dist` | instalador NSIS + ejecutable portable en `release/` |

@@ -123,7 +123,7 @@ export async function listStartModels(
   for (const e of entries) {
     if (!e.isFile()) continue
     const ext = path.extname(e.name).toLowerCase()
-    const type = ext === '.catproduct' ? 'product' : ext === '.catpart' ? 'part' : null
+    const type = ext === '.catproduct' ? 'product' : ext === '.catpart' ? 'part' : ext === '.catdrawing' ? 'drawing' : null
     if (!type) continue
     models.push({ name: e.name.slice(0, -path.extname(e.name).length), path: path.join(mmaterialDir, e.name), type })
   }

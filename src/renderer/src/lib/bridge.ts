@@ -135,6 +135,8 @@ function createMock(): CimaApi {
       generateScript: async (req) =>
         `' Vista previa simulada (modo navegador)\n' Modelo: ${req.model.name}\n' Destino: ${req.options.target} / ${req.options.flavor}\n`,
       push: async () => unavailable(),
+      createDrawing: async () => unavailable(),
+      createAnnotations: async () => unavailable(),
       cancel: async () => {},
       onEvent: (l) => {
         catiaListeners.add(l)
@@ -163,6 +165,8 @@ function createMock(): CimaApi {
           : download(`${project.name || 'proyecto'}.cima`, JSON.stringify(project, null, 2), 'application/json'),
       saveFile: async (req) => download(req.defaultName, req.data),
       openReferenceStep: async () => null,
+      // Browser mode: the sheet is downloaded as SVG (PDF printing needs the desktop app).
+      exportDrawingPdf: async (req) => download(`${req.defaultName}.svg`, req.svg, 'image/svg+xml'),
       // Browser mode: plain text files only (Word/PDF extraction runs in the desktop app).
       extractDocument: async (name, data) => {
         if (!/\.(txt|md|csv|json|xml|ini|log|tsv)$/i.test(name)) return { ok: false, error: `${name}: en modo navegador solo se admiten archivos de texto.` }

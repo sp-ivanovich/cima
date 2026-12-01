@@ -3,13 +3,13 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { extractDocument } from './documents'
 import { IPC_CHANNELS as C, type AppInfo, type SaveResult } from '@shared/ipc'
 import type { ChatRequest } from '@shared/ai/types'
-import type { CatiaPushRequest, CatiaScriptRequest, CatiaSetParametersRequest } from '@shared/catia/types'
+import type { CatiaAnnotationRequest, CatiaDrawingRequest, CatiaPushRequest, CatiaScriptRequest, CatiaSetParametersRequest } from '@shared/catia/types'
 import type { SettingsPatch } from '@shared/settings'
 import type { CimaProject } from '@shared/project'
 import type { SettingsStore } from './settings'
 import type { AiService } from './ai'
 import type { CatiaService } from './catia'
-import { openProject, sanitizeFileName, saveFile, saveProject, openReferenceStep } from './files'
+import { openProject, sanitizeFileName, saveFile, saveProject, openReferenceStep, exportDrawingPdf } from './files'
 import { appLog, logsDir } from './logs'
 import { listStartModels } from './start-models'
 import fs from 'node:fs'
@@ -73,6 +73,18 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
       if (!sender.isDestroyed()) sender.send(C.catiaEvent, event)
     })
   })
+  ipcMain.handle(C.catiaCreateDrawing, (e, req: CatiaDrawingRequest) => {
+    const sender = e.sender
+    return catia.createDrawing(req, (event) => {
+      if (!sender.isDestroyed()) sender.send(C.catiaEvent, event)
+    })
+  })
+  ipcMain.handle(C.catiaCreateAnnotations, (e, req: CatiaAnnotationRequest) => {
+    const sender = e.sender
+    return catia.createAnnotations(req, (event) => {
+      if (!sender.isDestroyed()) sender.send(C.catiaEvent, event)
+    })
+  })
   ipcMain.handle(C.catiaCancel, (_e, jobId: string) => catia.cancel(jobId))
   ipcMain.handle(C.catiaExportMacro, async (e, req: CatiaScriptRequest, suggestedName: string): Promise<SaveResult> => {
     const text = catia.generateScript(req)
@@ -114,5 +126,6 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
   )
   ipcMain.handle(C.filesSaveFile, (e, req) => saveFile(winOf(e), req))
   ipcMain.handle(C.filesOpenReferenceStep, (e) => openReferenceStep(winOf(e)))
+  ipcMain.handle(C.filesExportDrawingPdf, (e, req) => exportDrawingPdf(winOf(e), req))
   ipcMain.handle(C.filesExtractDocument, (_e, name: string, data: Uint8Array) => extractDocument(String(name), new Uint8Array(data)))
 }

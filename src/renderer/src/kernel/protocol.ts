@@ -5,6 +5,7 @@ import type { RigidTransform } from '@shared/model/geometry'
 import type { FeatureBuildResult } from '@kernel/builder'
 import type { AuditFinding } from '@kernel/audit'
 import type { ReferenceSummary } from '@shared/reference'
+import type { DrawingGeometry, DrawingOptions } from '@shared/drawing/types'
 
 export type { AuditFinding }
 
@@ -43,6 +44,10 @@ export type KernelRequest =
   /** Loads a STEP file as reference geometry (kept in the worker for the audit). */
   | { id: number; type: 'loadReference'; name: string; data: ArrayBuffer }
   | { id: number; type: 'clearReference' }
+  /** Projected views, annotations and parts list for the 2D drawing (reuses the cached build). */
+  | { id: number; type: 'drawing'; model: CadModel; overrides: ParamOverrides; options: DrawingOptions }
+  /** Builds and meshes a model without touching the build cache (presentation animations). */
+  | { id: number; type: 'preview'; model: CadModel }
 
 export type KernelResponse =
   | { id: number; ok: true; type: 'init' }
@@ -51,4 +56,6 @@ export type KernelResponse =
   | { id: number; ok: true; type: 'audit'; findings: AuditFinding[] }
   | { id: number; ok: true; type: 'loadReference'; summary: ReferenceSummary; mesh: PartMesh }
   | { id: number; ok: true; type: 'clearReference' }
+  | { id: number; ok: true; type: 'drawing'; geometry: DrawingGeometry }
+  | { id: number; ok: true; type: 'preview'; result: BuildResponse }
   | { id: number; ok: false; error: string }

@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type {
   CatiaFeatureResult,
+  CatiaAnnotationRequest,
+  CatiaDrawingRequest,
   CatiaImportResult,
   ReferenceFile,
   CatiaInspection,
@@ -21,6 +23,7 @@ import { validateModel } from '@shared/model/validate'
 import { applyCatiaValues, joinChunks } from '@shared/catia/roundtrip'
 import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { generateScript } from './generator'
+import { generateAnnotationScript, generateDrawingScript } from './drawing-script'
 import { exportStepScript, inspectScript, setParametersScript, statusScript } from './aux-scripts'
 import { parseCatiaCaption } from './caption'
 import { readCatiaWindowTitle } from './session-title'
@@ -31,6 +34,8 @@ export interface CatiaService {
   status(): Promise<CatiaStatus>
   generateScript(request: CatiaScriptRequest): string
   push(request: CatiaPushRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
+  createDrawing(request: CatiaDrawingRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
+  createAnnotations(request: CatiaAnnotationRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
   cancel(jobId: string): void
   inspect(): Promise<CatiaInspection>
   importModel(): Promise<CatiaImportResult>
@@ -114,6 +119,26 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       warnings,
       savedFiles,
       scriptPath,
+    }
+  }
+
+  /** Writes and runs a generated script as a cancellable job whose events are forwarded to the renderer. */
+  async function runJob(kind: string, jobId: string, text: string, emit: (e: CatiaJobEvent) => void, timeoutMs: number): Promise<CatiaJobResult> {
+    const file = scriptFile(`cima-${kind}-${jobId.replace(/[^A-Za-z0-9_-]/g, '')}.vbs`)
+    writeScript(file, text)
+    const running = runScript(file, {
+      timeoutMs,
+      onEvent: (event: CatiaScriptEvent) => emit({ jobId, type: 'script', event }),
+      onStdout: (line) => emit({ jobId, type: 'stdout', line }),
+      onStderr: (line) => emit({ jobId, type: 'stderr', line }),
+    })
+    jobs.set(jobId, running)
+    try {
+      const result = toResult(jobId, await running.promise, file)
+      logJobErrors(kind, result)
+      return result
+    } finally {
+      jobs.delete(jobId)
     }
   }
 
@@ -202,6 +227,32 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       } finally {
         jobs.delete(req.jobId)
       }
+    },
+
+    async createDrawing(req, emit) {
+      try {
+        requireWindows()
+      } catch (e) {
+        return failed(req.jobId, (e as Error).message)
+      }
+      const st = await this.status()
+      if (!st.running) return failed(req.jobId, 'CATIA no está abierto (o no responde): abre CATIA con la pieza y pulsa «Actualizar».')
+      const settings = deps.getSettings()
+      const text = generateDrawingScript({ target: req.target, layout: req.layout, template: req.template, generateDimensions: req.generateDimensions })
+      return runJob('drawing', req.jobId, text, emit, Math.max(60, settings.catia.timeoutSec) * 1000)
+    },
+
+    async createAnnotations(req, emit) {
+      try {
+        requireWindows()
+      } catch (e) {
+        return failed(req.jobId, (e as Error).message)
+      }
+      const st = await this.status()
+      if (!st.running) return failed(req.jobId, 'CATIA no está abierto (o no responde): abre CATIA con la pieza y pulsa «Actualizar».')
+      const settings = deps.getSettings()
+      const text = generateAnnotationScript({ target: req.target, annotations: req.annotations, notes: req.notes })
+      return runJob('fta', req.jobId, text, emit, Math.max(60, settings.catia.timeoutSec) * 1000)
     },
 
     cancel(jobId) {

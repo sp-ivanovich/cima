@@ -7,6 +7,10 @@
  * message), so every assistant tool call has a result before any new user text.
  */
 import { create } from 'zustand'
+import { DRAWING_TOOL_NAME, drawingContext, parseDrawingCall } from '@shared/drawing/tool'
+import { DEFAULT_DRAWING_OPTIONS } from '@shared/drawing/types'
+import { useDrawing } from './drawing'
+import { useUi } from './ui'
 import { referenceText } from '@shared/reference'
 import { useReference } from './reference'
 import type { DocumentPart } from '@shared/ai/documents'
@@ -96,6 +100,8 @@ interface ChatState {
   knownModelJson: string | null
   /** Key of the reference geometry already described to the AI in this conversation. */
   knownReferenceKey: string | null
+  /** Drawing options (non-default part) already shown to the AI. */
+  knownDrawingJson: string | null
   send(text: string, images: PendingImage[], documents?: DocumentPart[]): Promise<boolean>
   retry(): Promise<void>
   stop(): void
@@ -132,6 +138,32 @@ function referenceParts(): ChatContentPart[] {
     return [{ type: 'reference', name: '', text: '(The user removed the reference geometry: ignore it from now on.)' }]
   }
   return []
+}
+
+/** Customised drawing options for the next user message, when they changed since the AI last saw them. */
+function drawingParts(): ChatContentPart[] {
+  const ctx = drawingContext(useDrawing.getState().options, DEFAULT_DRAWING_OPTIONS)
+  if (ctx === useChat.getState().knownDrawingJson) return []
+  useChat.setState({ knownDrawingJson: ctx })
+  return [{ type: 'context', text: ctx ? `<plano_actual>${ctx}</plano_actual>` : '<plano_actual>automatic (all defaults)</plano_actual>' }]
+}
+
+/** Applies a set_drawing call to the drawing options and opens the Plano tab. */
+function applyDrawingCall(tc: ToolCall): ToolResult {
+  const d = useDrawing.getState()
+  const { patch, warnings } = parseDrawingCall(tc.input, d.options)
+  if (!Object.keys(patch).length) {
+    return { toolCallId: tc.id, isError: true, content: `INVALID\nNo valid drawing option was given.${warnings.length ? ` (${warnings.join('; ')})` : ''}` }
+  }
+  d.setOptions(patch)
+  useUi.getState().setRightTab('drawing')
+  const ctx = drawingContext(useDrawing.getState().options, DEFAULT_DRAWING_OPTIONS)
+  useChat.setState({ knownDrawingJson: ctx })
+  return {
+    toolCallId: tc.id,
+    isError: false,
+    content: `OK\nDrawing updated. Customised options: ${ctx ?? 'none'}${warnings.length ? `\nIgnored: ${warnings.join('; ')}` : ''}`,
+  }
 }
 
 export const useChat = create<ChatState>((set, get) => {
@@ -240,7 +272,13 @@ export const useChat = create<ChatState>((set, get) => {
     let cadHandled = false
     let viaTemplate = false
     let created = false
+    let drawingHandled = false
     for (const tc of calls) {
+      if (tc.name === DRAWING_TOOL_NAME) {
+        results.push(applyDrawingCall(tc))
+        drawingHandled = true
+        continue
+      }
       if (!isModelTool(tc.name)) {
         results.push(unknownToolResult(tc))
         continue
@@ -256,7 +294,7 @@ export const useChat = create<ChatState>((set, get) => {
       viaTemplate = r.template
       created = r.created
     }
-    if (!cadHandled) repair = true
+    if (!cadHandled && !drawingHandled) repair = true
     if (startEpoch !== epoch) return
 
     const max = useSettings.getState().settings.ai.maxRepairAttempts
@@ -344,6 +382,7 @@ export const useChat = create<ChatState>((set, get) => {
     repairing: 0,
     knownModelJson: null,
     knownReferenceKey: null,
+    knownDrawingJson: null,
 
     async send(text, images, documents = []) {
       if (get().busy) return false
@@ -382,6 +421,7 @@ export const useChat = create<ChatState>((set, get) => {
         ...images.map((im) => ({ type: 'image' as const, mediaType: im.mediaType, data: im.data, name: im.name })),
         ...documents,
         ...referenceParts(),
+        ...drawingParts(),
         { type: 'text', text: full },
       ]
       const msg: UserMessage = toolResults.length ? { role: 'user', content, toolResults } : { role: 'user', content }
@@ -425,6 +465,7 @@ export const useChat = create<ChatState>((set, get) => {
         repairing: 0,
         knownModelJson: null,
         knownReferenceKey: null,
+        knownDrawingJson: null,
       })
     },
 
