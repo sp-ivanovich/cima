@@ -179,6 +179,7 @@ Function CimaSketch(ox, oy, oz, ux, uy, uz, vx, vy, vz)
   ad(6) = vx: ad(7) = vy: ad(8) = vz
   sk.SetAbsoluteAxisData ad
   G_PART.InWorkObject = sk
+  CimaTrack sk, True
   Set CimaSketch = sk
 End Function
 
@@ -708,6 +709,160 @@ Sub CimaClearPart(doc, editor, part, names)
   part.Update
   Err.Clear
   CimaLog "info", "Documento existente limpiado para reconstruirlo"
+End Sub
+
+' ---------- changes applied to an existing (native) part ----------
+' The changes of one CIMA editing session are appended to the main body of the part. Their feature and
+' sketch names, the geometrical set with their construction planes and the CIMA model are kept in the
+' parameter set "CIMA_Cambios", so applying the same session again replaces them, and the part can be
+' brought back to CIMA with its changes. Changes of earlier sessions stay as ordinary features.
+Dim G_EDIT, G_EDIT_FEATS, G_EDIT_SKETCHES
+G_EDIT = False
+G_EDIT_FEATS = ""
+G_EDIT_SKETCHES = ""
+
+Sub CimaTrack(obj, isSketch)
+  If Not G_EDIT Then Exit Sub
+  On Error Resume Next
+  If isSketch Then
+    G_EDIT_SKETCHES = G_EDIT_SKETCHES & obj.Name & "|"
+  Else
+    G_EDIT_FEATS = G_EDIT_FEATS & obj.Name & "|"
+  End If
+  Err.Clear
+End Sub
+
+' Open V5 document by name (case-insensitive; with or without extension).
+Function CimaFindDocument(name)
+  Dim i, d, a, b
+  Set CimaFindDocument = Nothing
+  On Error Resume Next
+  a = LCase(name)
+  For i = 1 To G_APP.Documents.Count
+    Set d = G_APP.Documents.Item(i)
+    b = LCase(d.Name)
+    If b = a Or b = a & ".catpart" Or Left(b, InStrRev(b & ".", ".") - 1) = a Then
+      Set CimaFindDocument = d
+      Exit Function
+    End If
+  Next
+  Err.Clear
+End Function
+
+Function CimaEditSet(part, create)
+  Dim sets, i
+  Set CimaEditSet = Nothing
+  On Error Resume Next
+  Set sets = part.Parameters.RootParameterSet.ParameterSets
+  For i = 1 To sets.Count
+    If sets.Item(i).Name = "CIMA_Cambios" Then
+      Set CimaEditSet = sets.Item(i)
+      Exit Function
+    End If
+  Next
+  If create Then Set CimaEditSet = sets.CreateSet("CIMA_Cambios")
+  Err.Clear
+End Function
+
+Function CimaSetString(setObj, name)
+  Dim i, p, n
+  CimaSetString = ""
+  On Error Resume Next
+  For i = 1 To setObj.DirectParameters.Count
+    Set p = setObj.DirectParameters.Item(i)
+    n = p.Name
+    If InStrRev(n, "\\") > 0 Then n = Mid(n, InStrRev(n, "\\") + 1)
+    If n = name Then
+      CimaSetString = p.Value
+      Exit Function
+    End If
+  Next
+  Err.Clear
+End Function
+
+' Call after CimaUsePart: removes what the same session applied before and starts tracking.
+Sub CimaEditBegin(session)
+  Dim setObj, names, k, obj, hb, i, removed
+  On Error Resume Next
+  removed = 0
+  Set setObj = CimaEditSet(G_PART, False)
+  If Not setObj Is Nothing Then
+    If CimaSetString(setObj, "CIMA_SESSION") = session Then
+      G_SEL.Clear
+      names = Split(CimaSetString(setObj, "CIMA_FEATURES"), "|")
+      For k = 0 To UBound(names)
+        If Len(names(k)) > 0 Then
+          Set obj = Nothing
+          Set obj = G_BODY.Shapes.Item(names(k))
+          If Err.Number = 0 And Not obj Is Nothing Then
+            G_SEL.Add obj
+            removed = removed + 1
+          End If
+          Err.Clear
+        End If
+      Next
+      names = Split(CimaSetString(setObj, "CIMA_SKETCHES"), "|")
+      For k = 0 To UBound(names)
+        If Len(names(k)) > 0 Then
+          Set obj = Nothing
+          Set obj = G_BODY.Sketches.Item(names(k))
+          If Err.Number = 0 And Not obj Is Nothing Then G_SEL.Add obj
+          Err.Clear
+        End If
+      Next
+      hb = CimaSetString(setObj, "CIMA_CONSTR")
+      For i = G_PART.HybridBodies.Count To 1 Step -1
+        If Len(hb) > 0 And G_PART.HybridBodies.Item(i).Name = hb Then G_SEL.Add G_PART.HybridBodies.Item(i)
+      Next
+      If G_SEL.Count > 0 Then G_SEL.Delete
+      G_SEL.Clear
+      If Err.Number <> 0 Then CimaLog "warn", "No se pudieron quitar los cambios anteriores de esta sesion: " & Err.Description
+      Err.Clear
+      If removed > 0 Then CimaLog "info", "Sustituidos " & removed & " cambios aplicados antes desde esta sesion de CIMA"
+    Else
+      CimaLog "info", "La pieza ya tenia cambios de otra sesion de CIMA: se conservan y se anaden los nuevos"
+    End If
+    ' The tracking data is rewritten at the end.
+    G_SEL.Clear
+    G_SEL.Add setObj
+    G_SEL.Delete
+    G_SEL.Clear
+    Err.Clear
+  End If
+  ' Construction planes of this session in their own geometrical set.
+  If Not G_CONSTR Is Nothing Then G_CONSTR.Name = "CIMA_Cambios_" & CStr(G_PART.HybridBodies.Count)
+  Err.Clear
+  G_PART.InWorkObject = G_BODY
+  G_PART.Update
+  Err.Clear
+  G_EDIT = True
+  G_EDIT_FEATS = ""
+  G_EDIT_SKETCHES = ""
+End Sub
+
+' Call at the end of the build: records what this session created, and the CIMA model.
+Sub CimaEditEnd(session)
+  Dim setObj, i, nm, dp
+  On Error Resume Next
+  G_EDIT = False
+  Set setObj = CimaEditSet(G_PART, True)
+  If setObj Is Nothing Then
+    CimaLog "warn", "No se pudo crear el conjunto de parametros CIMA_Cambios: al volver a aplicar, los cambios se anadiran de nuevo"
+    Exit Sub
+  End If
+  Set dp = setObj.DirectParameters
+  dp.CreateString "CIMA_FORMAT", "cima-edit-v1"
+  dp.CreateString "CIMA_SESSION", session
+  dp.CreateString "CIMA_FEATURES", G_EDIT_FEATS
+  dp.CreateString "CIMA_SKETCHES", G_EDIT_SKETCHES
+  nm = ""
+  If Not G_CONSTR Is Nothing Then nm = G_CONSTR.Name
+  dp.CreateString "CIMA_CONSTR", nm
+  For i = 0 To UBound(G_CIMA_CHUNKS)
+    dp.CreateString "CIMA_MODEL_" & Right("00" & CStr(i + 1), 3), G_CIMA_CHUNKS(i)
+  Next
+  If Err.Number <> 0 Then CimaLog "warn", "No se pudo guardar el registro de cambios de CIMA en la pieza: " & Err.Description
+  Err.Clear
 End Sub
 
 ' ---------- part context ----------

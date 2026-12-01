@@ -38,3 +38,6 @@ public/
 .env
 .env.*
 *.local
+
+# Estudio de producto de referencia: material de trabajo local, no se publica.
+docs/research/product.md

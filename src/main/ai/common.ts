@@ -38,7 +38,7 @@ export interface ProviderRunContext {
   emit: (event: StreamEventBody) => void
 }
 
-/** Tool call ids must match ^[a-zA-Z0-9_-]+$ (Anthropic) and stay short (OpenAI: 40 chars). Deterministic. */
+/** Tool call ids must match ^[a-zA-Z0-9_-]+$ (strictest providers) and stay short (OpenAI: 40 chars). Deterministic. */
 export function sanitizeToolId(id: string, maxLength = 64): string {
   let s = (id || 'call').replace(/[^a-zA-Z0-9_-]/g, '_')
   if (s.length > maxLength) {

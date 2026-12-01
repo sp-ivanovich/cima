@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useModel } from '../store/model'
+import { useReference } from '../store/reference'
 import { useChat } from '../store/chat'
 import { kernel } from '../kernel/client'
 import type { AuditFinding } from '../kernel/protocol'
@@ -30,6 +31,7 @@ const SOURCE_LABEL = { ai: 'IA', user: 'Edición', example: 'Ejemplo', import: '
 
 export function TreeTab() {
   const model = useModel((s) => s.model)
+  const refName = useReference((s) => s.ref?.name ?? null)
   const result = useModel((s) => s.build.result)
   const selected = useModel((s) => s.selectedInstance)
   const select = useModel((s) => s.select)
@@ -151,6 +153,17 @@ export function TreeTab() {
           >
             {part.material && <div className="tree-sub muted small">Material: {part.material}</div>}
             <ul className="feature-list">
+              {part.base === 'reference' && (
+                <li className={`feature status-${refName ? 'ok' : 'error'}`} title="La pieza existente de CATIA, tal cual: las operaciones de abajo son los cambios">
+                  <span className="feat-glyph">◆</span>
+                  <div className="feat-main">
+                    <div className="feat-name">
+                      {refName ?? 'Pieza de CATIA'} <span className="muted small">pieza existente</span>
+                    </div>
+                    {!refName && <div className="feat-error">Trae la pieza desde la pestaña CATIA para ver y aplicar estos cambios.</div>}
+                  </div>
+                </li>
+              )}
               {part.features.map((f) => {
                 const st = built?.features.find((x) => x.id === f.id)
                 const status = f.suppressed ? 'suppressed' : (st?.status ?? 'pending')

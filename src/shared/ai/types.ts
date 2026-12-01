@@ -67,7 +67,7 @@ export interface ToolResult {
 
 /**
  * Provider-native content of an assistant turn. Replayed verbatim when the next request goes to the
- * same provider kind + model family, so that provider-specific blocks (e.g. Anthropic thinking /
+ * same provider kind + model family, so that provider-specific blocks (e.g. signed reasoning /
  * fallback blocks, which must be passed back unchanged) survive the round trip.
  */
 export interface ProviderRaw {

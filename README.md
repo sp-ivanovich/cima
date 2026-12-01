@@ -58,10 +58,15 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
     parámetros «CIMA»). «Importar a CIMA» lo recupera con los valores cambiados en CATIA, el asistente
     lo modifica y «Actualizar en CATIA» cambia los parámetros del documento o, si cambia la estructura,
     reconstruye la pieza dentro del mismo CATPart.
-  - **Geometría de referencia**: «Traer de CATIA» exporta el documento activo (V5) a `%TEMP%\cima\<documento>.stp` y lo muestra
-    translúcido en el visor (en 3DEXPERIENCE, o con cualquier pieza, «Abrir STEP…»). El asistente recibe
-    un resumen (caja, taladros con diámetro/eje/posición, caras planas principales) para diseñar piezas
-    que encajen, y la auditoría avisa si lo nuevo interfiere con ella. La referencia no se modifica.
+  - **Piezas existentes de CATIA**: «Traer pieza» exporta el documento activo (V5) a `%TEMP%\cima\<documento>.stp`
+    (en 3DEXPERIENCE, o con cualquier pieza, «Abrir STEP…»). El asistente recibe un resumen (caja, espesor de
+    pared, taladros, colisas y recortes, caras planas principales) y decide entre dos casos:
+    - **Modificar la pieza** («añade un taladro en el centro»): el modelo lleva `"base": "reference"` y solo las
+      operaciones nuevas; CIMA las aplica sobre la geometría exacta del STEP y «Aplicar cambios en CATIA» las
+      añade al final del cuerpo principal de esa misma pieza. Volver a aplicar sustituye los cambios de la misma
+      sesión (registro en el conjunto de parámetros `CIMA_Cambios`), y al traer otra vez la pieza vuelven sus
+      cambios de CIMA para seguir editándolos.
+    - **Diseñar piezas que encajen**: la pieza se ve translúcida y la auditoría avisa si lo nuevo interfiere.
   - **Chapa (Aerospace Sheet Metal)**: las piezas de chapa solo se crean desde modelos de inicio con
     «ASD» en el nombre (llevan la tabla de parámetros de chapa); la pieza se construye como sólido de
     espesor constante.

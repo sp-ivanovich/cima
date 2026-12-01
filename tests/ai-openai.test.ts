@@ -89,8 +89,8 @@ describe('toOpenAIMessages', () => {
     const out = toOpenAIMessages(
       [
         { role: 'user', content: [{ type: 'text', text: 'Hola' }, { type: 'image', mediaType: 'image/jpeg', data: 'QUJD' }] },
-        { role: 'assistant', text: 'Te propongo', toolCalls: [{ id: 'toolu_01', name: CAD_TOOL_NAME, input: { schemaVersion: 1 } }] },
-        { role: 'user', content: [{ type: 'text', text: 'Ahora más alto' }], toolResults: [{ toolCallId: 'toolu_01', content: 'OK', isError: false }] },
+        { role: 'assistant', text: 'Te propongo', toolCalls: [{ id: 'call_01', name: CAD_TOOL_NAME, input: { schemaVersion: 1 } }] },
+        { role: 'user', content: [{ type: 'text', text: 'Ahora más alto' }], toolResults: [{ toolCallId: 'call_01', content: 'OK', isError: false }] },
       ],
       opts,
     )
@@ -105,9 +105,9 @@ describe('toOpenAIMessages', () => {
     expect(out[2]).toEqual({
       role: 'assistant',
       content: 'Te propongo',
-      tool_calls: [{ id: 'toolu_01', type: 'function', function: { name: CAD_TOOL_NAME, arguments: '{"schemaVersion":1}' } }],
+      tool_calls: [{ id: 'call_01', type: 'function', function: { name: CAD_TOOL_NAME, arguments: '{"schemaVersion":1}' } }],
     })
-    expect(out[3]).toEqual({ role: 'tool', tool_call_id: 'toolu_01', content: 'OK' })
+    expect(out[3]).toEqual({ role: 'tool', tool_call_id: 'call_01', content: 'OK' })
     expect(out[4]).toEqual({ role: 'user', content: 'Ahora más alto' })
   })
 
@@ -130,16 +130,16 @@ describe('toOpenAIMessages', () => {
     expect(other[2]).toEqual({ role: 'assistant', content: null, tool_calls: [{ id: 'gem_1', type: 'function', function: { name: CAD_TOOL_NAME, arguments: '{}' } }] })
   })
 
-  it('converts Anthropic history (ids kept, missing results synthesized)', () => {
+  it('converts history from another provider (ids kept, missing results synthesized)', () => {
     const out = toOpenAIMessages(
       [
         { role: 'user', content: [{ type: 'text', text: 'x' }] },
-        { role: 'assistant', text: 'a', toolCalls: [{ id: 'toolu_01ABC', name: CAD_TOOL_NAME, input: {} }], raw: { providerKind: 'ollama', model: 'other-model', content: [] } },
+        { role: 'assistant', text: 'a', toolCalls: [{ id: 'call_01ABC', name: CAD_TOOL_NAME, input: {} }], raw: { providerKind: 'ollama', model: 'other-model', content: [] } },
         { role: 'user', content: [{ type: 'text', text: 'y' }] },
       ],
       opts,
     )
-    expect(out[3]).toEqual({ role: 'tool', tool_call_id: 'toolu_01ABC', content: 'No result was returned for this tool call.' })
+    expect(out[3]).toEqual({ role: 'tool', tool_call_id: 'call_01ABC', content: 'No result was returned for this tool call.' })
     expect(out[4]).toEqual({ role: 'user', content: 'y' })
   })
 

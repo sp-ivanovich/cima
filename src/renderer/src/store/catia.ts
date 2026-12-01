@@ -1,6 +1,6 @@
 /** CATIA connection status and push jobs (log survives tab switches). */
 import { create } from 'zustand'
-import type { CatiaImportResult, CatiaInspection, CatiaJobEvent, CatiaJobResult, CatiaStatus } from '@shared/catia/types'
+import type { CatiaImportResult, CatiaJobEvent, CatiaJobResult, CatiaStatus } from '@shared/catia/types'
 import type { CadModel } from '@shared/model/schema'
 import { structureKey } from '@shared/catia/roundtrip'
 import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
@@ -56,8 +56,6 @@ interface CatiaState {
   log: LogLine[]
   result: CatiaJobResult | null
   jobError: string | null
-  inspection: CatiaInspection | null
-  inspecting: boolean
   importing: boolean
   importResult: CatiaImportResult | null
   origin: CatiaOrigin | null
@@ -77,8 +75,6 @@ interface CatiaState {
   updateInCatia(): Promise<void>
   clearOrigin(): void
   cancel(): void
-  inspect(): Promise<void>
-  sendValues(values: Array<{ name: string; value: number }>): Promise<void>
   clearLog(): void
 }
 
@@ -96,8 +92,6 @@ export const useCatia = create<CatiaState>((set, get) => {
     log: [],
     result: null,
     jobError: null,
-    inspection: null,
-    inspecting: false,
     importing: false,
     importResult: null,
     origin: null,
@@ -141,7 +135,15 @@ export const useCatia = create<CatiaState>((set, get) => {
       }
       const jobId = uid('job')
       set({ jobId, log: [], result: null, jobError: null })
-      log('info', opts.inPlace ? `Reconstruyendo «${model.name}» en el documento abierto…` : `Enviando «${model.name}» a CATIA…`)
+      const target = options.edit ? options.edit.documentName || 'la pieza activa' : null
+      log(
+        'info',
+        target
+          ? `Aplicando los cambios en «${target}»…`
+          : opts.inPlace
+            ? `Reconstruyendo «${model.name}» en el documento abierto…`
+            : `Enviando «${model.name}» a CATIA…`,
+      )
       let ok = false
       try {
         const result = await cima.catia.push({ jobId, model, overrides, options, timeoutMs: settings.catia.timeoutSec * 1000 })
@@ -150,7 +152,7 @@ export const useCatia = create<CatiaState>((set, get) => {
         if (result.cancelled) log('warn', 'Trabajo cancelado.')
         else if (result.timedOut) log('error', 'Tiempo de espera agotado.')
         else log(result.ok ? 'ok' : 'error', result.ok ? `Completado en ${(result.durationMs / 1000).toFixed(1)} s` : 'Terminado con errores.')
-        if (result.ok) toast('success', opts.inPlace ? 'Pieza actualizada en CATIA.' : 'Modelo enviado a CATIA.')
+        if (result.ok) toast('success', target ? `Cambios aplicados en «${target}».` : opts.inPlace ? 'Pieza actualizada en CATIA.' : 'Modelo enviado a CATIA.')
         else if (!result.cancelled) toast('error', 'CATIA terminó con errores. Revisa el registro.')
       } catch (e) {
         const msg = errorText(e)
@@ -216,7 +218,7 @@ export const useCatia = create<CatiaState>((set, get) => {
           toast('success', `Importado «${name}» desde CATIA.`)
         } else {
           set({ origin: null })
-          toast('warning', 'El documento activo no fue creado por CIMA: solo se muestran sus parámetros de usuario.')
+          toast('info', r.warnings[0] ?? 'El documento activo no fue creado por CIMA: tráelo con «Traer pieza».')
         }
       } catch (e) {
         set({ importResult: { ok: false, cimaOrigin: false, changedInCatia: [], parameters: [], warnings: [], error: errorText(e) } })
@@ -280,31 +282,6 @@ export const useCatia = create<CatiaState>((set, get) => {
     cancel() {
       const id = get().jobId
       if (id) void cima.catia.cancel(id).catch(() => {})
-    },
-
-    async inspect() {
-      set({ inspecting: true })
-      try {
-        const inspection = await cima.catia.inspect()
-        set({ inspection })
-        if (!inspection.ok) toast('warning', inspection.error ?? 'No se pudo leer el documento activo.')
-      } catch (e) {
-        set({ inspection: { ok: false, parameters: [], error: errorText(e) } })
-      } finally {
-        set({ inspecting: false })
-      }
-    },
-
-    async sendValues(values) {
-      if (!values.length) return
-      try {
-        const r = await cima.catia.setParameters({ values })
-        if (r.ok) toast('success', `${values.length} parámetro(s) actualizados en CATIA.`)
-        else toast('error', `CATIA devolvió errores: ${r.errors.join('; ') || 'desconocido'}`)
-        void get().inspect()
-      } catch (e) {
-        toast('error', `No se pudieron enviar los valores: ${errorText(e)}`)
-      }
     },
 
     clearLog() {

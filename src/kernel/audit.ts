@@ -73,11 +73,15 @@ function holeCount(model: CadModel, built: ModelBuildResult): number {
 export function auditModel(model: CadModel, built: ModelBuildResult, request?: string, reference?: Shape3D | null): AuditFinding[] {
   const findings: AuditFinding[] = []
   const byId = new Map(built.parts.map((p) => [p.partId, p]))
+  // Parts that modify the reference geometry (base "reference") start from it: they are not new parts.
+  const basedOnReference = new Set(model.parts.filter((p) => p.base === 'reference').map((p) => p.id))
+  const referenceSolids = reference ? solidCountOf(reference) : 1
 
   // --- geometric sanity per part ---------------------------------------------------------
   for (const p of built.parts) {
     if (!p.shape) continue
-    if ((p.solidCount ?? 1) > 1) {
+    const allowed = basedOnReference.has(p.partId) ? Math.max(1, referenceSolids) : 1
+    if ((p.solidCount ?? 1) > allowed) {
       findings.push({
         severity: 'error',
         code: 'disconnected',
@@ -105,7 +109,8 @@ export function auditModel(model: CadModel, built: ModelBuildResult, request?: s
   const req: Requirements | null = request ? extractRequirements(request) : null
   if (req) {
     const singlePart = model.kind === 'part' || (model.instances?.length ?? 0) <= 1
-    if (req.dims && singlePart) {
+    // The overall size of a modified CATIA part comes from that part, not from the request.
+    if (req.dims && singlePart && !basedOnReference.has(model.parts[0]!.id)) {
       const shape = byId.get(model.parts[0]!.id)?.shape
       if (shape) {
         const [[x0, y0, z0], [x1, y1, z1]] = shape.boundingBox.bounds
@@ -223,8 +228,17 @@ export function auditModel(model: CadModel, built: ModelBuildResult, request?: s
       }
     }
   }
-  if (reference) findings.push(...referenceFindings(model, built, reference))
+  if (reference && basedOnReference.size === 0) findings.push(...referenceFindings(model, built, reference))
   return findings
+}
+
+/** Number of solids of a shape (a STEP may hold several bodies). */
+function solidCountOf(shape: Shape3D): number {
+  try {
+    return (shape as unknown as { solids: unknown[] }).solids.length || 1
+  } catch {
+    return 1
+  }
 }
 
 /** Interference / contact of the new parts with the reference geometry. */

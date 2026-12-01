@@ -460,10 +460,31 @@ function buildFeature(f: Feature, ctx: EvalContext, path: string, state: BuildSt
 // Parts and models
 // ---------------------------------------------------------------------------
 
-export function buildPart(model: CadModel, part: Part, resolution: ModelParameterResolution): PartBuildResult {
+/** Build inputs that are not part of the model JSON. */
+export interface BuildOptions {
+  /**
+   * Reference geometry (existing part brought from CATIA). A part with base "reference" starts from a copy
+   * of this exact solid and its features modify it.
+   */
+  reference?: Shape3D | null
+}
+
+export function buildPart(model: CadModel, part: Part, resolution: ModelParameterResolution, opts: BuildOptions = {}): PartBuildResult {
   const ctx = partContext(model, part.id, resolution)
   const state: BuildState = { shape: null, tools: new Map() }
   const features: FeatureBuildResult[] = []
+  if (part.base === 'reference') {
+    if (!opts.reference) {
+      return {
+        partId: part.id,
+        shape: null,
+        features: part.features.map((f) => ({ id: f.id, type: f.type, name: f.name, status: 'skipped' as const })),
+        volume: null,
+        error: 'No hay geometría de referencia cargada: trae la pieza desde CATIA (pestaña CATIA) para aplicar estos cambios.',
+      }
+    }
+    state.shape = opts.reference.clone() as Shape3D
+  }
   part.features.forEach((f, i) => {
     const base = { id: f.id, type: f.type, name: f.name }
     if (f.suppressed) {
@@ -506,10 +527,10 @@ export function buildPart(model: CadModel, part: Part, resolution: ModelParamete
   }
 }
 
-export function buildModel(model: CadModel, overrides: ParamOverrides = {}): ModelBuildResult {
+export function buildModel(model: CadModel, overrides: ParamOverrides = {}, opts: BuildOptions = {}): ModelBuildResult {
   const resolution = resolveModelParameters(model, overrides)
   const errors = [...resolution.errors]
-  const parts = model.parts.map((p) => buildPart(model, p, resolution))
+  const parts = model.parts.map((p) => buildPart(model, p, resolution, opts))
   const placements: ModelBuildResult['placements'] = []
   if (model.kind === 'assembly' && model.instances?.length) {
     const mctx = modelContext(model, resolution)

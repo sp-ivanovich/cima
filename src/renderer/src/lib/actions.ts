@@ -1,6 +1,6 @@
 /** Project, example and export actions (used by the top bar, shortcuts and the empty state). */
 import { PROJECT_FORMAT, PROJECT_VERSION, type CimaProject } from '@shared/project'
-import type { CatiaScriptOptions, CatiaStatus } from '@shared/catia/types'
+import type { CatiaEditTarget, CatiaScriptOptions, CatiaStatus } from '@shared/catia/types'
 import type { AppSettings } from '@shared/settings'
 import { EXAMPLES } from '@shared/model/examples'
 import { instantiateTemplate, type CadTemplate, type TemplateValue } from '@shared/templates'
@@ -12,6 +12,7 @@ import { effectiveModel, useModel, type UiVersion } from '../store/model'
 import { useChat } from '../store/chat'
 import { useCatia } from '../store/catia'
 import { useDrawing } from '../store/drawing'
+import { useReference } from '../store/reference'
 import { toast, useUi } from '../store/ui'
 
 async function confirmDiscard(): Promise<boolean> {
@@ -119,6 +120,17 @@ export function createFromTemplate(t: CadTemplate, values: Record<string, Templa
   return true
 }
 
+/**
+ * Existing CATIA part that receives the current model's changes (model with base "reference"): the document
+ * the reference came from, or the active document ("") when the reference was a STEP file.
+ */
+export function editTarget(): CatiaEditTarget | undefined {
+  const m = useModel.getState().model
+  if (!m?.parts.some((p) => p.base === 'reference')) return undefined
+  const ref = useReference.getState().ref
+  return { documentName: ref?.documentName ?? '', session: ref?.session ?? `cima-${Date.now()}` }
+}
+
 export function catiaOptions(
   s: AppSettings,
   status: CatiaStatus | null,
@@ -128,6 +140,7 @@ export function catiaOptions(
   inPlace?: boolean,
 ): CatiaScriptOptions {
   const c = s.catia
+  const edit = editTarget()
   return {
     target: c.target === 'auto' ? (status?.target ?? 'v5') : c.target,
     flavor,
@@ -137,6 +150,7 @@ export function catiaOptions(
     ...(c.saveDirectory ? { saveDirectory: c.saveDirectory, exportStep: c.exportStep } : {}),
     ...(startModel && !inPlace ? { startModel, ...(startModelName?.trim() ? { startModelName: startModelName.trim() } : {}) } : {}),
     ...(inPlace ? { inPlace: true } : {}),
+    ...(edit ? { edit } : {}),
   }
 }
 

@@ -6,7 +6,7 @@
  * slider values) and, when requested, driven by formulas over CATIA user parameters.
  * Patterns are unrolled into copies of the patterned features (robust, no reference juggling).
  */
-import type { CatiaScriptOptions, CatiaScriptRequest } from '@shared/catia/types'
+import type { CatiaEditTarget, CatiaScriptOptions, CatiaScriptRequest } from '@shared/catia/types'
 import type { CadModel, Expr, Feature, Part } from '@shared/model/schema'
 import {
   modelContext,
@@ -235,8 +235,9 @@ class PartWriter {
       [
         `Sub ${name}()`,
         `  ' ${label.replace(/\r?\n/g, ' ')}`,
-        '  Dim fid, sk, f2, P(), feat, v0, v1, refs(), n, i, ok, mode, bmin(2), bmax(2)',
+        '  Dim fid, sk, f2, P(), feat, v0, v1, refs(), n, i, ok, mode, bmin(2), bmax(2), e0, flipped',
         `  fid = ${vs(featureId)}`,
+        '  flipped = False',
         '  On Error Resume Next',
         '  Err.Clear',
         ...body,
@@ -253,7 +254,8 @@ class PartWriter {
     const featName = catiaName(f.name ?? f.id, f.id) + (xf ? `_${xf.copy}` : '')
     const ctx = this.ctx
     const tf = (fr: Frame): Frame => (xf ? transformFrame(fr, xf.T) : fr)
-    const nameLine = `  feat.Name = ${vs(featName)}`
+    // CimaTrack records the feature when changes are applied to an existing part (no-op otherwise).
+    const nameLine = `  feat.Name = ${vs(featName)}: CimaTrack feat, False`
     let body: string[]
     try {
       switch (f.type) {
@@ -418,31 +420,42 @@ class PartWriter {
    * volume change and optionally try the alternative direction once.
    */
   private finish(kind: 'material' | 'update', sense?: 'add' | 'remove', flip?: string): string[] {
-    const L = [
-      '  Err.Clear',
-      '  ok = CimaUpdate(feat)',
-      '  If Not ok Then',
-      '    CimaFeature fid, "error", CIMA_LASTERR',
-      '    CimaDelete feat',
-      '    Exit Sub',
-      '  End If',
-    ]
+    const L = ['  Err.Clear', '  ok = CimaUpdate(feat)']
+    if (flip) {
+      // A cut "up to last" pointing away from the material does not update at all: try the other direction.
+      L.push(
+        '  If Not ok Then',
+        '    e0 = CIMA_LASTERR',
+        flip,
+        '    flipped = True',
+        '    ok = CimaUpdate(feat)',
+        '    If ok Then',
+        '      CimaLog "info", fid & ": direccion invertida (en la original no se podia actualizar: " & e0 & ")"',
+        '    Else',
+        '      CIMA_LASTERR = e0 & " (tambien con la direccion invertida)"',
+        '    End If',
+        '  End If',
+      )
+    }
+    L.push('  If Not ok Then', '    CimaFeature fid, "error", CIMA_LASTERR', '    CimaDelete feat', '    Exit Sub', '  End If')
     if (kind === 'material') {
       const bad = sense === 'add' ? 'v1 <= v0 + 0.000000001' : 'v1 >= v0 - 0.000000001'
-      L.push('  v1 = CimaVolume()')
+      L.push('  v1 = CimaVolume()', '  e0 = v1')
       if (flip) {
         L.push(
-          `  If v0 >= 0 And v1 >= 0 And ${bad} Then`,
+          `  If v0 >= 0 And v1 >= 0 And ${bad} And Not flipped Then`,
           flip,
+          '    flipped = True',
           '    ok = CimaUpdate(feat)',
           '    v1 = CimaVolume()',
           '    If ok Then CimaLog "info", fid & ": direccion invertida para que la operacion quite material"',
           '  End If',
         )
       }
+      // The measured volumes go into the message: they tell whether the feature touched the solid at all.
       L.push(
         `  If v0 >= 0 And v1 >= 0 And ${bad} Then`,
-        `    CimaFeature fid, "error", "La operacion no ${sense === 'add' ? 'anade' : 'quita'} material (revisa plano, posicion y direccion)"`,
+        `    CimaFeature fid, "error", "La operacion no ${sense === 'add' ? 'anade' : 'quita'} material (revisa plano, posicion y direccion). Volumen del cuerpo: antes " & CimaNum(Round(v0, 1)) & ", despues " & CimaNum(Round(e0, 1))${flip ? ' & ", invertida " & CimaNum(Round(v1, 1))' : ''} & " mm3"`,
         '    Exit Sub',
         '  End If',
       )
@@ -495,7 +508,7 @@ class PartWriter {
         '    CimaFeature fid, "error", CIMA_LASTERR',
         '    Exit Sub',
         '  End If',
-        `  feat.Name = ${vs(name)}`,
+        `  feat.Name = ${vs(name)}: CimaTrack feat, False`,
         `  feat.Type = ${kind === 'counterbored' ? 2 : kind === 'countersunk' ? 3 : 0}`,
         `  feat.Diameter.Value = ${vn(d)}`,
         f.throughAll ? '  feat.BottomLimit.LimitMode = 2' : `  feat.BottomLimit.Dimension.Value = ${vn(depth)}`,
@@ -648,9 +661,10 @@ function partBuildSub(
       `Sub ${name}()`,
       ...out.lines,
       '  On Error Resume Next',
-      ...(opts.applyColors && color ? [`  CimaColor G_BODY, ${color.join(', ')}`] : []),
-      // The CIMA model travels inside the CATPart, so the part can be imported back and edited.
-      `  CimaStoreModel G_PART, ${vs(part.id)}`,
+      ...(opts.applyColors && color && !opts.edit ? [`  CimaColor G_BODY, ${color.join(', ')}`] : []),
+      // The CIMA model travels inside the CATPart, so the part can be imported back and edited. An existing
+      // part only records the changes of this session (CIMA_Cambios).
+      opts.edit ? `  CimaEditEnd ${vs(opts.edit.session)}` : `  CimaStoreModel G_PART, ${vs(part.id)}`,
       '  G_PART.Update',
       '  If Err.Number <> 0 Then CimaLog "warn", "Actualizacion final de la pieza: " & Err.Description',
       '  Err.Clear',
@@ -671,6 +685,10 @@ function createPartLines(
 ): string[] {
   const pn = opts.startModelName ? catiaName(opts.startModelName, part.id) : catiaName(part.name, part.id)
   const L = [`  ' ---- part ${part.id} ----`, `  CimaPartEvent ${vs(part.id)}, "start", ""`, '  Err.Clear']
+  if (opts.edit) {
+    L.push(...editLines(part, index, buildSub, opts.edit))
+    return L
+  }
   if (opts.inPlace) {
     L.push(...inPlaceLines(model, part, index, buildSub))
     return L
@@ -787,12 +805,65 @@ function inPlaceLines(model: CadModel, part: Part, index: number, buildSub: stri
   ]
 }
 
+/**
+ * Appends the changes of a model with base "reference" to the existing part they were designed on (the
+ * CATIA document the reference STEP came from), which must be open.
+ */
+function editLines(part: Part, index: number, buildSub: string, edit: CatiaEditTarget): string[] {
+  return [
+    '  Set doc = Nothing',
+    '  Set ed = Nothing',
+    '  Set prt = Nothing',
+    '  If G_TARGET = "3dx" Then',
+    '    Set ed = G_APP.ActiveEditor',
+    '    Set prt = ed.ActiveObject',
+    '  Else',
+    // No document name (reference opened from a STEP file): the active part.
+    edit.documentName ? `    Set doc = CimaFindDocument(${vs(edit.documentName)})` : '    Set doc = G_APP.ActiveDocument',
+    '    If Not doc Is Nothing Then',
+    '      doc.Activate',
+    '      Err.Clear',
+    '      Set prt = doc.Part',
+    '    End If',
+    '  End If',
+    '  If Err.Number <> 0 Then Set prt = Nothing',
+    '  Err.Clear',
+    '  If Not prt Is Nothing Then',
+    '    Set sp = prt.MainBody',
+    '    If Err.Number <> 0 Then Set prt = Nothing',
+    '    Err.Clear',
+    '  End If',
+    '  If prt Is Nothing Then',
+    `    CimaPartEvent ${vs(part.id)}, "error", ${vs(
+      edit.documentName
+        ? `No se encuentra la pieza «${edit.documentName}» abierta en CATIA: ábrela y vuelve a aplicar los cambios`
+        : 'El documento activo de CATIA no es una pieza: activa la pieza en la que aplicar los cambios',
+    )}`,
+    '  Else',
+    `    Set PDOC${index} = doc`,
+    `    CimaUsePart ${vs(part.id)}, doc, ed, prt`,
+    `    CimaEditBegin ${vs(edit.session)}`,
+    `    CimaLog "info", ${vs(`Aplicando los cambios en «${edit.documentName || 'la pieza activa'}» (al final del cuerpo principal)`)}`,
+    `    ${buildSub}`,
+    `    CimaPartEvent ${vs(part.id)}, "ok", ""`,
+    '  End If',
+  ]
+}
+
 /** Generates the complete script for a push request. */
 export function generateCatiaScript(req: CatiaScriptRequest): string {
   const { model, overrides } = req
   // In-place rebuild only for single parts (an assembly is several documents).
   const inPlace = !!req.options.inPlace && model.kind === 'part'
-  const opts: CatiaScriptOptions = { ...req.options, inPlace }
+  const edit = model.kind === 'part' && model.parts[0]?.base === 'reference' ? req.options.edit : undefined
+  if (model.parts.some((p) => p.base === 'reference') && !edit) {
+    throw new Error('Este modelo modifica una pieza existente de CATIA: hay que indicar el documento en el que aplicar los cambios.')
+  }
+  // Changes to an existing part: fixed values (no CIMA parameters or formulas in the user's part), no colours,
+  // no start model, nothing saved by CIMA.
+  const opts: CatiaScriptOptions = edit
+    ? { ...req.options, inPlace: false, edit, createParameters: false, createFormulas: false, applyColors: false, startModel: undefined, saveDirectory: undefined, exportStep: false }
+    : { ...req.options, inPlace, edit: undefined }
   const resolution = resolveModelParameters(model, overrides)
   const subs: string[] = []
   const run: string[] = []

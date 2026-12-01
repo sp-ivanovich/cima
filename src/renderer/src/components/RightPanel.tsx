@@ -8,11 +8,12 @@ import { DrawingTab } from './DrawingTab'
 import { JsonTab } from './JsonTab'
 import { Icon } from './Icon'
 
+// CATIA comes before Plano: the CATIA drawing and annotations are made from the part sent to CATIA.
 const TABS: Array<{ id: RightTab; label: string; icon: string }> = [
   { id: 'params', label: 'Parámetros', icon: 'sliders' },
   { id: 'tree', label: 'Árbol', icon: 'tree' },
-  { id: 'drawing', label: 'Plano', icon: 'sheet' },
   { id: 'catia', label: 'CATIA', icon: 'bolt' },
+  { id: 'drawing', label: 'Plano', icon: 'sheet' },
   { id: 'json', label: 'JSON', icon: 'braces' },
 ]
 
@@ -24,9 +25,9 @@ export function RightPanel() {
   const jobRunning = useCatia((s) => !!s.jobId)
   return (
     <div className="right-panel">
-      <div className="tabs">
+      <div className="tabs" data-tour="right-tabs">
         {TABS.map((t) => (
-          <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={`tab ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)} data-tour={`tab-${t.id}`}>
             <Icon name={t.icon} size={14} />
             {t.label}
             {t.id === 'params' && nOverrides > 0 && <span className="tab-badge">{nOverrides}</span>}

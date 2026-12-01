@@ -77,3 +77,22 @@ Prueba recomendada: carga el ejemplo «Escuadra en L», envíala a CATIA y, con 
 
 En 3DEXPERIENCE el plano se crea con `PLMNewService.PLMCreate "Drawing"` y las anotaciones con la misma API
 que en V5: ambas cosas están pendientes de validar en vuestra versión.
+
+## 5. Cambios sobre una pieza existente (pieza nativa traída con «Traer pieza»)
+
+Prueba: abre en CATIA V5 una pieza que no haya creado CIMA, pestaña CATIA › **Traer pieza**, pide en el chat
+«añade un taladro de Ø6,5 en el centro de la pieza» y pulsa **Aplicar cambios en CATIA**. Después pide «hazlo de
+Ø8», aplica otra vez (debe sustituir el taladro, no añadir otro) y vuelve a pulsar **Traer pieza** (deben volver la
+pieza original y el taladro como cambio editable).
+
+| Llamada | Para qué | Qué comprobar |
+| --- | --- | --- |
+| `Documents.Item(i).Name` + `doc.Activate` | localizar la pieza de la que salió el STEP | si no está abierta, error claro «No se encuentra la pieza…» |
+| `MainBody.Sketches.Add` / `ShapeFactory.AddNew…` sobre la pieza existente | añadir los cambios | las operaciones aparecen al final del PartBody, con su nombre de CIMA |
+| `RootParameterSet.ParameterSets.CreateSet("CIMA_Cambios")` + `DirectParameters.CreateString` | registro de la sesión (operaciones, bocetos, set de construcción, modelo) | aparece el conjunto de parámetros `CIMA_Cambios` |
+| `MainBody.Shapes.Item(nombre)` / `Sketches.Item(nombre)` + `Selection.Delete` | volver a aplicar en la misma sesión | se borran solo las operaciones de esa sesión, nunca las de la pieza |
+| `Part.Inactivate` / `Part.Activate` / `Part.IsInactive` | «Traer pieza» de una pieza con cambios de CIMA | el STEP sale sin los cambios de CIMA y, al terminar, quedan activos otra vez |
+
+Si una operación termina con «La operación no quita material», el mensaje lleva ahora los volúmenes medidos
+(antes, después y con la dirección invertida): con ese dato se sabe si el boceto quedó fuera de la pieza o si
+falla la dirección. Si una operación da «UpdateObject failed», CIMA prueba antes la dirección contraria.

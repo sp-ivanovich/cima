@@ -449,7 +449,17 @@ export const PartSchema = z
     color: z.string().regex(HEX_COLOR_RE).optional().describe('Display color "#RRGGBB".'),
     parameters: z.array(ParameterSchema).describe('Parameters local to this part.'),
     sheetMetal: SheetMetalSchema.optional().describe('Only for sheet-metal parts (formed/bent sheet: brackets, clips, angles, ribs).'),
-    features: z.array(FeatureSchema).min(1).describe('Ordered feature tree. The first solid feature must be a pad or a shaft.'),
+    base: z
+      .enum(['reference'])
+      .optional()
+      .describe(
+        'Only to MODIFY the existing part brought from CATIA (<geometria_referencia>): the part starts from that exact solid and its features ' +
+          'change it (holes, pockets, pads, fillets...). Never rebuild the existing geometry when using it.',
+      ),
+    features: z
+      .array(FeatureSchema)
+      .min(1)
+      .describe('Ordered feature tree. The first solid feature must be a pad or a shaft (except with base "reference": then only the changes).'),
   })
   .describe('A part: parameters + ordered feature tree building one solid.')
 export type Part = z.infer<typeof PartSchema>

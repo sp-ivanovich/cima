@@ -128,6 +128,9 @@ export function semanticIssues(model: CadModel): Issue[] {
     if (model.instances && model.instances.length > 0) warn('instances', 'instances are ignored for kind "part".')
   } else {
     if (!model.instances || model.instances.length === 0) err('instances', 'kind "assembly" requires at least one instance.')
+    model.parts.forEach((p, pi) => {
+      if (p.base) err(`parts[${pi}].base`, 'base "reference" (modify the existing CATIA part) is only allowed with kind "part".')
+    })
   }
 
   // --- parameters -----------------------------------------------------------
@@ -216,7 +219,11 @@ function partIssues(
 
   const ctx = partContext(model, part.id, resolution)
   const featureIds = new Map<string, { index: number; feature: Feature }>()
-  let sawSolid = false
+  // A part based on the reference geometry already has a solid: its features are only the changes.
+  let sawSolid = part.base === 'reference'
+  if (part.base === 'reference' && part.sheetMetal) {
+    warn(`${base}.sheetMetal`, 'sheetMetal is ignored for a part based on the reference geometry (the existing CATIA part keeps its own settings).')
+  }
 
   part.features.forEach((f, fi) => {
     const path = `${base}.features[${fi}]`

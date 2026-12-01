@@ -61,8 +61,8 @@ export const CAPABILITIES = [
   { icon: 'image', title: 'Imágenes de referencia', text: 'Adjunta croquis, planos o fotos (PNG, JPEG o WebP de hasta 5 MB).' },
   {
     icon: 'layers',
-    title: 'Geometría de referencia',
-    text: 'Pestaña CATIA › «Traer de CATIA» (V5, guarda el STEP en %TEMP%\\cima) o «Abrir STEP…»: la pieza existente se ve translúcida, el asistente conoce sus medidas, taladros y caras para diseñar piezas que encajen, y la auditoría avisa si lo nuevo choca con ella.',
+    title: 'Piezas existentes de CATIA',
+    text: 'Pestaña CATIA › «Traer pieza» (o «Abrir STEP…»): CIMA la muestra tal cual. Pide cambios sobre ella («añade un taladro Ø6,5 en el centro») y se aplican a la geometría exacta y, en CATIA, al final del árbol de esa misma pieza; o diseña piezas nuevas que encajen con ella.',
   },
   {
     icon: 'list',
@@ -162,7 +162,7 @@ export const DRAWING_TEXT = {
 
 export const CATIA_TEXT = {
   intro:
-    'CIMA genera un script que CATIA ejecuta por automatización COM (solo Windows) sobre la **sesión abierta**. «Enviar a CATIA» crea un documento **nuevo**; «Actualizar en CATIA», el plano y las anotaciones 3D trabajan sobre el **documento activo**.',
+    'CIMA genera un script que CATIA ejecuta por automatización COM (solo Windows) sobre la **sesión abierta**. La pestaña CATIA tiene tres bloques: la **conexión** (con el documento activo y qué es: modelo CIMA, pieza nativa, plano…), **Enviar a CATIA** y **Traer desde CATIA**. Un modelo CIMA se crea como documento **nuevo**; los cambios sobre una pieza nativa se añaden a **esa pieza**.',
   targets: [
     { title: 'CATIA V5', text: 'Crea un **CATPart** (o un **CATProduct** con sus piezas para ensamblajes) con parámetros de usuario, fórmulas y operaciones de Part Design. Puede guardar los archivos y exportar STEP.' },
     { title: '3DEXPERIENCE', text: 'Crea una **3D Shape** por pieza con parámetros y operaciones nativas. Los ensamblajes todavía no se crean como Physical Product.' },
@@ -171,15 +171,15 @@ export const CATIA_TEXT = {
     'Abre CATIA, ve a la pestaña **CATIA** y pulsa **Enviar a CATIA**. El registro muestra cada operación creada o con error.',
     'Opciones: destino (automático, V5 o 3DEXPERIENCE), crear parámetros, fórmulas, colores, carpeta de guardado y STEP. CIMA siempre trabaja sobre la sesión de CATIA abierta.',
     '**Modelo de inicio**: en lugar de un documento vacío, CIMA puede partir de una plantilla local tuya (`.CATPart` para piezas, `.CATProduct` para ensamblajes) con sus tablas y geometrical sets. El desplegable se rellena con las plantillas del **catálogo automático** del programa (línea `Mmaterial;…` de su `DLNames` de MODLOCAL) filtrando por naturaleza del modelo. Al elegir plantilla puedes poner el **nombre que quieras** al Part/Product resultante (PartNumber y nombre de archivo al guardar). Sin plantilla elegida se crea un documento vacío; sin acceso a MODLOCAL/DLNames o a la carpeta de red no hay plantillas y, si la plantilla no abre al generar, el trabajo falla con un error claro.',
-    '**Leer documento activo** lista los parámetros del documento abierto; **Enviar valores** actualiza los que tienen el mismo nombre que los parámetros de CIMA.',
-    '**Importar a CIMA** recupera un modelo que creó CIMA (con los valores cambiados en CATIA); pide los cambios al asistente y **Actualizar en CATIA** los aplica en el mismo documento.',
+    '**Traer desde CATIA** se adapta al documento activo: si lo creó CIMA, **Importar modelo CIMA** recupera su modelo paramétrico (con los valores cambiados en CATIA) y **Actualizar** aplica tus cambios en ese mismo documento.',
+    'Si es una **pieza nativa**, **Traer pieza** la exporta a STEP (%TEMP%\\cima) y CIMA la muestra tal cual. Pide los cambios al asistente («añade un taladro…», «haz un rebaje…»): solo se generan esas operaciones, sobre la geometría exacta, y **Aplicar cambios en CATIA** las añade al final del cuerpo principal de esa pieza, que debe estar abierta. Volver a aplicarlas sustituye las de la misma sesión; al traer otra vez la pieza, sus cambios de CIMA vuelven para seguir editándolos.',
     '**Exportar macro** guarda el script como `.catvbs` (macro VBScript: en CATIA, Herramientas › Macro › Macros › bibliotecas VBScript › `CATMain`) o `.vbs` (se ejecuta con cscript con CATIA abierto).',
     'Si CATIA se ejecuta como administrador, abre también CIMA como administrador.',
   ],
   native: [
     'Parámetros de usuario y fórmulas que gobiernan las cotas',
     'Bocetos sobre planos de origen o desplazados',
-    'Pad, Pocket, Shaft, Groove y Hole',
+    'Pad, Pocket, Shaft, Groove y Hole, también añadidos a piezas existentes',
     'Fillet, Chamfer, Shell y Mirror',
     'Products con instancias colocadas (V5)',
   ],
@@ -187,6 +187,7 @@ export const CATIA_TEXT = {
     'Las cotas internas de los bocetos son numéricas; las fórmulas actúan sobre las operaciones.',
     'Los patrones se crean como copias individuales (desenrollados).',
     'Los redondeos y chaflanes dependen de la búsqueda de aristas por topología y pueden fallar en geometrías complejas.',
+    'Los cambios sobre una pieza nativa se crean con valores fijos (sin parámetros ni fórmulas de CIMA) para no alterar la estructura de la pieza.',
     'En 3DEXPERIENCE se crean 3D Shapes sueltas, sin ensamblaje.',
     'Plano y anotaciones 3D en 3DEXPERIENCE: pendientes de validar en vuestra versión.',
   ],
@@ -228,6 +229,10 @@ export const SHORTCUTS: Array<[string, string]> = [
 ]
 
 export const FAQ: Array<{ q: string; a: string }> = [
+  {
+    q: '¿Puedo modificar una pieza que ya existe en CATIA?',
+    a: 'Sí: actívala en CATIA, pestaña **CATIA › Traer pieza** y pide el cambio en el chat. CIMA no la redibuja: solo crea las operaciones nuevas sobre su geometría exacta (en el visor) y **Aplicar cambios en CATIA** las añade al final del árbol de esa misma pieza.',
+  },
   {
     q: '¿Se crean operaciones o un sólido en CATIA?',
     a: 'Operaciones nativas: parámetros, fórmulas, bocetos y operaciones de Part Design que puedes editar en el árbol de CATIA. No se importa un sólido muerto.',

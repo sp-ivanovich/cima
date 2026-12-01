@@ -129,12 +129,14 @@ export function Viewport() {
   // Reference geometry from CATIA (fit the view when a new one is loaded).
   const reference = useReference((s) => s.ref)
   const refVisible = useReference((s) => s.visible)
+  // A model that modifies the reference already shows it (with the changes): no translucent copy on top.
+  const usesReference = !!model?.parts.some((p) => p.base === 'reference')
   useEffect(() => {
-    viewerRef.current?.setReference(reference?.mesh ?? null, !!reference)
-  }, [reference])
+    viewerRef.current?.setReference(reference?.mesh ?? null, !!reference && !usesReference)
+  }, [reference, usesReference])
   useEffect(() => {
-    viewerRef.current?.setReferenceVisible(refVisible)
-  }, [refVisible, reference])
+    viewerRef.current?.setReferenceVisible(refVisible && !usesReference)
+  }, [refVisible, reference, usesReference])
 
   // Keyboard: F = fit, 0-3 = standard views (when not typing).
   useEffect(() => {
@@ -225,7 +227,7 @@ export function Viewport() {
             <Icon name="tag" />
           </button>
         </div>
-        {reference && (
+        {reference && !usesReference && (
           <div className="seg seg-floating">
             <button
               className={refVisible ? 'on' : ''}

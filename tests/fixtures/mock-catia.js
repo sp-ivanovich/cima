@@ -3,7 +3,9 @@
 // measurement methods are not mockable from JScript: they throw, so topology-based features
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
 var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
-  views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0 };
+  views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0, deleted: 0, docsAdded: 0 };
+var MOCK_APP = null;
+var OPEN_DOCS = [];
 // FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
 function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
 
@@ -23,14 +25,28 @@ function newParams() {
     MOCK.strings.push([n, v]); return obj({ Value: v, Name: n });
   };
   var sets = obj({ Count: 0 });
+  var setList = [];
   sets.CreateSet = function (name) {
     MOCK.sets++;
     var set = obj({ Name: name });
-    set.DirectParameters = obj({});
-    set.DirectParameters.CreateString = params.CreateString;
+    var dps = [];
+    set.DirectParameters = obj({ Count: 0 });
+    set.DirectParameters.CreateString = function (n, v) {
+      var p = params.CreateString(n, v);
+      dps.push(p);
+      set.DirectParameters.Count = dps.length;
+      return p;
+    };
+    set.DirectParameters.Item = function (i) { return dps[i - 1]; };
+    set.__remove = function () {
+      for (var k = 0; k < setList.length; k++) if (setList[k] === set) { setList.splice(k, 1); break; }
+      sets.Count = setList.length;
+    };
+    setList.push(set);
+    sets.Count = setList.length;
     return set;
   };
-  sets.Item = function (i) { return obj({ Name: 'x' }); };
+  sets.Item = function (i) { return setList[i - 1] || obj({ Name: 'x' }); };
   params.RootParameterSet = obj({ ParameterSets: sets });
   return params;
 }
@@ -41,7 +57,7 @@ function newPart(doc) {
   sketchesObj.Add = function (ref) {
     if (!ref || !ref.__ref) mockProblem('Sketches.Add without a reference');
     MOCK.sketches++;
-    var sk = obj({ __sketch: true, CenterLine: null });
+    var sk = obj({ __sketch: true, CenterLine: null, Name: 'Sketch.' + MOCK.sketches });
     sk.SetAbsoluteAxisData = function (a) {
       var v = toArr(a);
       if (!v || v.length !== 9) { mockProblem('SetAbsoluteAxisData expects 9 values'); return; }
@@ -92,6 +108,7 @@ function newPart(doc) {
     f.AddElementToChamfer = function () {};
     f.AddFaceToRemove = function () {};
     if (sk !== null && sk !== undefined && !sk.__sketch) mockProblem(kind + ' without sketch');
+    f.__created = true;
     MOCK.features.push(kind);
     return f;
   }
@@ -152,18 +169,41 @@ function newPart(doc) {
   us.MakeUserSurfaceNode = function (a, b) { if (!a || !b) mockProblem('MakeUserSurfaceNode'); return obj({ __us: true }); };
   part.UserSurfaces = us;
   var hbs = obj({ Count: 0 });
-  hbs.Item = function (i) { return obj({ Name: 'x' }); };
-  hbs.Add = function () { var hb = obj({ Name: '' }); hb.AppendHybridShape = function () {}; return hb; };
+  var hbList = [];
+  hbs.Item = function (i) { return hbList[i - 1] || obj({ Name: 'x' }); };
+  hbs.Add = function () {
+    var hb = obj({ Name: '' });
+    hb.AppendHybridShape = function () {};
+    hb.__remove = function () {
+      for (var k = 0; k < hbList.length; k++) if (hbList[k] === hb) { hbList.splice(k, 1); break; }
+      hbs.Count = hbList.length;
+    };
+    hbList.push(hb);
+    hbs.Count = hbList.length;
+    return hb;
+  };
   part.HybridBodies = hbs;
   return part;
 }
 
+// Deleting what the script itself created right after a failed update is a bug in a normal build; deleting
+// existing objects (changes of a previous CIMA session, parameter sets) is counted in MOCK.deleted.
 function newSelection() {
   var s = obj({ Count: 0 });
-  s.Clear = function () { s.Count = 0; };
-  s.Add = function () {};
+  var items = [];
+  s.Clear = function () { items = []; s.Count = 0; };
+  s.Add = function (o) { items.push(o); s.Count = items.length; };
   s.Search = function (q) { s.Count = (MOCK.faceRadius > 0 && String(q).indexOf('Face') >= 0) ? 2 : 0; };
-  s.Delete = function () { mockProblem('a feature was deleted after a failed update'); };
+  s.Delete = function () {
+    for (var k = 0; k < items.length; k++) {
+      var o = items[k];
+      if (o && o.__created) { mockProblem('a feature was deleted after a failed update'); continue; }
+      if (o && o.__remove) o.__remove();
+      MOCK.deleted++;
+    }
+    items = [];
+    s.Count = 0;
+  };
   s.Item = function (i) { return obj({ Reference: obj({ __ref: true }), Value: obj({}) }); };
   s.VisProperties = obj({});
   s.VisProperties.SetShow = function () {};
@@ -337,16 +377,41 @@ function MockCATIA() {
   var app = obj({ Name: 'CNEXT', RefreshDisplay: true, DisplayFileAlerts: true, Visible: true });
   app.SystemConfiguration = obj({ Version: 5, Release: 28, ServicePack: 3 });
   app.GetSessionService = function () { throw new Error('Object doesn\'t support this property or method'); };
-  var docs = obj({});
+  var docs = obj({ Count: 0 });
   docs.Add = function (kind) {
     if (kind === 'Drawing') return newDrawing();
     if (kind !== 'Part' && kind !== 'Product') mockProblem('Documents.Add(' + kind + ')');
+    MOCK.docsAdded++;
     return newDocument(kind);
   };
+  docs.Item = function (i) { return OPEN_DOCS[i - 1]; };
   app.Documents = docs;
   // In-place rebuild works on the active document: a pre-existing part.
   app.ActiveDocument = newDocument('Part');
+  MOCK_APP = app;
   return app;
+}
+
+// An existing part open in the session (changes from CIMA are applied to it). With prevSession, the part
+// already carries the record of changes applied from CIMA in that session (features in prevFeatures).
+function MockOpenPart(name, prevSession, prevFeatures) {
+  var d = newDocument('Part');
+  d.Name = name;
+  d.Activate = function () {};
+  if (prevSession) {
+    var set = d.Part.Parameters.RootParameterSet.ParameterSets.CreateSet('CIMA_Cambios');
+    set.DirectParameters.CreateString('CIMA_FORMAT', 'cima-edit-v1');
+    set.DirectParameters.CreateString('CIMA_SESSION', prevSession);
+    set.DirectParameters.CreateString('CIMA_FEATURES', prevFeatures);
+    set.DirectParameters.CreateString('CIMA_SKETCHES', 'Sketch.9|');
+    set.DirectParameters.CreateString('CIMA_CONSTR', 'CIMA_Cambios_1');
+    d.Part.HybridBodies.Add().Name = 'CIMA_Cambios_1';
+    // Only what the script under test does is reported.
+    MOCK.sets = 0;
+    MOCK.strings = [];
+  }
+  OPEN_DOCS.push(d);
+  MOCK_APP.Documents.Count = OPEN_DOCS.length;
 }
 
 function MockReport() {
@@ -355,7 +420,14 @@ function MockReport() {
     ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
     ',"views":' + MOCK.views.length + ',"texts":' + MOCK.texts + ',"leaders":' + MOCK.leaders + ',"lines2d":' + MOCK.lines2d +
     ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims +
+    ',"deleted":' + MOCK.deleted + ',"docsAdded":' + MOCK.docsAdded +
     ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
+  var strs = [];
+  for (var s = 0; s < MOCK.strings.length; s++) {
+    var nm = MOCK.strings[s][0];
+    if (nm.indexOf('CIMA_MODEL_') !== 0) strs.push('"' + nm + '":"' + String(MOCK.strings[s][1]).replace(/\\/g, '/').replace(/"/g, "'") + '"');
+  }
+  WScript.StdOut.WriteLine('@@MOCKSTRINGS@@{' + strs.join(',') + '}');
   // CIMA model stored in the first document (chunks in creation order).
   var chunks = [], seen = {};
   for (var i = 0; i < MOCK.strings.length; i++) {

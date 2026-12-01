@@ -25,7 +25,9 @@ export function allowedStartModels(model: CadModel | null | undefined, models: C
 
 /** Reason why the request cannot be sent (sheet metal without an ASD start model), or null. */
 export function sheetMetalStartModelProblem(model: CadModel, opts: CatiaScriptOptions): string | null {
-  if (!isSheetMetalModel(model) || opts.target !== 'v5' || opts.inPlace) return null
+  // Changes to an existing part go into that part: no start model involved.
+  if (!isSheetMetalModel(model) || opts.target !== 'v5' || opts.inPlace || opts.edit) return null
+  if (model.parts.some((p) => p.base === 'reference')) return null
   if (!opts.startModel) {
     return 'Pieza de chapa: selecciona en la pestaña CATIA un modelo de inicio de Aerospace Sheet Metal (CATPart con «ASD» en el nombre); contiene la tabla de parámetros de chapa.'
   }

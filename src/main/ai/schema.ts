@@ -2,7 +2,7 @@
  * JSON Schema of the CAD tool (`emit_cad_model`) derived from the Zod contract, plus the sanitizers that
  * make it acceptable for each provider family:
  *
- *  - 'anthropic'     strict tool use: additionalProperties:false everywhere, no numeric/string/array
+ *  - 'strict'        strict tool use: additionalProperties:false everywhere, no numeric/string/array
  *                    constraint keywords (their information is appended to `description`), oneOf -> anyOf.
  *                    Large repeated sub-schemas are hoisted into `$defs` (the inline schema is ~120 KB).
  *  - 'openai-strict' same + every property required, optional ones nullable (`anyOf: [S, {type:"null"}]`),
@@ -35,7 +35,7 @@ import {
 } from '../../shared/model/schema'
 
 export type JsonSchema = Record<string, unknown>
-export type SchemaVariant = 'anthropic' | 'openai-strict' | 'openai' | 'compat'
+export type SchemaVariant = 'strict' | 'openai-strict' | 'openai' | 'compat'
 
 /** Keywords removed from every variant (unsupported by strict structured outputs / function calling). */
 const DROP_KEYWORDS = new Set([
@@ -63,7 +63,7 @@ const DROP_KEYWORDS = new Set([
   'contentMediaType',
 ])
 
-/** String formats accepted by Anthropic strict mode (kept); every other format is dropped. */
+/** String formats accepted by strict tool-use mode (kept); every other format is dropped. */
 const SUPPORTED_FORMATS = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'uri', 'ipv4', 'ipv6', 'uuid'])
 
 /** Keys whose value is a map name -> schema. */
@@ -119,7 +119,7 @@ function withNotes(description: unknown, notes: string[]): string | undefined {
 }
 
 /**
- * Base sanitizer shared by every variant (Anthropic strict compatible): additionalProperties:false and a
+ * Base sanitizer shared by every variant (strict tool-use compatible): additionalProperties:false and a
  * `required` array on every object, constraint keywords folded into descriptions, oneOf -> anyOf.
  */
 export function sanitizeSchema(schema: JsonSchema): JsonSchema {
@@ -380,7 +380,7 @@ export function rawCadJsonSchema(): JsonSchema {
 function transform(raw: JsonSchema, variant: SchemaVariant): JsonSchema {
   let s = sanitizeSchema(raw)
   if (variant === 'openai-strict') s = toOpenAIStrict(s) as JsonSchema
-  if (variant !== 'anthropic') s = constToEnum(s) as JsonSchema
+  if (variant !== 'strict') s = constToEnum(s) as JsonSchema
   if (variant === 'compat') s = dropAdditionalProperties(s) as JsonSchema
   return s
 }
@@ -402,7 +402,7 @@ export function cadToolSchema(variant: SchemaVariant): JsonSchema {
       names.set(stableStringify(withoutDescription(js)), name)
       if (variant === 'openai-strict') names.set(stableStringify(withoutDescription(nullable(js))), `${name}OrNull`)
     }
-    result = hoistDefs(s, { names, describedRef: variant === 'anthropic' ? 'sibling' : 'anyOf' })
+    result = hoistDefs(s, { names, describedRef: variant === 'strict' ? 'sibling' : 'anyOf' })
   }
   cache.set(variant, result)
   return result

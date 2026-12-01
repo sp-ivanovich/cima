@@ -3,11 +3,11 @@ import type { Effort, ProviderConfig } from './ai/types'
 import type { CatiaTarget } from './catia/types'
 
 export interface AiSettings {
-  /** Reasoning effort for providers that support it (Anthropic). */
+  /** Reasoning effort for providers and models that support it. */
   effort: Effort
   /** Automatic repair rounds when the generated model is invalid or fails to build. */
   maxRepairAttempts: number
-  /** Enable Anthropic server-side refusal fallbacks (only used with models that support them). */
+  /** Server-side refusal fallbacks, only for providers and models that support them. */
   refusalFallback: boolean
   /** Show summarized reasoning in the chat when the provider returns it. */
   showThinking: boolean

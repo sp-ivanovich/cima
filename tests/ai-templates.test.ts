@@ -30,7 +30,7 @@ describe('templates and audit in AI requests', () => {
     expect(o.tools!.map((t) => (t as { function: { name: string } }).function.name)).toEqual([CAD_TOOL_NAME, TEMPLATE_TOOL_NAME, DRAWING_TOOL_NAME])
     // Gemini / compat variant has no additionalProperties anywhere.
     expect(JSON.stringify(templateToolSchema('compat'))).not.toContain('additionalProperties')
-    expect(JSON.stringify(templateToolSchema('anthropic')).length).toBeLessThan(2000)
+    expect(JSON.stringify(templateToolSchema('strict')).length).toBeLessThan(2000)
     // Without tools, the addendum explains the template JSON form too.
     const noTools = toOpenAIMessages(messages, { kind: 'gemini', model: 'g', tools: false, ai: on })
     expect(String(noTools[1]!.content)).toContain('"template"')

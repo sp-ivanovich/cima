@@ -120,7 +120,7 @@ function schemaNodes(root: S): Array<{ node: S; path: string }> {
 }
 
 const FORBIDDEN = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'oneOf', '$schema', 'format']
-const VARIANTS: SchemaVariant[] = ['anthropic', 'openai-strict', 'openai', 'compat']
+const VARIANTS: SchemaVariant[] = ['strict', 'openai-strict', 'openai', 'compat']
 
 describe('zod -> JSON Schema (raw)', () => {
   const raw = rawCadJsonSchema()
@@ -210,8 +210,8 @@ describe('sanitized tool schemas', () => {
     })
   }
 
-  it('anthropic keeps const; openai variants use single-value enums', () => {
-    expect(JSON.stringify(cadToolSchema('anthropic'))).toContain('"const":"pad"')
+  it('strict keeps const; openai variants use single-value enums', () => {
+    expect(JSON.stringify(cadToolSchema('strict'))).toContain('"const":"pad"')
     for (const v of ['openai-strict', 'openai', 'compat'] as const) {
       const text = JSON.stringify(cadToolSchema(v))
       expect(text).not.toContain('"const"')
@@ -245,13 +245,13 @@ describe('sanitized tool schemas', () => {
   })
 
   it('hoists repeated sub-schemas into named $defs and stays compact', () => {
-    const anthropic = cadToolSchema('anthropic')
-    const defs = Object.keys(anthropic.$defs as S)
+    const strict = cadToolSchema('strict')
+    const defs = Object.keys(strict.$defs as S)
     expect(defs).toEqual(expect.arrayContaining(['Sketch', 'Plane', 'ProfileRepeat', 'EdgeSelector', 'Parameters']))
-    expect(JSON.stringify(anthropic).length).toBeLessThan(40_000)
+    expect(JSON.stringify(strict).length).toBeLessThan(40_000)
     expect(JSON.stringify(rawCadJsonSchema()).length).toBeGreaterThan(100_000)
     // Occurrence descriptions are kept next to the reference.
-    expect(JSON.stringify(anthropic)).toContain('"$ref":"#/$defs/Sketch","description":"Half cross-section')
+    expect(JSON.stringify(strict)).toContain('"$ref":"#/$defs/Sketch","description":"Half cross-section')
     expect(JSON.stringify(cadToolSchema('openai-strict'))).toContain('{"anyOf":[{"$ref":"#/$defs/Sketch"}],"description":"Half cross-section')
   })
 

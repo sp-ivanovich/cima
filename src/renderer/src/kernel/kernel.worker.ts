@@ -27,14 +27,20 @@ function init(): Promise<void> {
 }
 
 let cache: { key: string; built: ModelBuildResult } | null = null
-/** Reference geometry (existing part from CATIA), used by the audit. */
+/**
+ * Reference geometry (existing part from CATIA): context for the audit, and the starting solid of a part
+ * with base "reference" (modifications of the existing part).
+ */
 let reference: Shape3D | null = null
+/** Changes whenever the reference is loaded or cleared (part of the cache key of models based on it). */
+let referenceVersion = 0
 /** Last drawing geometry (HLR is the slow part; options that only change the sheet layout reuse it). */
 let drawingCache: { key: string; geometry: DrawingGeometry } | null = null
 
 /** Cache key that ignores display colors (a color change must not rebuild the geometry). */
 function geometryKey(model: CadModel, overrides: ParamOverrides): string {
-  return JSON.stringify([model, overrides], (k, v) => (k === 'color' ? undefined : v))
+  const usesReference = model.parts.some((p) => p.base === 'reference')
+  return JSON.stringify([model, overrides, usesReference ? referenceVersion : 0], (k, v) => (k === 'color' ? undefined : v))
 }
 
 function build(model: CadModel, overrides: ParamOverrides): ModelBuildResult {
@@ -49,7 +55,7 @@ function build(model: CadModel, overrides: ParamOverrides): ModelBuildResult {
     }))
     return cache.built
   }
-  const built = buildModel(model, overrides)
+  const built = buildModel(model, overrides, { reference })
   cache = { key, built }
   return built
 }
@@ -120,6 +126,7 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
         edges: Float32Array.from(e.lines),
       }
       reference = shape
+      referenceVersion++
       return reply({ id: req.id, ok: true, type: 'loadReference', summary, mesh }, [
         mesh.vertices.buffer,
         mesh.normals.buffer,
@@ -138,7 +145,7 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
     }
     if (req.type === 'preview') {
       const t0 = performance.now()
-      const built = buildModel(req.model, {})
+      const built = buildModel(req.model, {}, { reference })
       const transfer: Transferable[] = []
       const parts: BuiltPart[] = built.parts.map((p) => {
         let meshed: Pick<BuiltPart, 'mesh' | 'bbox'> = { mesh: null, bbox: null }
@@ -155,6 +162,7 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
     }
     if (req.type === 'clearReference') {
       reference = null
+      referenceVersion++
       return reply({ id: req.id, ok: true, type: 'clearReference' })
     }
     if (req.type === 'export') {

@@ -165,7 +165,17 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       try {
         const r = await runAux('cima-status.vbs', statusScript(), 20_000)
         const ev = r.events.find((e) => (e as { t: string }).t === 'status') as unknown as
-          | { running: boolean; target?: CatiaTarget; version?: string; docName?: string; docType?: string; docPath?: string; caption?: string; error?: string }
+          | {
+              running: boolean
+              target?: CatiaTarget
+              version?: string
+              docName?: string
+              docType?: string
+              docPath?: string
+              caption?: string
+              cima?: string
+              error?: string
+            }
           | undefined
         if (!ev) return { ...base, error: r.stderr.join(' ') || 'Sin respuesta del script de estado' }
         // Session context (program, department, user) lives in the CATIA main window title bar
@@ -177,7 +187,9 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
           running: ev.running,
           target: ev.target,
           version: ev.version,
-          activeDocument: ev.docName ? { name: ev.docName, type: ev.docType ?? '' } : undefined,
+          activeDocument: ev.docName
+            ? { name: ev.docName, type: ev.docType ?? '', ...(ev.cima === 'model' || ev.cima === 'edit' ? { cima: ev.cima } : {}) }
+            : undefined,
           docPath: ev.docPath || undefined,
           program: cap.program ?? undefined,
           department: cap.department ?? undefined,
@@ -300,10 +312,15 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
         error: insp.error,
       }
       if (!insp.ok) return base
-      const json = joinChunks(insp.parameters)
+      // Changes applied from CIMA to an existing part live in the set CIMA_Cambios: that part is brought
+      // with «Traer pieza» (its geometry is not a CIMA model).
+      const editData = (name: string) => /(^|\\)CIMA_Cambios\\/.test(name)
+      const json = joinChunks(insp.parameters.filter((p) => !editData(p.name)))
       if (!json) {
         base.warnings.push(
-          'Este documento no lo creó CIMA: no lleva el modelo CIMA dentro, así que solo se pueden consultar y cambiar sus parámetros de usuario.',
+          insp.parameters.some((p) => editData(p.name))
+            ? 'Esta pieza no la creó CIMA, pero tiene cambios aplicados desde CIMA: tráela con «Traer pieza» para ver y seguir editando esos cambios.'
+            : 'Este documento no lo creó CIMA: tráelo con «Traer pieza» para modificarlo desde CIMA o diseñar piezas que encajen con él.',
         )
         return base
       }
@@ -339,8 +356,11 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
         // Big assemblies can take a while to export.
         const r = await runAux('cima-export-step.vbs', exportStepScript(REFERENCE_DIR), 300_000)
         const ev = r.events.find((e) => (e as { t: string }).t === 'export') as unknown as
-          | { ok: boolean; docName?: string; path?: string; error?: string }
+          | { ok: boolean; docName?: string; path?: string; session?: string; changesOff?: number; error?: string }
           | undefined
+        const chunks = r.events
+          .filter((e) => (e as { t: string }).t === 'chunk')
+          .map((e) => e as unknown as { name: string; value: string })
         const status = r.events.find((e) => (e as { t: string }).t === 'status') as unknown as { error?: string } | undefined
         if (!ev) {
           const msg = status?.error ?? (r.stderr.join(' ') || (r.timedOut ? 'Tiempo de espera agotado' : 'CATIA no responde'))
@@ -351,7 +371,26 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
         if (!ev.path || !fs.existsSync(ev.path)) return { ok: false, error: `CATIA no generó el fichero STEP en ${REFERENCE_DIR}.` }
         const data = new Uint8Array(fs.readFileSync(ev.path))
         appLog('info', 'catia', `exportReference: ${ev.docName} -> ${ev.path} (${data.byteLength} bytes)`)
-        return { ok: true, name: (ev.docName ?? 'CATIA').replace(/\.(CATPart|CATProduct)$/i, ''), data, path: ev.path }
+        const out: ReferenceFile = {
+          ok: true,
+          name: (ev.docName ?? 'CATIA').replace(/\.(CATPart|CATProduct)$/i, ''),
+          data,
+          path: ev.path,
+          documentName: ev.docName,
+        }
+        // Changes applied before from CIMA: their model comes back so they can be edited and applied again.
+        const json = chunks.length ? joinChunks(chunks) : null
+        if (json && ev.session) {
+          const v = validateModel(json)
+          if (v.ok && v.model && v.model.parts[0]?.base === 'reference') {
+            out.editModel = v.model
+            out.session = ev.session
+            appLog('info', 'catia', `exportReference: ${ev.docName} lleva cambios de CIMA (${ev.changesOff ?? 0} operaciones desactivadas durante la exportación)`)
+          } else {
+            appLog('warn', 'catia', `exportReference: registro de cambios de CIMA no válido en ${ev.docName}`)
+          }
+        }
+        return out
       } catch (e) {
         appLog('error', 'catia', `exportReference: ${(e as Error).message}`)
         return { ok: false, error: (e as Error).message }

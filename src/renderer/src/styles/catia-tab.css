@@ -1,0 +1,220 @@
+/* CATIA tab: connection card, send block (CIMA model / changes to an existing part), bring block. */
+
+.catia-tab > .conn-card {
+  margin: 12px;
+}
+.conn-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--bg-2);
+  min-width: 0;
+}
+.conn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.conn-head > .dot {
+  flex: none;
+  margin: 0;
+}
+.conn-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.conn-version {
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.conn-hint {
+  margin-top: -4px;
+  line-height: 1.45;
+}
+.conn-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.conn-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.conn-doc-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.conn-doc-row > .icon {
+  flex: none;
+  color: var(--text-2);
+}
+.conn-doc-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.conn-path {
+  direction: rtl;
+  text-align: left;
+}
+.kind-chip {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-3);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+.kind-chip.kind-cima,
+.kind-chip.kind-cima-product {
+  color: var(--accent-3);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.kind-chip.kind-part,
+.kind-chip.kind-product {
+  color: var(--teal);
+  border-color: rgba(43, 179, 163, 0.45);
+  background: rgba(43, 179, 163, 0.08);
+}
+.kind-chip.kind-edited {
+  color: #c4a5ff;
+  border-color: rgba(171, 129, 255, 0.45);
+  background: rgba(171, 129, 255, 0.1);
+}
+.kind-chip.kind-drawing {
+  color: var(--warn);
+  border-color: rgba(240, 180, 76, 0.4);
+  background: rgba(240, 180, 76, 0.07);
+}
+.conn-session {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.conn-session > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+.conn-session dt {
+  color: var(--text-3);
+}
+.conn-session dd {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- send */
+
+.send-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 12px 14px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.block-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.mode-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--bg-2);
+  min-width: 0;
+}
+.mode-banner > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+.mode-banner.mode-cima {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.mode-banner.mode-cima > .icon {
+  color: var(--accent);
+}
+.mode-banner.mode-native {
+  border-color: rgba(43, 179, 163, 0.45);
+  background: rgba(43, 179, 163, 0.08);
+}
+.mode-banner.mode-native > .icon {
+  color: var(--teal);
+}
+.mode-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mode-body .small {
+  color: var(--text-2);
+}
+.send-section > .section.sub {
+  margin: 0 -12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.send-section > .section.sub + .section.sub {
+  margin-top: -10px;
+}
+.send-section > .section.sub .section-body {
+  padding: 0 12px 10px;
+}
+.send-section > .catia-blocked {
+  margin: 0;
+}
+.send-section > .push-row .btn-big {
+  flex: 1 1 auto;
+}
+.script-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+/* ---------------------------------------------------------------- bring */
+
+[data-tour='catia-bring'] .section-body > .btn-row {
+  flex-wrap: wrap;
+}
+[data-tour='catia-bring'] .section-body > p {
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+.ref-card .hint-chip {
+  align-self: flex-start;
+}

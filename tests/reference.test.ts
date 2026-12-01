@@ -57,7 +57,7 @@ describe('reference geometry (STEP from CATIA)', () => {
     const { summary } = await asReference(example('flange'), 'Brida "A"')
     const text = referenceText(summary)
     expect(text).toContain(`<geometria_referencia nombre="Brida 'A'">`)
-    expect(text).toMatch(/Holes \(\d+\)/)
+    expect(text).toMatch(/Round holes \(\d+\)/)
     expect(text).toContain('axis Z')
     expect(text).toContain('normal +Z')
     expect(text.endsWith('</geometria_referencia>')).toBe(true)

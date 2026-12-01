@@ -33,6 +33,24 @@ export interface ReferencePlane {
   max: V3
 }
 
+/** Non-round opening of a planar wall (inner loop of a planar face): slot, rectangle or other cut-out. */
+export interface ReferenceOpening {
+  kind: 'slot' | 'rect' | 'cutout'
+  /** Centre of the opening (on the wall mid-plane when it was found on both faces of the wall). */
+  center: V3
+  /** Unit normal of the wall (canonical direction). */
+  normal: V3
+  /** Unit direction of the long side, in the wall plane. */
+  direction: V3
+  /** Size along the long side and across it (mm). */
+  length: number
+  width: number
+  /** Corner radius of a rounded rectangle (mm). */
+  radius?: number
+  /** Thickness of the wall it goes through (mm), when found on both faces. */
+  through?: number
+}
+
 export interface ReferenceSummary {
   name: string
   min: V3
@@ -46,6 +64,10 @@ export interface ReferenceSummary {
   bosses: ReferenceBoss[]
   /** Largest planar faces. */
   planes: ReferencePlane[]
+  /** Slots, rectangular and other non-round openings of planar walls. */
+  openings?: ReferenceOpening[]
+  /** Dominant distance between opposite parallel faces (sheet / wall thickness), when there is one. */
+  wallThickness?: number
 }
 
 const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d
@@ -71,18 +93,31 @@ const normalName = (n: V3): string => {
   return fv(n)
 }
 
+const KIND_TEXT: Record<ReferenceOpening['kind'], string> = { slot: 'slot', rect: 'rectangular opening', cutout: 'cut-out' }
+
 /** Text block sent to the LLM describing the reference geometry (same coordinate system as the model). */
 export function referenceText(s: ReferenceSummary): string {
+  const mid = s.min.map((v, i) => (v + s.max[i]!) / 2) as V3
   const L: string[] = [
     `<geometria_referencia nombre="${s.name.replace(/"/g, "'")}">`,
-    'Existing geometry from CATIA, in the SAME coordinate system as the CIMA model (mm). Do NOT model it: design the',
-    'requested parts to fit it (mount on its faces, align with its holes, keep clearances, no interference).',
-    `Bounding box: min ${fv(s.min)} max ${fv(s.max)} (size ${fv(s.size)}). Volume ${round(s.volume, 0)} mm3. ${s.faces} faces.`,
+    'Existing part from CATIA, in the SAME coordinate system as the CIMA model (mm); CIMA keeps its exact geometry.',
+    'To CHANGE this part: one part with "base": "reference" and only the new features. To design NEW parts: fit them to it',
+    '(mount on its faces, align with its holes, keep clearances, no interference).',
+    `Bounding box: min ${fv(s.min)} max ${fv(s.max)} (size ${fv(s.size)}, centre ${fv(mid)}). Volume ${round(s.volume, 0)} mm3. ${s.faces} faces.`,
   ]
+  if (s.wallThickness) L.push(`Dominant wall thickness: ${round(s.wallThickness)} mm (distance between opposite parallel faces).`)
   if (s.holes.length) {
-    L.push(`Holes (${s.holes.length}): diameter, axis, centre at mid depth, depth:`)
+    L.push(`Round holes (${s.holes.length}): diameter, axis, centre at mid depth, depth:`)
     for (const h of s.holes) L.push(`- Ø${round(h.diameter)} axis ${axisName(h.axis)} centre ${fv(h.center)} depth ${round(h.depth)}`)
-  } else L.push('Holes: none detected.')
+  } else L.push('Round holes: none detected.')
+  if (s.openings?.length) {
+    L.push(`Other openings in planar walls (${s.openings.length}): kind, length x width, long side, centre, wall:`)
+    for (const o of s.openings) {
+      const r = o.radius ? `, corner R${round(o.radius)}` : ''
+      const wall = o.through ? `through the ${round(o.through)} mm wall with normal ${axisName(o.normal)}` : `in a face with normal ${axisName(o.normal)}`
+      L.push(`- ${KIND_TEXT[o.kind]} ${round(o.length)} x ${round(o.width)}${r}, long side along ${axisName(o.direction)}, centre ${fv(o.center)}, ${wall}`)
+    }
+  }
   if (s.bosses.length) {
     L.push(`Cylindrical bosses/shafts (${s.bosses.length}):`)
     for (const b of s.bosses) L.push(`- Ø${round(b.diameter)} axis ${axisName(b.axis)} centre ${fv(b.center)} length ${round(b.length)}`)

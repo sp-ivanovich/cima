@@ -43,6 +43,19 @@ export interface CatiaScriptOptions {
    * The previous CIMA features, sketches, formulas and parameters of that part are removed first.
    */
   inPlace?: boolean
+  /**
+   * Apply the changes of a model with base "reference" to the existing CATIA part they were designed on
+   * (appended to its main body, with fixed values). Applying the same session again replaces its changes.
+   */
+  edit?: CatiaEditTarget
+}
+
+/** Existing CATIA part that receives the changes of a model with base "reference". */
+export interface CatiaEditTarget {
+  /** Document name as CATIA shows it, e.g. "PIEZA_0001.CATPart". */
+  documentName: string
+  /** Editing session id: changes applied before with the same id are replaced. */
+  session: string
 }
 
 export interface CatiaScriptRequest {
@@ -124,7 +137,11 @@ export interface CatiaStatus {
   target?: CatiaTarget
   /** Human readable version, e.g. "V5-6R2022 SP3" or "3DEXPERIENCE R2024x". */
   version?: string
-  activeDocument?: { name: string; type: string }
+  /**
+   * cima: "model" when the document was made by CIMA (it carries its CIMA model), "edit" when it is an
+   * existing part with changes applied from CIMA; absent for any other document.
+   */
+  activeDocument?: { name: string; type: string; cima?: 'model' | 'edit' }
   /** Full path of the active document, when available (V5). */
   docPath?: string
   /** Session context from the CATIA window caption: program code (e.g. DERIVAIR), department and user. */
@@ -161,6 +178,14 @@ export interface ReferenceFile {
   data?: Uint8Array
   /** Where the STEP file is (exported from CATIA to %TEMP%\cima, or the file the user opened). */
   path?: string
+  /** CATIA document the STEP was exported from, e.g. "PIEZA_0001.CATPart" (changes can be applied to it). */
+  documentName?: string
+  /**
+   * The part already had changes applied from CIMA: the STEP is its original geometry (those features were
+   * deactivated during the export), editModel holds the changes and session their editing session.
+   */
+  editModel?: CadModel
+  session?: string
   error?: string
 }
 

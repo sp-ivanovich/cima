@@ -83,12 +83,35 @@ If Err.Number <> 0 Then
 End If
 Err.Clear`
 
+/**
+ * VBScript: name of the CIMA data a part/product carries: "model" (made by CIMA, parameter set CIMA),
+ * "edit" (existing part with changes applied from CIMA, set CIMA_Cambios) or "".
+ */
+const CIMA_KIND = `Function CimaKind(obj)
+  Dim sets, i, n
+  CimaKind = ""
+  If obj Is Nothing Then Exit Function
+  On Error Resume Next
+  Set sets = obj.Parameters.RootParameterSet.ParameterSets
+  For i = 1 To sets.Count
+    n = sets.Item(i).Name
+    If n = "CIMA" Then
+      CimaKind = "model"
+      Exit Function
+    End If
+    If n = "CIMA_Cambios" Then CimaKind = "edit"
+  Next
+  Err.Clear
+End Function`
+
 export function statusScript(): string {
   return `${COMMON}
-Dim app, tgt, nm, tp, obj, dp, cap, w, c
+${CIMA_KIND}
+Dim app, tgt, nm, tp, obj, dp, cap, w, c, ck
 ${ATTACH}
 tgt = Detect(app)
 Set obj = ActiveTarget(app, tgt, nm, tp)
+ck = CimaKind(obj)
 dp = ""
 Err.Clear
 If tgt = "v5" Then
@@ -109,7 +132,7 @@ For w = 1 To app.Windows.Count
   End If
   Err.Clear
 Next
-Emit "{""t"":""status"",""running"":true,""target"":" & Q(tgt) & ",""version"":" & Q(Version(app)) & ",""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""docPath"":" & Q(dp) & ",""caption"":" & Q(cap) & "}"
+Emit "{""t"":""status"",""running"":true,""target"":" & Q(tgt) & ",""version"":" & Q(Version(app)) & ",""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""docPath"":" & Q(dp) & ",""caption"":" & Q(cap) & ",""cima"":" & Q(ck) & "}"
 WScript.Quit 0
 `
 }
@@ -149,11 +172,13 @@ WScript.Quit 0
 
 /**
  * Exports the active document (V5 part or product) to <dir>\<document name>.stp (overwritten on each export)
- * and reports the path.
+ * and reports the path. A part with changes applied from CIMA (parameter set CIMA_Cambios) is exported with
+ * those features temporarily deactivated, so CIMA gets the original geometry, and the stored CIMA model and
+ * session are reported (one "chunk" event per stored piece of the model JSON).
  */
 export function exportStepScript(dir: string): string {
   return `${COMMON}
-Dim app, tgt, d, nm, tp, base, sp, i, ch
+Dim app, tgt, d, nm, tp, base, sp, i, ch, prt, es, sess, feats, arr, k, fobj, offList(), nOff, p, pn
 ${ATTACH}
 tgt = Detect(app)
 If tgt = "3dx" Then
@@ -180,13 +205,64 @@ For i = 1 To 9
 Next
 If Len(base) = 0 Then base = "referencia"
 sp = ${vs(dir)} & "\\" & base & ".stp"
+' Changes applied from CIMA before: off during the export (original geometry), on again afterwards.
+sess = ""
+nOff = 0
+ReDim offList(0)
+Set es = Nothing
+If tp = "PartDocument" Then
+  Set prt = d.Part
+  For i = 1 To prt.Parameters.RootParameterSet.ParameterSets.Count
+    If prt.Parameters.RootParameterSet.ParameterSets.Item(i).Name = "CIMA_Cambios" Then Set es = prt.Parameters.RootParameterSet.ParameterSets.Item(i)
+  Next
+  Err.Clear
+End If
+If Not es Is Nothing Then
+  feats = ""
+  For i = 1 To es.DirectParameters.Count
+    Set p = es.DirectParameters.Item(i)
+    pn = p.Name
+    If InStrRev(pn, "\\") > 0 Then pn = Mid(pn, InStrRev(pn, "\\") + 1)
+    If pn = "CIMA_SESSION" Then sess = p.Value
+    If pn = "CIMA_FEATURES" Then feats = p.Value
+    If Left(pn, 11) = "CIMA_MODEL_" Then Emit "{""t"":""chunk"",""name"":" & Q(pn) & ",""value"":" & Q(p.Value) & "}"
+  Next
+  Err.Clear
+  arr = Split(feats, "|")
+  ReDim offList(UBound(arr) + 1)
+  For k = 0 To UBound(arr)
+    If Len(arr(k)) > 0 Then
+      Err.Clear
+      Set fobj = Nothing
+      Set fobj = prt.MainBody.Shapes.Item(arr(k))
+      If Err.Number = 0 And Not fobj Is Nothing Then
+        If Not prt.IsInactive(fobj) Then
+          prt.Inactivate fobj
+          If Err.Number = 0 Then
+            Set offList(nOff) = fobj
+            nOff = nOff + 1
+          End If
+        End If
+      End If
+    End If
+  Next
+  Err.Clear
+  If nOff > 0 Then prt.Update
+  Err.Clear
+End If
 app.DisplayFileAlerts = False
 d.ExportData sp, "stp"
 If Err.Number <> 0 Then
   Emit "{""t"":""export"",""ok"":false,""error"":" & Q("ExportData: " & Err.Description) & "}"
 Else
-  Emit "{""t"":""export"",""ok"":true,""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""path"":" & Q(sp) & "}"
+  Emit "{""t"":""export"",""ok"":true,""docName"":" & Q(nm) & ",""docType"":" & Q(tp) & ",""path"":" & Q(sp) & ",""session"":" & Q(sess) & ",""changesOff"":" & nOff & "}"
 End If
+Err.Clear
+For k = 0 To nOff - 1
+  prt.Activate offList(k)
+Next
+If nOff > 0 Then prt.Update
+Err.Clear
 app.DisplayFileAlerts = True
 WScript.Quit 0
 `

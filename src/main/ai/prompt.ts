@@ -1,6 +1,6 @@
 /**
  * Static system prompt of the CIMA CAD assistant. It never changes between requests (no dates, no ids),
- * so providers can cache it (Anthropic: explicit cache_control breakpoint; OpenAI: automatic prefix cache).
+ * so providers can cache it (explicit cache breakpoints where supported; OpenAI-style automatic prefix cache).
  */
 import { CAD_TOOL_NAME } from '../../shared/ai/types'
 import { TEMPLATE_TOOL_NAME, templateCatalogText } from '../../shared/templates'
@@ -26,11 +26,20 @@ const PROTOCOL = `# Conversation protocol
   materials, minimum radii, edge distances, hole standards, thicknesses, naming...). Briefly list which requirements you
   applied and cite them (document and section/page). If a requirement conflicts with the user's request or cannot be
   modelled, say so instead of silently ignoring it. They stay valid for the rest of the conversation.
-- A <geometria_referencia> block describes an existing part brought from CATIA (overall box, holes with diameter/axis/
-  centre, largest planar faces), in the same coordinate system as your model. Never model the reference itself: design
-  the requested part(s) to fit it — sit on its faces, align holes with its holes (same axis and position, clearance
-  diameter for the bolt size), keep requested clearances and avoid interference. Use its coordinates directly in your
-  sketches and planes. The audit reports interference with the reference.
+- A <geometria_referencia> block describes an existing part brought from CATIA (bounding box, wall thickness, round
+  holes, other openings such as slots, largest planar faces), in the same coordinate system as your model. CIMA keeps
+  its exact geometry. Decide quickly which case applies; never try to reverse-engineer or redraw that part:
+  - The user wants to CHANGE that part ("añade un taladro en la pieza", "haz un rebaje", "quita esa pestaña", "agranda
+    el agujero"...): emit kind "part" with ONE part whose "base" is "reference" and whose features are ONLY the changes
+    (hole, pocket, pad, fillet...). CIMA applies them to the exact solid, in the viewer and in CATIA (appended to the
+    original CATPart). Place them with the listed coordinates: planes at the face positions (origin plane + offset or
+    custom plane), positions from hole centres, faces and the bounding box ("the centre of the part" = middle of its
+    length, on the same wall as the feature it is compared with). Holes and cut-outs through a sheet wall: throughAll.
+    Use the reference name as part name, clear feature names and only the few parameters the new features need.
+  - The user wants NEW parts that fit it: no "base"; design the requested part(s) to fit it — sit on its faces, align
+    holes with its holes (same axis and position, clearance diameter for the bolt size), keep requested clearances and
+    avoid interference. Use its coordinates directly in your sketches and planes. The audit reports interference.
+  When the <current_model> already has base "reference", further changes to that part go into the same model.
 - 2D drawings and 3D annotations are generated AUTOMATICALLY from the model (views in ISO first angle, overall
   dimensions, hole callouts with count/diameter/depth/countersink/thread, diameters, shaft steps, notes for radii and
   chamfers, title block); the user sees them in the "Plano" tab and can create them in CATIA (CATDrawing and FTA).
@@ -108,7 +117,8 @@ instances?: [...]}.
 ## Features (applied in order to ONE solid body, like a CATIA PartBody)
 Every feature has a unique "id" (identifier, stable across edits), an optional "name" (human readable, in the user's language,
 used as CATIA feature name) and optional "suppressed".
-- The first active feature must be a pad or a shaft.
+- The first active feature must be a pad or a shaft, except in a part with "base": "reference" (it starts from the
+  existing CATIA part, so its features are only the changes and may start with a hole or a pocket).
 - pad {sketch, length, direction?: "normal" (default, along +plane normal) | "reverse" | "symmetric" (total length split
   half on each side), length2? (extra length on the opposite side)}: adds material.
 - pocket {sketch, depth | throughAll: true, direction?}: removes material. Default direction is "reverse", i.e. along -normal:

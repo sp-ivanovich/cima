@@ -329,21 +329,32 @@ Herramientas › Macro dentro de CATIA) o <code>.vbs</code>.</p>
   <span class="where">main · <code>ai/openai.ts</code>, <code>ai/prompt.ts</code></span></li>
 </ol>
 
-<h3 id="flujo-ref">4.5 Geometría de referencia (pieza existente de CATIA)</h3>
+<h3 id="flujo-ref">4.5 Piezas existentes de CATIA (geometría de referencia)</h3>
 <ol class="flow">
-  <li>«Traer de CATIA» ejecuta un script que exporta el documento activo (V5) a <code>%TEMP%\cima\&lt;documento&gt;.stp</code> (se conserva y se sobrescribe en cada exportación); «Abrir STEP…» lee un
+  <li>«Traer pieza» ejecuta un script que exporta el documento activo (V5) a <code>%TEMP%\cima\&lt;documento&gt;.stp</code> (se conserva y se sobrescribe en cada exportación); «Abrir STEP…» lee un
   fichero del disco (para 3DEXPERIENCE o cualquier pieza).
   <span class="where">main · <code>catia/aux-scripts.ts</code> (<code>exportStepScript</code>), <code>catia/index.ts</code> (<code>exportReference</code>), <code>files.ts</code> (<code>openReferenceStep</code>)</span></li>
-  <li>El worker lee el STEP con OpenCascade, genera una malla ligera y analiza la pieza: caja envolvente, taladros
-  (cilindros cóncavos completos: diámetro, eje, centro, profundidad), cilindros salientes y caras planas mayores.
-  Los redondeos (cilindros parciales) se descartan.
+  <li>El worker lee el STEP con OpenCascade, genera una malla ligera y analiza la pieza: caja envolvente, espesor de
+  pared dominante, taladros (cilindros cóncavos completos: diámetro, eje, centro, profundidad), colisas, ventanas y
+  recortes (lazos interiores de las caras planas), cilindros salientes y caras planas mayores. Los redondeos
+  (cilindros parciales) se descartan.
   <span class="where">worker · <code>src/kernel/reference.ts</code></span></li>
   <li>El visor la muestra translúcida y no seleccionable; se puede ocultar o quitar.
   <span class="where">renderer · <code>store/reference.ts</code>, <code>viewer/Viewer.ts</code> (<code>setReference</code>), <code>components/CatiaTab.tsx</code></span></li>
-  <li>En el siguiente mensaje del chat se envía una vez el resumen como bloque <code>&lt;geometria_referencia&gt;</code>; el prompt
-  pide diseñar contra ella sin modelarla.
-  <span class="where">shared · <code>reference.ts</code> (<code>referenceText</code>) · renderer · <code>store/chat.ts</code></span></li>
-  <li>La auditoría comprueba que las piezas nuevas no interfieren con la referencia (y avisa si ni la tocan).
+  <li>En el siguiente mensaje del chat se envía una vez el resumen como bloque <code>&lt;geometria_referencia&gt;</code>. El
+  asistente decide: para <strong>modificar la pieza</strong> envía un modelo cuya pieza tiene <code>"base": "reference"</code> y solo
+  las operaciones nuevas; para <strong>diseñar piezas que encajen</strong>, piezas normales.
+  <span class="where">shared · <code>reference.ts</code> (<code>referenceText</code>) · main · <code>ai/prompt.ts</code> · renderer · <code>store/chat.ts</code></span></li>
+  <li>Con <code>base</code>, el constructor parte de una copia del sólido exacto del STEP y aplica las operaciones (el worker incluye
+  la versión de la referencia en la clave de caché). Sin referencia cargada, la pieza da un error claro.
+  <span class="where">worker · <code>src/kernel/builder.ts</code> (<code>BuildOptions.reference</code>), <code>kernel.worker.ts</code></span></li>
+  <li>«Aplicar cambios en CATIA» genera un script que busca la pieza por nombre, añade las operaciones al final de su cuerpo
+  principal con valores fijos y guarda en el conjunto de parámetros <code>CIMA_Cambios</code> los nombres de lo creado, la
+  sesión y el modelo. Aplicar otra vez la misma sesión borra antes sus operaciones; al traer de nuevo la pieza, la exportación
+  STEP desactiva esas operaciones (geometría original) y devuelve el modelo de cambios.
+  <span class="where">main · <code>catia/generator.ts</code> (<code>editLines</code>), <code>catia/vbs-runtime.ts</code> (<code>CimaEditBegin</code>, <code>CimaEditEnd</code>), <code>catia/aux-scripts.ts</code></span></li>
+  <li>La auditoría comprueba que las piezas nuevas no interfieren con la referencia (y avisa si ni la tocan); una pieza con
+  <code>base</code> no se compara consigo misma.
   <span class="where">worker · <code>src/kernel/audit.ts</code> (<code>referenceFindings</code>)</span></li>
 </ol>
 
@@ -477,7 +488,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>components/RightPanel.tsx</td><td>Pestañas del panel derecho.</td></tr>
 <tr><td>components/ParametersTab.tsx</td><td>Deslizadores de parámetros y «aplicar como valores por defecto».</td></tr>
 <tr><td>components/TreeTab.tsx · ColorSwatch.tsx</td><td>Árbol de piezas/instancias/operaciones con estado de cada una, auditoría y selector de color.</td></tr>
-<tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: estado, opciones de envío, modelo de inicio, enviar, importar/actualizar, leer documento y registro.</td></tr>
+<tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: conexión (sesión y qué es el documento activo), enviar (modelo CIMA nuevo o cambios en una pieza existente, con modelo de inicio y opciones), traer desde CATIA (importar modelo CIMA, traer pieza como STEP) y registro.</td></tr>
 <tr><td>components/JsonTab.tsx</td><td>Editor del JSON del modelo con validar y aplicar.</td></tr>
 <tr><td>components/SettingsModal.tsx</td><td>Ajustes: proveedores (URL, modelos, clave, proxy, CA), opciones de IA, CATIA y visor.</td></tr>
 <tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
@@ -508,6 +519,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>sheet-metal.test.ts</td><td>Reglas de chapa y modelos de inicio ASD.</td></tr>
 <tr><td>drawing.test.ts · drawing-tool.test.ts</td><td>Planos de todos los ejemplos (vistas dentro del marco, formato y escala, llamadas, secciones, lista de piezas, proyección) y herramienta <code>set_drawing</code>.</td></tr>
 <tr><td>catia-drawing-run.test.ts</td><td>Ejecuta los scripts de plano y de anotaciones FTA contra el CATIA simulado.</td></tr>
+<tr><td>reference-edit.test.ts · catia-edit-run.test.ts</td><td>Modificar una pieza existente: resumen de chapa (espesor, colisas), cambios sobre el sólido exacto, auditoría y script que los añade a la pieza de CATIA (primera vez, misma sesión, otra sesión, pieza cerrada).</td></tr>
 <tr><td>reference.test.ts</td><td>Lectura de un STEP como referencia (taladros, redondeos descartados), texto para la IA, interferencia en la auditoría y script de exportación.</td></tr>
 <tr><td>documents.test.ts + fixtures/docs/</td><td>Extracción de txt, Word y PDF y su envío a la IA.</td></tr>
 <tr><td>local-support.test.ts</td><td>Proxy, certificado, logs, modelos de inicio y título de la ventana de CATIA.</td></tr>
@@ -518,7 +530,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><th>Ruta</th><th>Qué es</th></tr>
 <tr><td>docs/guia-tecnica.html</td><td>Esta guía.</td></tr>
 <tr><td>docs/catia-validacion.md</td><td>Lista de comprobación para validar el conector contra un CATIA real.</td></tr>
-<tr><td>docs/research/</td><td>Investigación previa (producto de referencia y automatización de CATIA V5/3DEXPERIENCE).</td></tr>
+<tr><td>docs/research/</td><td>Investigación previa sobre la automatización de CATIA V5/3DEXPERIENCE.</td></tr>
 <tr><td>examples/*.json</td><td>Modelos de prueba listos para pegar en la pestaña JSON (soporte de rodamiento, conjunto eje-soportes, sección de ala).</td></tr>
 <tr><td>scripts/smoke.mjs</td><td>Prueba de humo: abre la app compilada o el exe, espera la interfaz, hace captura y falla si hay errores.</td></tr>
 <tr><td>scripts/make-icon.py</td><td>Regenera el icono de la aplicación.</td></tr>
