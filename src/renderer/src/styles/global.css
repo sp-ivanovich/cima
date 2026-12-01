@@ -650,16 +650,11 @@ input[type='range']:focus {
 .logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: 2.5px;
   font-size: 14px;
-}
-.logo img {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
 }
 .logo-text {
   display: flex;
@@ -968,10 +963,7 @@ input[type='range']:focus {
   word-break: break-word;
 }
 .avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  flex: none;
+  border-radius: 21%;
   margin-top: 1px;
 }
 .msg-assistant.streaming .avatar {
@@ -1309,11 +1301,9 @@ input[type='range']:focus {
   max-width: 320px;
 }
 .empty-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  flex: none;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+.empty-logo .cima-logo-tile {
   box-shadow: 0 0 0 1px var(--line-2), 0 8px 32px rgba(76, 141, 255, 0.22);
 }
 .chat-empty .pills {
@@ -2523,7 +2513,7 @@ input[type='range']:focus {
   display: flex;
 }
 .help-toc {
-  width: 230px;
+  width: 236px;
   flex: none;
   padding: 22px 12px;
   display: flex;
@@ -2565,10 +2555,12 @@ input[type='range']:focus {
   overflow-y: auto;
   scroll-behavior: smooth;
 }
+/* Wide layout: sections use the whole width (up to 1560 px) with responsive card grids, while running
+   text keeps a comfortable line length (see help.css). */
 .help-content {
-  max-width: 920px;
+  max-width: 1560px;
   margin: 0 auto;
-  padding: 36px 40px 60px;
+  padding: 32px clamp(24px, 3.4vw, 60px) 64px;
 }
 .help-content section {
   padding: 26px 0 10px;
@@ -2670,12 +2662,10 @@ input[type='range']:focus {
   }
 }
 .hero-logo {
-  position: relative;
-  width: 92px;
-  height: 92px;
-  border-radius: 22px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
   animation: float 5s ease-in-out infinite;
+}
+.hero-logo .cima-logo-tile {
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 @keyframes float {
   50% {
@@ -2723,8 +2713,8 @@ input[type='range']:focus {
 }
 .steps {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
 }
 .step-card,
 .cap-card,
@@ -2771,14 +2761,17 @@ input[type='range']:focus {
 }
 .cap-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
 }
-.cap-grid.two,
+.cap-grid.two {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  margin: 12px 0;
+}
 .two-col {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 14px;
   margin: 12px 0;
 }
 .cap-card > .icon {
@@ -2829,28 +2822,48 @@ input[type='range']:focus {
 .help-list .md p {
   margin: 0;
 }
-.kv-table {
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-xl);
-  overflow: hidden;
-  background: var(--bg-1);
-}
-.kv-row {
+/* Export formats and keyboard shortcuts: small cards in responsive grids. */
+.format-grid,
+.keys-grid {
   display: grid;
-  grid-template-columns: 200px 1fr;
-  gap: 16px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  align-items: center;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
 }
-.kv-row:first-child {
-  border-top: 0;
+.keys-grid {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
 }
-.kv-k {
-  color: var(--text);
+.format-card,
+.key-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--bg-1);
+  transition: border-color 0.15s;
 }
-.kv-v {
+.format-card:hover,
+.key-card:hover {
+  border-color: var(--line-3);
+}
+.format-name {
+  color: var(--accent-3);
+  font-weight: 600;
+}
+.format-text,
+.key-text {
   color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.key-combo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.key-combo kbd {
+  margin: 0;
 }
 .faq {
   display: flex;

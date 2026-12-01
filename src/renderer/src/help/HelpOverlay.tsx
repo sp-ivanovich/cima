@@ -5,8 +5,9 @@ import { Markdown } from '../components/Markdown'
 import { cima } from '../lib/bridge'
 import { BRAND_TAGLINE } from '../branding/Brand'
 import { Showcase } from '../components/showcase/Showcase'
+import { CimaLogo } from '../components/CimaLogo'
 import { DrawingHelpSection } from './DrawingHelp'
-import logoUrl from '../assets/logo.png'
+import '../styles/help.css'
 import {
   CAPABILITIES,
   CATIA_TEXT,
@@ -33,7 +34,7 @@ function HeroArt() {
           <div key={f} className={`wc-face wc-${f}`} />
         ))}
       </div>
-      <img className="hero-logo" src={logoUrl} alt="" />
+      <CimaLogo size={104} className="hero-logo" />
     </div>
   )
 }
@@ -98,7 +99,7 @@ export function HelpOverlay() {
     <div className="help-overlay" role="dialog" aria-label="Ayuda">
       <header className="help-top">
         <div className="logo">
-          <img src={logoUrl} alt="" />
+          <CimaLogo size={26} />
           <span>CIMA</span>
           <span className="help-top-sub">Ayuda</span>
         </div>
@@ -163,7 +164,7 @@ export function HelpOverlay() {
                   <div key={c.title} className="cap-card">
                     <Icon name={c.icon} size={18} />
                     <h3>{c.title}</h3>
-                    <p>{c.text}</p>
+                    <Markdown text={c.text} />
                   </div>
                 ))}
               </div>
@@ -171,28 +172,34 @@ export function HelpOverlay() {
 
             <section id="prompts">
               <h2>Escribir buenos prompts</h2>
-              <ul className="help-list">
-                {PROMPT_TIPS.map((t) => (
-                  <li key={t}>
-                    <Markdown text={t} />
-                  </li>
-                ))}
-              </ul>
-              <p className="muted small">Pulsa un ejemplo para copiarlo en el chat:</p>
-              <div className="pills">
-                {PROMPT_EXAMPLES.map((p) => (
-                  <button key={p.label} className="pill-btn" title={p.text} onClick={() => insertPrompt(p.text)}>
-                    <Icon name="sparkle" size={12} /> {p.label}
-                  </button>
-                ))}
+              <div className="help-split">
+                <ul className="help-list">
+                  {PROMPT_TIPS.map((t) => (
+                    <li key={t}>
+                      <Markdown text={t} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="help-examples">
+                  <p className="muted small">Pulsa un ejemplo para copiarlo en el chat:</p>
+                  <div className="pills">
+                    {PROMPT_EXAMPLES.map((p) => (
+                      <button key={p.label} className="pill-btn" title={p.text} onClick={() => insertPrompt(p.text)}>
+                        <Icon name="sparkle" size={12} /> {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </section>
 
             <section id="parametros">
               <h2>Parámetros y versiones</h2>
-              {PARAMS_TEXT.map((t) => (
-                <Markdown key={t} text={t} />
-              ))}
+              <div className="help-cols">
+                {PARAMS_TEXT.map((t) => (
+                  <Markdown key={t} text={t} />
+                ))}
+              </div>
             </section>
 
             <section id="plantillas">
@@ -235,7 +242,7 @@ export function HelpOverlay() {
                   </div>
                 ))}
               </div>
-              <ul className="help-list">
+              <ul className="help-list cols">
                 {CATIA_TEXT.usage.map((t) => (
                   <li key={t}>
                     <Markdown text={t} />
@@ -289,11 +296,11 @@ export function HelpOverlay() {
 
             <section id="exportar">
               <h2>Exportar</h2>
-              <div className="kv-table">
+              <div className="format-grid">
                 {EXPORTS.map((e) => (
-                  <div key={e.format} className="kv-row">
-                    <span className="kv-k mono">{e.format}</span>
-                    <span className="kv-v">{e.text}</span>
+                  <div key={e.format} className="format-card">
+                    <span className="format-name mono">{e.format}</span>
+                    <span className="format-text">{e.text}</span>
                   </div>
                 ))}
               </div>
@@ -301,15 +308,15 @@ export function HelpOverlay() {
 
             <section id="atajos">
               <h2>Atajos de teclado</h2>
-              <div className="kv-table">
+              <div className="keys-grid">
                 {SHORTCUTS.map(([k, v]) => (
-                  <div key={k} className="kv-row">
-                    <span className="kv-k">
+                  <div key={k} className="key-card">
+                    <span className="key-combo">
                       {k.split(' · ').map((x, i) => (
                         <kbd key={i}>{x}</kbd>
                       ))}
                     </span>
-                    <span className="kv-v">{v}</span>
+                    <span className="key-text">{v}</span>
                   </div>
                 ))}
               </div>
@@ -329,9 +336,14 @@ export function HelpOverlay() {
                   <Icon name="folder" size={13} /> Abrir carpeta de registros
                 </button>
               </div>
-              <div className="faq">
-                {FAQ.map((f) => (
-                  <FaqItem key={f.q} q={f.q} a={f.a} />
+              {/* Two independent stacks: opening an answer only pushes down the questions below it. */}
+              <div className="faq-cols">
+                {[FAQ.slice(0, Math.ceil(FAQ.length / 2)), FAQ.slice(Math.ceil(FAQ.length / 2))].map((col, i) => (
+                  <div key={i} className="faq">
+                    {col.map((f) => (
+                      <FaqItem key={f.q} q={f.q} a={f.a} />
+                    ))}
+                  </div>
                 ))}
               </div>
             </section>

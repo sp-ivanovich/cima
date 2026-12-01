@@ -1,0 +1,72 @@
+/* =====================================================================================
+   Help page (help/HelpOverlay.tsx): wide layout. Sections use the available width with
+   responsive grids and columns; running text keeps a comfortable line length.
+   ===================================================================================== */
+
+.help-content {
+  container: help-content / inline-size;
+}
+/* Ten capability cards: two full rows of five on wide pages (auto-fill would leave 6 + 4); the eleven
+   shortcuts in rows of six. */
+@container help-content (min-width: 1200px) {
+  .help-content .cap-grid:not(.two) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .help-content .keys-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.help-content section > p,
+.help-content section > .md p {
+  max-width: 82ch;
+}
+.help-content section > .help-list:not(.cols) {
+  max-width: 92ch;
+}
+
+/* "Escribir buenos prompts": tips on the left, clickable examples on the right. */
+.help-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px 48px;
+  align-items: start;
+}
+.help-split > .help-list {
+  margin-top: 0;
+}
+.help-examples > p {
+  margin: 2px 0 10px;
+}
+
+/* Sets of independent paragraphs or long lists flow in two columns. */
+.help-cols {
+  columns: 2 380px;
+  column-gap: 52px;
+  max-width: 1240px;
+}
+.help-cols > .md {
+  break-inside: avoid;
+}
+.help-list.cols {
+  columns: 2 400px;
+  column-gap: 52px;
+  max-width: 1320px;
+}
+.help-list.cols > li {
+  break-inside: avoid;
+}
+
+/* FAQ: two independent stacks side by side (opening an answer only moves the questions below it). */
+.faq-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 8px 14px;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .help-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

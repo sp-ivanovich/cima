@@ -90,6 +90,11 @@ export interface AssistantMessage {
   thinking?: string
   toolCalls?: ToolCall[]
   raw?: ProviderRaw
+  /**
+   * Reasoning time in ms: from the request until the first visible output (text or tool call), measured
+   * by the renderer. Display only (never sent to the provider); absent in older conversations.
+   */
+  reasoningMs?: number
 }
 
 export type ChatMessage = UserMessage | AssistantMessage

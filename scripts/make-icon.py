@@ -1,11 +1,18 @@
-"""Generates build/icon.png (1024) and build/icon.ico (16..256) for CIMA: a stylised mountain
-peak ("cima") drawn as an isometric CAD wireframe on a dark rounded tile."""
+"""Generates the first CIMA icon, kept as build/icon-v1.png (1024) and build/icon-v1.ico (16..256): a
+stylised mountain peak ("cima") drawn as an isometric CAD wireframe on a dark rounded tile.
+
+The current application icon (build/icon.png / icon.ico) and the in-app logo come from the logo
+artwork in build/logo/: see scripts/make-logo.py. Pass --as-current to write this design as
+build/icon.png / icon.ico again.
+"""
+import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 S = 1024
 out = Path(__file__).resolve().parent.parent / "build"
 out.mkdir(exist_ok=True)
+name = "icon" if "--as-current" in sys.argv[1:] else "icon-v1"
 
 img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 d = ImageDraw.Draw(img)
@@ -27,6 +34,6 @@ d.polygon([(512, 210), (440, 350), (512, 330), (585, 352)], fill=(235, 242, 255,
 # Small accent node at the summit
 d.ellipse((482, 180, 542, 240), fill=accent)
 
-img.save(out / "icon.png")
-img.save(out / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-print("icons written to", out)
+img.save(out / f"{name}.png")
+img.save(out / f"{name}.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+print(f"{name}.png / {name}.ico written to", out)

@@ -1,0 +1,69 @@
+/* =====================================================================================
+   Chat panel: attachment buttons and the reasoning time of the assistant responses.
+   ===================================================================================== */
+
+/* Paperclip (documents) + image buttons of the composer. */
+.attach-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+
+/* Reasoning time when the response carries no reasoning text: "Razonando… 12 s" / "Razonó 12 s". */
+.reason-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 1px 0 6px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--text-3);
+  user-select: none;
+}
+.reason-secs {
+  font-variant-numeric: tabular-nums;
+}
+
+/* While the assistant is still thinking a soft highlight runs through the label. */
+.reason-time.live .reason-text,
+.thinking-head.live .reason-text {
+  background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, #f2f5fa 50%, var(--text-3) 62%, var(--text-3) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: reason-shimmer 1.9s linear infinite;
+}
+.reason-time.live > .icon,
+.thinking-head.live > .icon:first-child {
+  color: var(--accent);
+  animation: reason-pulse 1.9s ease-in-out infinite;
+}
+
+@keyframes reason-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@keyframes reason-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reason-time.live .reason-text,
+  .thinking-head.live .reason-text {
+    animation: none;
+    background: none;
+    color: var(--text-2);
+  }
+  .reason-time.live > .icon,
+  .thinking-head.live > .icon:first-child {
+    animation: none;
+  }
+}

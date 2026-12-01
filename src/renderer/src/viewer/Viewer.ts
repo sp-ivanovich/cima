@@ -5,6 +5,8 @@
  * - Orthographic (default) or perspective camera, OrbitControls, RoomEnvironment reflections.
  * - Fading shader grid on the XY plane, axis triad (bottom-left) and a clickable ViewCube (bottom-right).
  * - The background is transparent: the CSS gradient of the container shows through.
+ * - Clipping view (setClip): left of a vertical screen line the model is drawn as wireframe (B-rep edges
+ *   and their vertices), right of it solid. Local clipping planes recomputed from the camera every frame.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -12,6 +14,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { BuildResponse, PartMesh } from '../kernel/protocol'
 import type { RigidTransform } from '@shared/model/geometry'
 import { niceStep } from '../lib/params'
+import { edgePoints, screenClipPlane } from './clip'
 
 export type ViewName = 'iso' | 'front' | 'top' | 'right' | 'back' | 'left' | 'bottom'
 export type Projection = 'ortho' | 'persp'
@@ -40,6 +43,31 @@ interface InstanceView {
   edges: THREE.LineSegments | null
   material: THREE.MeshStandardMaterial
   edgeMaterial: THREE.LineBasicMaterial
+  /** Wireframe side of the clipping view (created the first time the view is used). */
+  wire: WireLayer | null
+}
+
+/** Wireframe of one object for the clipping view: edge lines, polyline vertices and corners. */
+interface WireLayer {
+  group: THREE.Group
+  lineMaterial: THREE.LineBasicMaterial
+  pointMaterial: THREE.PointsMaterial
+  cornerMaterial: THREE.PointsMaterial
+}
+
+/** Wire colours derived from the part colour: lighter on the dark background, darker on the light one. */
+function wireColors(base: THREE.Color, light: boolean, selected: boolean): { line: THREE.Color; point: THREE.Color; corner: THREE.Color } {
+  if (selected) {
+    return light
+      ? { line: new THREE.Color('#2f6fe0'), point: new THREE.Color('#2f6fe0'), corner: new THREE.Color('#123f9c') }
+      : { line: new THREE.Color('#9cc0ff'), point: new THREE.Color('#c9dcff'), corner: new THREE.Color('#ffffff') }
+  }
+  const towards = light ? new THREE.Color('#0d1118') : new THREE.Color('#ffffff')
+  return {
+    line: base.clone().lerp(towards, light ? 0.55 : 0.3),
+    point: base.clone().lerp(towards, light ? 0.65 : 0.55),
+    corner: base.clone().lerp(towards, light ? 0.85 : 0.85),
+  }
 }
 
 /** Builds a Matrix4 from a row-major 3x3 rotation + translation (world = R * local + t). */
@@ -47,6 +75,12 @@ interface InstanceView {
 export type ViewerAnnotation =
   | { kind: 'label'; anchor: [number, number, number]; lines: string[] }
   | { kind: 'dim'; a: [number, number, number]; b: [number, number, number]; text: string }
+
+function disposeWire(w: WireLayer): void {
+  w.lineMaterial.dispose()
+  w.pointMaterial.dispose()
+  w.cornerMaterial.dispose()
+}
 
 export function matrixFromRigid(T: RigidTransform, out = new THREE.Matrix4()): THREE.Matrix4 {
   const R = T.R
@@ -161,6 +195,21 @@ export class Viewer {
   private annoSvg: SVGSVGElement | null = null
   private annoItems: Array<{ item: ViewerAnnotation; el: HTMLDivElement; lines: SVGElement[] }> = []
   private lightBg: THREE.CanvasTexture | null = null
+  /** Clipping view: wireframe left of a vertical screen line, solid right of it. */
+  private clipOn = false
+  /** Screen position of the cut line: 0 = left edge … 1 = right edge of the canvas. */
+  private clipX = 0.5
+  /** Keeps what is drawn right of the line (solid side). */
+  private readonly solidPlane = new THREE.Plane()
+  /** Keeps what is drawn left of the line (wireframe side). */
+  private readonly wirePlane = new THREE.Plane()
+  /** Shared by every material: the planes are updated in place before each render. */
+  private readonly solidClip = [this.solidPlane]
+  private readonly wireClip = [this.wirePlane]
+  /** Edge geometry → its point geometries (shared by the instances of the same part). */
+  private wirePoints = new Map<THREE.BufferGeometry, { points: THREE.BufferGeometry; corners: THREE.BufferGeometry }>()
+  private refWire: WireLayer | null = null
+  private dotTexture: THREE.CanvasTexture | null = null
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
@@ -266,6 +315,10 @@ export class Viewer {
     r.setViewport(0, 0, size.x, size.y)
     r.clear()
     this.grid.visible = this.showGrid
+    if (this.clipOn) {
+      screenClipPlane(this.camera, this.clipX * 2 - 1, this.solidPlane)
+      this.wirePlane.copy(this.solidPlane).negate()
+    }
     r.render(this.scene, this.camera)
     this.updateAnnotations()
     if (!withHud) return
@@ -415,6 +468,8 @@ export class Viewer {
           polygonOffset: true,
           polygonOffsetFactor: 1,
           polygonOffsetUnits: 1,
+          // Only active while the clipping view is on (renderer.localClippingEnabled).
+          clippingPlanes: this.solidClip,
         })
         const mesh = new THREE.Mesh(g.geo, material)
         mesh.matrixAutoUpdate = false
@@ -422,7 +477,7 @@ export class Viewer {
         mesh.matrix.copy(m)
         mesh.userData.instanceId = pl.instanceId
         this.root.add(mesh)
-        const edgeMaterial = new THREE.LineBasicMaterial({ color: EDGE_COLOR })
+        const edgeMaterial = new THREE.LineBasicMaterial({ color: EDGE_COLOR, clippingPlanes: this.solidClip })
         let edges: THREE.LineSegments | null = null
         if (g.edges) {
           edges = new THREE.LineSegments(g.edges, edgeMaterial)
@@ -432,9 +487,10 @@ export class Viewer {
           edges.raycast = () => {}
           this.root.add(edges)
         }
-        this.instances.push({ instanceId: pl.instanceId, partId: pl.partId, mesh, edges, material, edgeMaterial })
+        this.instances.push({ instanceId: pl.instanceId, partId: pl.partId, mesh, edges, material, edgeMaterial, wire: null })
       }
     }
+    if (this.clipOn) this.ensureWire()
     this.root.updateMatrixWorld(true)
     const box = this.modelBox()
     this.layoutGrid(box ?? new THREE.Box3(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 20)))
@@ -447,8 +503,14 @@ export class Viewer {
     for (const iv of this.instances) {
       iv.material.dispose()
       iv.edgeMaterial.dispose()
+      if (iv.wire) disposeWire(iv.wire)
     }
     for (const g of this.geometries) g.dispose()
+    for (const p of this.wirePoints.values()) {
+      p.points.dispose()
+      p.corners.dispose()
+    }
+    this.wirePoints.clear()
     this.root.clear()
     this.instances = []
     this.geometries = []
@@ -470,10 +532,12 @@ export class Viewer {
   setReference(mesh: PartMesh | null, fit = false): void {
     for (const g of this.refGeometries) g.dispose()
     for (const m of this.refMaterials) m.dispose()
+    if (this.refWire) disposeWire(this.refWire)
     this.refGroup.clear()
     this.refGeometries = []
     this.refMaterials = []
     this.refEdges = null
+    this.refWire = null
     if (mesh && mesh.triangles.length > 0) {
       const geo = new THREE.BufferGeometry()
       geo.setAttribute('position', new THREE.BufferAttribute(mesh.vertices, 3))
@@ -492,6 +556,7 @@ export class Viewer {
         polygonOffset: true,
         polygonOffsetFactor: 2,
         polygonOffsetUnits: 2,
+        clippingPlanes: this.solidClip,
       })
       const m = new THREE.Mesh(geo, material)
       m.raycast = () => {}
@@ -502,7 +567,7 @@ export class Viewer {
       if (mesh.edges.length >= 6) {
         const eg = new THREE.BufferGeometry()
         eg.setAttribute('position', new THREE.BufferAttribute(mesh.edges, 3))
-        const em = new THREE.LineBasicMaterial({ color: '#56627a', transparent: true, opacity: 0.75 })
+        const em = new THREE.LineBasicMaterial({ color: '#56627a', transparent: true, opacity: 0.75, clippingPlanes: this.solidClip })
         const edges = new THREE.LineSegments(eg, em)
         edges.raycast = () => {}
         edges.visible = this.showEdges
@@ -513,6 +578,7 @@ export class Viewer {
         this.refEdges = edges
       }
     }
+    if (this.clipOn) this.ensureWire()
     const box = this.modelBox()
     this.layoutGrid(box ?? new THREE.Box3(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 20)))
     if (fit && box) this.fit()
@@ -631,6 +697,105 @@ export class Viewer {
     this.requestRender()
   }
 
+  // ---------------------------------------------------------------- clipping view
+
+  /**
+   * Clipping view on/off and the screen position of the cut line (0 = left edge … 1 = right edge of the
+   * view). Left of the line the parts and the reference are drawn as wireframe (edges and vertices), right
+   * of it solid. Works with any camera: the plane is recomputed from the camera on every render.
+   */
+  setClip(enabled: boolean, x = this.clipX): void {
+    this.clipX = Math.min(1, Math.max(0, x))
+    if (enabled !== this.clipOn) {
+      this.clipOn = enabled
+      if (enabled) this.ensureWire()
+      this.applyClip(enabled)
+    }
+    this.requestRender()
+  }
+
+  private applyClip(on: boolean): void {
+    this.renderer.localClippingEnabled = on
+    for (const iv of this.instances) if (iv.wire) iv.wire.group.visible = on
+    if (this.refWire) this.refWire.group.visible = on
+  }
+
+  /** Round dot for the points of the wireframe (soft edge, coloured by the material). */
+  private dot(): THREE.CanvasTexture {
+    if (!this.dotTexture) {
+      const c = document.createElement('canvas')
+      c.width = c.height = 32
+      const g = c.getContext('2d')!
+      const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16)
+      grad.addColorStop(0, 'rgba(255,255,255,1)')
+      grad.addColorStop(0.62, 'rgba(255,255,255,1)')
+      grad.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = grad
+      g.fillRect(0, 0, 32, 32)
+      this.dotTexture = new THREE.CanvasTexture(c)
+      this.dotTexture.colorSpace = THREE.SRGBColorSpace
+    }
+    return this.dotTexture
+  }
+
+  /** Wireframe layer (lines + polyline vertices + corners) for an edge geometry, clipped to the left side. */
+  private makeWire(edges: THREE.BufferGeometry, opacity = 1): WireLayer {
+    let pts = this.wirePoints.get(edges)
+    if (!pts) {
+      const ep = edgePoints(edges.getAttribute('position').array as Float32Array)
+      const points = new THREE.BufferGeometry()
+      points.setAttribute('position', new THREE.BufferAttribute(ep.points, 3))
+      const corners = new THREE.BufferGeometry()
+      corners.setAttribute('position', new THREE.BufferAttribute(ep.corners, 3))
+      pts = { points, corners }
+      this.wirePoints.set(edges, pts)
+    }
+    const transparent = opacity < 1
+    const lineMaterial = new THREE.LineBasicMaterial({ clippingPlanes: this.wireClip, transparent, opacity })
+    const common = { sizeAttenuation: false, map: this.dot(), transparent: true, depthWrite: false, clippingPlanes: this.wireClip, opacity }
+    const pointMaterial = new THREE.PointsMaterial({ ...common, size: 3 })
+    const cornerMaterial = new THREE.PointsMaterial({ ...common, size: 5.5 })
+    const group = new THREE.Group()
+    group.matrixAutoUpdate = false
+    const line = new THREE.LineSegments(edges, lineMaterial)
+    const points = new THREE.Points(pts.points, pointMaterial)
+    const corners = new THREE.Points(pts.corners, cornerMaterial)
+    for (const o of [line, points, corners]) {
+      o.raycast = () => {}
+      o.frustumCulled = false
+      group.add(o)
+    }
+    corners.renderOrder = 1
+    return { group, lineMaterial, pointMaterial, cornerMaterial }
+  }
+
+  /** Creates the wireframe layers that are still missing (parts and reference). */
+  private ensureWire(): void {
+    for (const iv of this.instances) {
+      if (iv.wire || !iv.edges) continue
+      iv.wire = this.makeWire(iv.edges.geometry)
+      iv.wire.group.matrix.copy(iv.mesh.matrix)
+      iv.wire.group.visible = this.clipOn
+      this.root.add(iv.wire.group)
+    }
+    if (!this.refWire && this.refEdges) {
+      this.refWire = this.makeWire(this.refEdges.geometry, 0.8)
+      this.refWire.group.visible = this.clipOn
+      this.refGroup.add(this.refWire.group)
+      this.colorRefWire()
+    }
+    this.root.updateMatrixWorld(true)
+    this.applySelection()
+  }
+
+  private colorRefWire(): void {
+    if (!this.refWire) return
+    const c = wireColors(new THREE.Color('#8f9bb0'), this.background === 'light', false)
+    this.refWire.lineMaterial.color.copy(c.line)
+    this.refWire.pointMaterial.color.copy(c.point)
+    this.refWire.cornerMaterial.color.copy(c.corner)
+  }
+
   /**
    * Background of the 3D view: 'dark' lets the container's CSS gradient show through (transparent clear);
    * 'light' paints a light studio gradient in the scene and darkens the grid so it stays readable.
@@ -666,6 +831,8 @@ export class Viewer {
       ;(u.uAxisX!.value as THREE.Color).setRGB(0.86, 0.36, 0.36)
       ;(u.uAxisY!.value as THREE.Color).setRGB(0.36, 0.78, 0.48)
     }
+    this.applySelection()
+    this.colorRefWire()
     this.requestRender()
   }
 
@@ -769,6 +936,12 @@ export class Viewer {
       iv.material.emissive.copy(sel ? SELECT_COLOR : new THREE.Color(0, 0, 0))
       iv.material.emissiveIntensity = sel ? 0.42 : 0
       iv.edgeMaterial.color.copy(sel ? new THREE.Color('#9cc0ff') : EDGE_COLOR)
+      if (iv.wire) {
+        const c = wireColors(iv.material.color, this.background === 'light', sel)
+        iv.wire.lineMaterial.color.copy(c.line)
+        iv.wire.pointMaterial.color.copy(c.point)
+        iv.wire.cornerMaterial.color.copy(c.corner)
+      }
     }
   }
 
@@ -777,7 +950,10 @@ export class Viewer {
     if (!this.instances.length) return null
     const showGrid = this.showGrid
     this.showGrid = false
+    // Thumbnails always show the whole solid.
+    if (this.clipOn) this.applyClip(false)
     this.render(false)
+    if (this.clipOn) this.applyClip(true)
     this.showGrid = showGrid
     const src = this.renderer.domElement
     const c = document.createElement('canvas')
@@ -865,6 +1041,7 @@ export class Viewer {
     this.grid.material.dispose()
     this.envTexture.dispose()
     this.lightBg?.dispose()
+    this.dotTexture?.dispose()
     for (const s of [this.triadScene, this.cubeScene]) {
       s.traverse((o) => {
         const m = o as THREE.Mesh

@@ -1,0 +1,133 @@
+/* =====================================================================================
+   CIMA logo tile (components/CimaLogo.tsx): flat 2D tile that turns into the 3D one on hover.
+   The outer box never moves (stable hover area); the inner tile tilts, lifts and glows.
+   ===================================================================================== */
+
+.cima-logo {
+  --logo-size: 28px;
+  /* Hover pose; logos that follow the pointer overwrite these from JS. */
+  --logo-rx: 10deg;
+  --logo-ry: -14deg;
+  --logo-gx: 30%;
+  --logo-gy: 20%;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+  perspective: calc(var(--logo-size) * 3.4);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.cima-logo-tile {
+  position: absolute;
+  inset: 0;
+  /* Same corner radius as the PNG mask (scripts/make-logo.py, RADIUS = 0.21). */
+  border-radius: 21%;
+  overflow: hidden;
+  /* Hairline that keeps the dark tile readable on the near-black interface. */
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
+  transform: rotateX(0deg) rotateY(0deg) scale(1);
+  transition:
+    transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.45s ease;
+}
+
+.cima-logo-tile > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.cima-logo-3d {
+  opacity: 0;
+  transition: opacity 0.32s ease;
+}
+
+/* Diagonal band of light that sweeps across the tile once per hover. */
+.cima-logo-sheen {
+  position: absolute;
+  inset: -30% -60%;
+  background: linear-gradient(
+    102deg,
+    transparent 38%,
+    rgba(214, 232, 255, 0.08) 44%,
+    rgba(240, 247, 255, 0.5) 50%,
+    rgba(214, 232, 255, 0.08) 56%,
+    transparent 62%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  transform: translateX(-62%);
+  pointer-events: none;
+}
+
+/* Soft highlight that follows the pointer (larger logos only). */
+.cima-logo-glare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--logo-gx) var(--logo-gy), rgba(200, 222, 255, 0.24), transparent 58%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.cima-logo.hoverable:hover .cima-logo-tile {
+  transform: rotateX(var(--logo-rx)) rotateY(var(--logo-ry)) scale(1.1);
+  box-shadow:
+    0 0 0 1px rgba(156, 192, 255, 0.35),
+    0 calc(var(--logo-size) * 0.16) calc(var(--logo-size) * 0.42) rgba(0, 0, 0, 0.5),
+    0 0 calc(var(--logo-size) * 0.55) rgba(76, 141, 255, 0.38);
+}
+.cima-logo.hoverable:hover .cima-logo-3d {
+  opacity: 1;
+  transition: opacity 0.38s ease 0.04s;
+}
+.cima-logo.hoverable:hover .cima-logo-sheen {
+  animation: cima-logo-sheen 0.95s cubic-bezier(0.35, 0.1, 0.25, 1) 0.1s both;
+}
+.cima-logo.hoverable:hover .cima-logo-glare {
+  opacity: 1;
+}
+/* While following the pointer the tilt has to react quickly. */
+.cima-logo.follow:hover .cima-logo-tile {
+  transition:
+    transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.45s ease;
+}
+
+@keyframes cima-logo-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-62%);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(62%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cima-logo-tile,
+  .cima-logo.hoverable:hover .cima-logo-tile,
+  .cima-logo.follow:hover .cima-logo-tile {
+    transform: none;
+    transition: box-shadow 0.2s ease;
+  }
+  .cima-logo-3d,
+  .cima-logo.hoverable:hover .cima-logo-3d {
+    transition: opacity 0.25s linear;
+  }
+  .cima-logo-sheen,
+  .cima-logo-glare {
+    display: none;
+  }
+}

@@ -5,8 +5,8 @@ import { useCatia } from '../store/catia'
 import { useUi } from '../store/ui'
 import { exportAs, newProject, openProject, saveProject, type ExportKind } from '../lib/actions'
 import { Icon } from './Icon'
+import { CimaLogo } from './CimaLogo'
 import { AirbusLogo, BRAND_TAGLINE } from '../branding/Brand'
-import logoUrl from '../assets/logo.png'
 
 const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
   { kind: 'step', label: 'STEP', ext: '.step', hint: 'Sólido B-rep para cualquier CAD' },
@@ -31,7 +31,7 @@ function ExportMenu() {
     return () => window.removeEventListener('mousedown', onDown)
   }, [open])
   return (
-    <div className="menu-wrap" ref={ref}>
+    <div className="menu-wrap" ref={ref} data-tour="export">
       <button className="btn btn-sm pill" disabled={!hasModel} onClick={() => setOpen(!open)}>
         <Icon name="export" size={14} /> Exportar <Icon name="chevronDown" size={11} />
       </button>
@@ -67,8 +67,8 @@ export function TopBar() {
   const openTemplates = useUi((s) => s.setTemplatesOpen)
   return (
     <header className="topbar">
-      <div className="logo">
-        <img src={logoUrl} alt="" />
+      <div className="logo" data-tour="logo">
+        <CimaLogo size={28} />
         <div className="logo-text">
           <span>CIMA</span>
           <span className="logo-tagline">{BRAND_TAGLINE}</span>
@@ -92,7 +92,7 @@ export function TopBar() {
           <Icon name="saveAs" />
         </button>
       </div>
-      <button className="btn btn-sm pill" onClick={() => openTemplates(true)} data-tip="Crear un modelo desde una plantilla paramétrica">
+      <button className="btn btn-sm pill" onClick={() => openTemplates(true)} data-tip="Crear un modelo desde una plantilla paramétrica" data-tour="templates">
         <Icon name="layers" size={14} /> Plantillas
       </button>
       <ExportMenu />
@@ -100,10 +100,10 @@ export function TopBar() {
       <div className="topbar-brand" title="Airbus Defence & Space · Métodos, Procesos y Herramientas CAD">
         <AirbusLogo height={16} />
       </div>
-      <button className="tb-btn icon" onClick={() => openHelp(true)} data-tip="Ayuda (F1)" data-tip-pos="bottom-end" aria-label="Ayuda">
+      <button className="tb-btn icon" onClick={() => openHelp(true)} data-tip="Ayuda (F1)" data-tip-pos="bottom-end" aria-label="Ayuda" data-tour="help">
         <Icon name="help" />
       </button>
-      <button className="tb-btn icon" onClick={() => openSettings(true)} data-tip="Ajustes" data-tip-pos="bottom-end" aria-label="Ajustes">
+      <button className="tb-btn icon" onClick={() => openSettings(true)} data-tip="Ajustes" data-tip-pos="bottom-end" aria-label="Ajustes" data-tour="settings">
         <Icon name="gear" />
       </button>
     </header>

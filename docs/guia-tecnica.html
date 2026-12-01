@@ -483,7 +483,8 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>store/reference.ts</td><td>Geometría de referencia cargada (de CATIA o de un STEP): nombre, resumen, malla y visibilidad.</td></tr>
 <tr><td>store/settings.ts · store/ui.ts</td><td>Copia de los ajustes (sin secretos) y estado de interfaz (pestaña activa, anchos, avisos, diálogos).</td></tr>
 <tr><td>components/TopBar.tsx</td><td>Barra superior: proyecto, nuevo/abrir/guardar, plantillas, exportar, logo, ayuda y ajustes.</td></tr>
-<tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento, pantalla de bienvenida y caja de texto con adjuntos (imágenes y documentos).</td></tr>
+<tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento y tiempo de razonamiento de cada respuesta, pantalla de bienvenida y caja de texto con adjuntos (clip para documentos, icono de imagen para imágenes; arrastrar y pegar admiten ambos).</td></tr>
+<tr><td>components/CimaLogo.tsx</td><td>Logo de CIMA: el logo plano pasa al logo 3D al pasar el ratón (inclinación, fundido, brillo; solo fundido con movimiento reducido).</td></tr>
 <tr><td>components/Viewport.tsx</td><td>Contenedor del visor: barra de vistas, rejilla, ejes, fondo claro/oscuro, cubo de orientación, medidas.</td></tr>
 <tr><td>components/RightPanel.tsx</td><td>Pestañas del panel derecho.</td></tr>
 <tr><td>components/ParametersTab.tsx</td><td>Deslizadores de parámetros y «aplicar como valores por defecto».</td></tr>
@@ -493,7 +494,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>components/SettingsModal.tsx</td><td>Ajustes: proveedores (URL, modelos, clave, proxy, CA), opciones de IA, CATIA y visor.</td></tr>
 <tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
 <tr><td>components/Audit.tsx · Markdown.tsx · Modal.tsx · Section.tsx · StatusBar.tsx · Icon.tsx · TooltipLayer.tsx</td><td>Piezas reutilizables: lista de auditoría, texto con formato, diálogos y avisos, secciones plegables, barra de estado, iconos SVG y capa de ayudas emergentes (siempre dentro de la ventana).</td></tr>
-<tr><td>viewer/Viewer.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, render bajo demanda.</td></tr>
+<tr><td>viewer/Viewer.ts · viewer/clip.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, vista de corte (alámbrico a un lado de una línea vertical arrastrable, sólido al otro; planos de recorte recalculados con la cámara), render bajo demanda.</td></tr>
 <tr><td>kernel/kernel.worker.ts · client.ts · protocol.ts</td><td>El worker de OpenCascade, el cliente con promesas que usa la interfaz y los mensajes entre ambos (<code>build</code>, <code>export</code>, <code>audit</code>).</td></tr>
 <tr><td>lib/agent.ts</td><td>Funciones puras del bucle del agente (formatos de resultado para la IA, detección de reparaciones), fáciles de probar.</td></tr>
 <tr><td>lib/actions.ts</td><td>Acciones de alto nivel: nuevo, abrir, guardar, cargar ejemplo, exportar, opciones de CATIA.</td></tr>
@@ -502,7 +503,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>help/HelpOverlay.tsx · content.ts</td><td>Página de ayuda; el contenido está como datos en <code>content.ts</code> para editarlo fácilmente.</td></tr>
 <tr><td>branding/Brand.tsx · assets/</td><td>Pantalla de bienvenida y logo. El logo oficial de Airbus se copia a mano en <code>assets/</code> (no está en el repositorio).</td></tr>
 <tr><td>styles/global.css</td><td>Todos los estilos (variables de color, paneles, chat, árbol, CATIA, adaptación a columnas estrechas).</td></tr>
-<tr><td>assets/logo.png</td><td>Logo de CIMA.</td></tr>
+<tr><td>assets/logo/</td><td>Logo de CIMA (2D y 3D, varios tamaños), generado por <code>scripts/make-logo.py</code>. <code>assets/logo.png</code> es el logo anterior, que se conserva.</td></tr>
 </table></div>
 
 <div class="folder" id="f-tests"><h3>tests/</h3><span class="what">pruebas automáticas (vitest)</span></div>
@@ -533,8 +534,9 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>docs/research/</td><td>Investigación previa sobre la automatización de CATIA V5/3DEXPERIENCE.</td></tr>
 <tr><td>examples/*.json</td><td>Modelos de prueba listos para pegar en la pestaña JSON (soporte de rodamiento, conjunto eje-soportes, sección de ala).</td></tr>
 <tr><td>scripts/smoke.mjs</td><td>Prueba de humo: abre la app compilada o el exe, espera la interfaz, hace captura y falla si hay errores.</td></tr>
-<tr><td>scripts/make-icon.py</td><td>Regenera el icono de la aplicación.</td></tr>
-<tr><td>build/icon.ico · icon.png</td><td>Iconos que usa el empaquetado.</td></tr>
+<tr><td>scripts/make-logo.py</td><td>Genera el logo de la aplicación y el icono (<code>build/icon.*</code>) a partir de <code>build/logo/</code> (<code>npm run icon</code>).</td></tr>
+<tr><td>scripts/make-icon.py</td><td>Regenera el primer icono, conservado como <code>build/icon-v1.*</code> (<code>npm run icon:v1</code>).</td></tr>
+<tr><td>build/icon.ico · icon.png</td><td>Iconos que usa el empaquetado (logo actual). <code>build/logo/</code>: originales del logo 2D y 3D.</td></tr>
 </table></div>
 
 <!-- ===================================================================== -->

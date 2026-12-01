@@ -52,6 +52,7 @@ import {
   withCurrentModel,
 } from '../lib/agent'
 import { errorText, uid } from '../lib/labels'
+import { withReasoningTime } from '../lib/reasoning'
 import { kernel } from '../kernel/client'
 import type { AuditFinding } from '../kernel/protocol'
 import { effectiveModel, useModel } from './model'
@@ -83,6 +84,8 @@ export interface StreamState {
   toolActive: boolean
   model?: string
   startedAt: number
+  /** First visible output (text or tool call): ends the reasoning time. Undefined while still reasoning. */
+  firstOutputAt?: number
 }
 
 type Terminal =
@@ -359,6 +362,7 @@ export const useChat = create<ChatState>((set, get) => {
     const myEpoch = epoch
     const t = await terminal
     if (myEpoch !== epoch) return
+    const clock = get().stream
     set({ stream: null })
     if (t.type === 'error') {
       set({ busy: false, repairing: 0 })
@@ -370,7 +374,7 @@ export const useChat = create<ChatState>((set, get) => {
       notice({ kind: 'error', text: t.error.message || 'Error desconocido del proveedor.', retry: true, openSettings: auth })
       return
     }
-    await handleDone(t.message, t.stopReason)
+    await handleDone(withReasoningTime(t.message, clock?.requestId === requestId ? clock : null), t.stopReason)
   }
 
   return {
@@ -491,13 +495,15 @@ export function startChatEvents(): void {
         useChat.setState({ stream: { ...st, model: ev.model } })
         break
       case 'text_delta':
-        useChat.setState({ stream: { ...st, text: st.text + ev.text } })
+        useChat.setState({
+          stream: { ...st, text: st.text + ev.text, firstOutputAt: st.firstOutputAt ?? (ev.text.trim() ? Date.now() : undefined) },
+        })
         break
       case 'thinking_delta':
         useChat.setState({ stream: { ...st, thinking: st.thinking + ev.text } })
         break
       case 'tool_progress':
-        useChat.setState({ stream: { ...st, toolBytes: ev.bytes, toolActive: true } })
+        useChat.setState({ stream: { ...st, toolBytes: ev.bytes, toolActive: true, firstOutputAt: st.firstOutputAt ?? Date.now() } })
         break
     }
   })

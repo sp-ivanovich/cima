@@ -36,6 +36,8 @@ export interface ViewerSettings {
   background: 'dark' | 'light'
   /** Show the automatic 3D annotations (dimensions, hole callouts) over the model. */
   showAnnotations: boolean
+  /** Clipping view: left of a draggable vertical line the model is drawn as wireframe (edges and points), right of it solid. */
+  clipView: boolean
 }
 
 export interface AppSettings {
@@ -98,5 +100,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
     exportStep: false,
     timeoutSec: 600,
   },
-  viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark', showAnnotations: false },
+  viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark', showAnnotations: false, clipView: false },
 }

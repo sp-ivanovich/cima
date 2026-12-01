@@ -11,6 +11,7 @@ import { PALETTE, featureLabel } from '../lib/labels'
 import { placedBounds } from '../lib/bounds'
 import { fmt } from '../lib/params'
 import { Icon } from './Icon'
+import { ClipHandle } from './ClipHandle'
 
 const VIEWS: Array<{ id: ViewName; label: string; key: string }> = [
   { id: 'iso', label: 'Iso', key: '0' },
@@ -43,6 +44,8 @@ export function Viewport() {
   const busy = useChat((s) => s.busy)
   const [errorsOpen, setErrorsOpen] = useState(true)
   const [projection, setProjection] = useState<Projection>(loadProjection)
+  /** Cut line of the clipping view (fraction of the view width); kept while the view is mounted. */
+  const clipX = useRef(0.5)
 
   // Create / dispose the three.js viewer.
   useEffect(() => {
@@ -138,6 +141,13 @@ export function Viewport() {
     viewerRef.current?.setReferenceVisible(refVisible && !usesReference)
   }, [refVisible, reference, usesReference])
 
+  // Clipping view: wireframe left of the cut line, solid right of it.
+  const clipOn = viewerSettings.clipView
+  const clipTarget = !!model || (!!reference && refVisible)
+  useEffect(() => {
+    viewerRef.current?.setClip(clipOn, clipX.current)
+  }, [clipOn])
+
   // Keyboard: F = fit, 0-3 = standard views (when not typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,10 +197,20 @@ export function Viewport() {
   const firstBuild = !!model && !result && (build.status === 'building' || build.status === 'idle') && kernelState !== 'error'
 
   return (
-    <div className={`viewport ${lightBg ? 'light' : ''}`}>
+    <div className={`viewport ${lightBg ? 'light' : ''}`} data-tour="viewer">
       <div className="viewport-host" ref={hostRef} />
 
-      <div className="viewport-toolbar">
+      {clipOn && clipTarget && (
+        <ClipHandle
+          initial={clipX.current}
+          onChange={(x) => {
+            clipX.current = x
+            viewerRef.current?.setClip(true, x)
+          }}
+        />
+      )}
+
+      <div className="viewport-toolbar" data-tour="viewer-toolbar">
         <div className="seg seg-floating">
           {VIEWS.map((v) => (
             <button key={v.id} onClick={() => viewerRef.current?.view(v.id)} data-tip={`Vista ${v.label} (${v.key})`}>
@@ -223,8 +243,25 @@ export function Viewport() {
             data-tip-pos="bottom-end"
             aria-label="Anotaciones 3D"
             aria-pressed={showAnno}
+            data-tour="annotations-toggle"
           >
             <Icon name="tag" />
+          </button>
+          <button
+            className={clipOn ? 'on' : ''}
+            onClick={() => void updateSettings({ viewer: { clipView: !clipOn } })}
+            disabled={!clipTarget && !clipOn}
+            data-tip={
+              clipOn
+                ? 'Quitar la vista de corte'
+                : 'Vista de corte: arrastra la línea para ver el modelo en alámbrico (aristas y puntos) a un lado y sólido al otro'
+            }
+            data-tip-pos="bottom-end"
+            aria-label="Vista de corte"
+            aria-pressed={clipOn}
+            data-tour="clip-toggle"
+          >
+            <Icon name="clip" />
           </button>
         </div>
         {reference && !usesReference && (
@@ -235,6 +272,8 @@ export function Viewport() {
               data-tip={refVisible ? `Ocultar referencia «${reference.name}»` : `Mostrar referencia «${reference.name}»`}
               data-tip-pos="bottom-end"
               aria-label="Geometría de referencia"
+              aria-pressed={refVisible}
+              data-tour="reference-toggle"
             >
               <Icon name="layers" />
             </button>

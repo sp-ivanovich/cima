@@ -16,7 +16,8 @@
     "start": "electron-vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "icon": "python scripts/make-icon.py",
+    "icon": "python scripts/make-logo.py",
+    "icon:v1": "python scripts/make-icon.py",
     "smoke": "node scripts/smoke.mjs",
     "dist": "electron-vite build && electron-builder --win --x64",
     "dist:dir": "electron-vite build && electron-builder --win --x64 --dir"

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AssistantMessage, ImageMediaType, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
 import { DOC_ACCEPT, isDocumentName, type DocumentPart } from '@shared/ai/documents'
 import { EXAMPLES } from '@shared/model/examples'
@@ -12,12 +12,15 @@ import { loadExample } from '../lib/actions'
 import { fmtBytes } from '../lib/params'
 import { uid } from '../lib/labels'
 import { cima } from '../lib/bridge'
+import { fmtReasoning, fmtReasoningLive } from '../lib/reasoning'
 import { Markdown } from './Markdown'
 import { Icon } from './Icon'
-import logoUrl from '../assets/logo.png'
+import { CimaLogo } from './CimaLogo'
+import '../styles/chat-panel.css'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const IMAGE_TYPES: ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp']
+const IMAGE_ACCEPT = IMAGE_TYPES.join(',')
 
 /** Quick edit suggestions shown above the composer once a model exists. */
 const EDIT_SUGGESTIONS = ['Aumenta el espesor un 20 %', 'Redondea las aristas exteriores', 'Añade un taladro pasante centrado']
@@ -219,12 +222,47 @@ function ModelCard({ call, result, version, index }: { call: ToolCall; result?: 
   )
 }
 
-function Thinking({ text, live }: { text: string; live?: boolean }) {
+/** Current time, refreshed every `ms` while `active` (live counters). */
+function useTicker(active: boolean, ms = 250): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    setNow(Date.now())
+    const id = window.setInterval(() => setNow(Date.now()), ms)
+    return () => window.clearInterval(id)
+  }, [active, ms])
+  return now
+}
+
+/** "Razonando… 12 s" until the first visible output of the streaming response, then "Razonó 12 s". */
+function ReasonClock({ startedAt, firstOutputAt }: { startedAt: number; firstOutputAt?: number }) {
+  const live = firstOutputAt === undefined
+  const now = useTicker(live)
+  if (!live) return <>Razonó {fmtReasoning(firstOutputAt - startedAt)}</>
+  const secs = fmtReasoningLive(now - startedAt)
+  return (
+    <>
+      Razonando…{secs && <span className="reason-secs"> {secs}</span>}
+    </>
+  )
+}
+
+/** Reasoning time without reasoning text: a small, non-interactive line above the response. */
+function ReasonLine({ children, live }: { children: ReactNode; live?: boolean }) {
+  return (
+    <div className={`reason-time${live ? ' live' : ''}`}>
+      <Icon name="brain" size={12} />
+      <span className="reason-text">{children}</span>
+    </div>
+  )
+}
+
+function Thinking({ text, label, live }: { text: string; label: ReactNode; live?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <div className={`thinking ${open ? 'open' : ''}`}>
-      <button className="thinking-head" onClick={() => setOpen(!open)}>
-        <Icon name="brain" size={13} /> {live ? 'Razonando…' : 'Razonamiento'}
+      <button className={`thinking-head${live ? ' live' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Icon name="brain" size={13} /> <span className="reason-text">{label}</span>
         <Icon name={open ? 'chevronDown' : 'chevron'} size={11} />
       </button>
       {open && <div className="thinking-body">{text}</div>}
@@ -235,7 +273,7 @@ function Thinking({ text, live }: { text: string; live?: boolean }) {
 function AssistantShell({ children, live }: { children: ReactNode; live?: boolean }) {
   return (
     <div className={`msg msg-assistant ${live ? 'streaming' : ''}`}>
-      <img className="avatar" src={logoUrl} alt="" />
+      <CimaLogo size={22} hover={false} className="avatar" />
       <div className="assistant-body">{children}</div>
     </div>
   )
@@ -251,9 +289,10 @@ function AssistantBlock({
   versionFor: (tc: ToolCall) => { v?: UiVersion; index: number }
 }) {
   const showThinking = useSettings((s) => s.settings.ai.showThinking)
+  const time = msg.reasoningMs !== undefined ? `Razonó ${fmtReasoning(msg.reasoningMs)}` : null
   return (
     <AssistantShell>
-      {showThinking && msg.thinking && <Thinking text={msg.thinking} />}
+      {showThinking && msg.thinking ? <Thinking text={msg.thinking} label={time ?? 'Razonamiento'} /> : time && <ReasonLine>{time}</ReasonLine>}
       {msg.text.trim() && <Markdown text={msg.text} />}
       {msg.toolCalls?.map((tc) => {
         const { v, index } = versionFor(tc)
@@ -285,12 +324,18 @@ function StreamingBlock() {
   const repairing = useChat((s) => s.repairing)
   const showThinking = useSettings((s) => s.settings.ai.showThinking)
   if (!stream) return null
+  const reasoning = stream.firstOutputAt === undefined
+  const clock = <ReasonClock startedAt={stream.startedAt} firstOutputAt={stream.firstOutputAt} />
   return (
     <AssistantShell live>
       {repairing > 0 && <div className="repair-tag">Reparación automática {repairing}</div>}
-      {showThinking && stream.thinking && <Thinking text={stream.thinking} live={!stream.text && !stream.toolActive} />}
+      {showThinking && stream.thinking ? (
+        <Thinking text={stream.thinking} label={clock} live={reasoning} />
+      ) : (
+        <ReasonLine live={reasoning}>{clock}</ReasonLine>
+      )}
       {stream.text && <Markdown text={stream.text} />}
-      {stream.toolActive ? (
+      {stream.toolActive && (
         <div className="model-card active tool-progress">
           <div className="model-card-row">
             <div className="model-thumb building">
@@ -305,14 +350,6 @@ function StreamingBlock() {
             </div>
           </div>
         </div>
-      ) : (
-        !stream.text && (
-          <div className="typing">
-            <span />
-            <span />
-            <span />
-          </div>
-        )
       )}
     </AssistantShell>
   )
@@ -326,7 +363,7 @@ function EmptyState() {
   const openTemplates = useUi((s) => s.setTemplatesOpen)
   return (
     <div className="chat-empty">
-      <img className="empty-logo" src={logoUrl} alt="" />
+      <CimaLogo size={64} className="empty-logo" />
       <h1>¿Qué diseñamos hoy?</h1>
       <p className="muted">Describe una pieza o un ensamblaje. CIMA genera un modelo paramétrico, lo previsualiza y lo envía a CATIA.</p>
       {!ready && (
@@ -372,7 +409,12 @@ function ModelSelect() {
   const provider = activeProvider(settings)
   const value = provider ? `${provider.id}::${provider.model}` : ''
   return (
-    <label className="model-select" data-tip={provider ? `${provider.label} · ${provider.model}` : 'Proveedor de IA'} data-tip-pos="top">
+    <label
+      className="model-select"
+      data-tip={provider ? `${provider.label} · ${provider.model}` : 'Proveedor de IA'}
+      data-tip-pos="top"
+      data-tour="model-picker"
+    >
       <Icon name="brain" size={13} />
       <span className="model-select-text">{provider?.model || 'Elegir modelo'}</span>
       <Icon name="chevronDown" size={11} />
@@ -411,7 +453,8 @@ function Composer() {
   const [docs, setDocs] = useState<PendingDocument[]>([])
   const [reading, setReading] = useState(0)
   const [dragOver, setDragOver] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const docInputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -502,9 +545,15 @@ function Composer() {
     }
   }
 
+  const pickFiles = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) void addFiles([...e.target.files])
+    e.target.value = ''
+  }
+
   return (
     <div
       className={`composer${dragOver ? ' drag-over' : ''}`}
+      data-tour="composer"
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes('Files')) return
         e.preventDefault()
@@ -549,26 +598,28 @@ function Composer() {
         onPaste={onPaste}
       />
       <div className="composer-bar">
-        <button
-          className="icon-btn ghost"
-          data-tip="Adjuntar imagen (PNG, JPEG, WebP) o documento de requisitos (txt, Word .docx, PDF). También puedes arrastrarlos aquí."
-          data-tip-pos="top"
-          aria-label="Adjuntar"
-          onClick={() => fileRef.current?.click()}
-        >
-          <Icon name="paperclip" />
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept={`image/png,image/jpeg,image/webp,${DOC_ACCEPT}`}
-          multiple
-          hidden
-          onChange={(e) => {
-            if (e.target.files) void addFiles([...e.target.files])
-            e.target.value = ''
-          }}
-        />
+        <div className="attach-group" data-tour="attach">
+          <button
+            className="icon-btn ghost"
+            data-tip="Adjuntar documento de requisitos (txt, Word .docx o PDF). También puedes arrastrarlo aquí."
+            data-tip-pos="top"
+            aria-label="Adjuntar documento"
+            onClick={() => docInputRef.current?.click()}
+          >
+            <Icon name="paperclip" />
+          </button>
+          <button
+            className="icon-btn ghost"
+            data-tip="Adjuntar imagen: croquis, plano o foto (PNG, JPEG o WebP, hasta 5 MB). También puedes arrastrarla o pegarla aquí."
+            data-tip-pos="top"
+            aria-label="Adjuntar imagen"
+            onClick={() => imageInputRef.current?.click()}
+          >
+            <Icon name="image" />
+          </button>
+        </div>
+        <input ref={docInputRef} type="file" accept={DOC_ACCEPT} multiple hidden onChange={pickFiles} />
+        <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={pickFiles} />
         <span className="composer-hint">Intro envía · Mayús+Intro nueva línea</span>
         <div className="spacer" />
         <ModelSelect />
@@ -655,7 +706,7 @@ export function ChatPanel() {
 
   const empty = messages.length === 0 && !stream
   return (
-    <div className="chat-panel">
+    <div className="chat-panel" data-tour="chat">
       <div className="panel-header">
         <span className="panel-title">Asistente</span>
         <span className="muted small">

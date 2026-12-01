@@ -54,6 +54,8 @@ const PATHS: Record<string, string> = {
   layers: 'M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3',
   plug: 'M6 2v3.5M10 2v3.5M4 5.5h8v2.5a4 4 0 0 1-8 0zM8 12v2.5',
   pause: 'M5.5 3.5v9M10.5 3.5v9',
+  /** Clipping view: wireframe box on the left, hatched solid on the right of the cut line. */
+  clip: 'M8 1.5v13M8 4H2.5v8H8M8 4h5.5v8H8M8 7.2L11.2 4M8 10.8L13.5 5.3M11.3 12l2.2-2.2',
 }
 
 export function Icon({ name, size = 16, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
