@@ -70,23 +70,42 @@ export interface CatiaPushRequest extends CatiaScriptRequest {
   timeoutMs?: number
 }
 
-/** Native 2D drawing (CATDrawing) of the active CATIA document, from the CIMA drawing layout. */
+/**
+ * Which 3D document a drawing or the 3D annotations are made from: the active part or product; when the active
+ * document is a drawing, the 3D document its views show; else an open document with one of these names (the part
+ * CIMA sent last, the model's part name). The script logs which one it used.
+ */
+export interface CatiaSourceHint {
+  /** Document names or part numbers to look for, in order of preference (with or without extension). */
+  names: string[]
+}
+
+/** Native 2D drawing (CATDrawing) of a CATIA part or product, from the CIMA drawing layout. */
 export interface CatiaDrawingRequest {
   jobId: string
   target: CatiaTarget
   layout: DrawingLayout
-  /** .CATDrawing template (V5). Empty = CIMA frame and title block. */
+  /**
+   * .CATDrawing start model (V5): its frame, title block and notes are used and CIMA draws none of them.
+   * Empty = CIMA frame, title block and notes.
+   */
   template?: string
   /** Run CATIA "Generate dimensions" (associative dimensions from the 3D). */
   generateDimensions: boolean
+  source?: CatiaSourceHint
 }
 
-/** 3D annotations (FTA) on the active CATIA part. */
+/** 3D annotations (FTA) on a CATIA part. */
 export interface CatiaAnnotationRequest {
   jobId: string
   target: CatiaTarget
   annotations: Annotation3D[]
   notes: string[]
+  /** Bounding box of the part (model mm): overall sizes already given by a diameter are not repeated. */
+  bbox?: [[number, number, number], [number, number, number]]
+  /** Normals of the drawing's principal views, main view first: annotation views follow the drawing orientation. */
+  viewNormals?: Array<[number, number, number]>
+  source?: CatiaSourceHint
 }
 
 /** Prefix of machine-readable stdout lines emitted by generated scripts. */

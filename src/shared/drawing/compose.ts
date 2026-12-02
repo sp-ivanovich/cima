@@ -1,16 +1,44 @@
 /**
  * Composes a drawing sheet from the projected views (computed by the geometry kernel) and the automatic
  * annotations: chooses format and scale, places the views (ISO first or third angle), lays out dimensions,
- * callouts, centre lines and sections, and draws frame, title block, notes and parts list.
+ * callouts, centre lines, sections and detail views, and draws frame, title block, notes and parts list.
  *
  * Output: an SVG string (in-app preview and PDF/SVG export) and a DrawingLayout that the CATIA drawing
  * generator reproduces as a native CATDrawing. Pure TypeScript: runs in the renderer and in tests.
  *
  * Coordinates: "view" = model mm in the view plane (u along H, v along V); "sheet" = paper mm, origin at the
  * bottom-left corner, y up (like CATIA). SVG y is flipped when writing.
+ *
+ * Dimensioning rules applied (UNE 1-039-94 "Dibujos técnicos. Acotación", equivalent to ISO 129:1985, with
+ * ISO 128-20/24 lines, ISO 128-40/44/50 sections and ISO 3098 lettering):
+ *  1. Dimension, extension and leader lines are thin continuous lines (0,25 mm); outlines 0,5 mm.
+ *  2. Extension lines start at the outline of the feature and extend 2 mm beyond the dimension line.
+ *  3. Terminations: closed filled arrowheads, 15° included angle, 3 mm long; one style on the whole sheet.
+ *  4. Values 3,5 mm high (ISO 3098), parallel to their dimension line, centred and 1 mm above it (method 1):
+ *     horizontal values read from the bottom of the sheet, vertical values from its right side.
+ *  5. No line crosses or splits a value: a value is moved along its dimension line, or beyond its end, when an
+ *     extension line, a centre line or another value is in the way.
+ *  6. Without room between the extension lines the arrows go outside (pointing inwards) and, when needed, the
+ *     value too, beyond the end of the dimension line.
+ *  7. First dimension line 10 mm from the outline, parallel dimension lines 7 mm apart; smaller dimensions
+ *     inside, larger outside (no extension line crosses a dimension line); overall dimensions outermost.
+ *  8. Dimensions outside the views, in the view that shows the feature in true shape with visible lines (no
+ *     dimensions to hidden lines); each feature dimensioned once: one overall dimension per axis, one callout per
+ *     group of equal holes, hole positions once.
+ *  9. Hole positions in parallel dimensioning from the same reference edges; chains are not closed (the last
+ *     segment of a chain is left out when the overall dimension is given).
+ * 10. Symbols before the value: Ø diameter, R radius, SØ / SR sphere, □ square; equal features once with "n× ".
+ * 11. Leader lines are oblique, end with an arrow on an outline (holes, arcs) or a dot inside a surface, and carry
+ *     their text on a short horizontal shoulder.
+ * 12. Centre lines (thin long-dashed dotted) extend 2 mm beyond the feature; they may serve as extension lines,
+ *     never as dimension lines.
+ * Sections (ISO 128-44/50): cutting plane as a thin chain line, thick at its ends, arrows in the direction of
+ * viewing and capital letters; view designated "A-A"; hatching at 45° with a spacing that suits the area, thin cut
+ * faces (under 1,2 mm on paper) entirely blackened. Detail views: thin circle and capital letter on the parent view,
+ * enlarged view designated "DETALLE B (5:1)" at a standard scale (ISO 5455).
  */
 import type { V3 } from '../model/geometry'
-import { fmtDim } from './annotate'
+import { coveredOverallAxes, fmtDim, withCount } from './annotate'
 import {
   SHEET_FORMATS,
   SHEET_SIZES,
@@ -22,28 +50,41 @@ import {
   type DrawingLayout,
   type DrawingOptions,
   type SheetFormat,
+  type SheetViewId,
   type ViewGeometry,
   type ViewId,
 } from './types'
-import { DEPTH_AXIS, dot3, inViewPlane, seenEndOn, toView, viewCell } from './views'
+import { axisIndex, dot3, inViewPlane, seenEndOn, toView, viewCell } from './views'
 
 type P2 = [number, number]
 type Side = 'bottom' | 'top' | 'left' | 'right'
+type Hole = Extract<Annotation3D, { kind: 'hole' }>
 
 interface LinearItem {
   kind: 'linear'
+  /** Measured points (view coordinates); the extension lines start there. */
   a: P2
   b: P2
   orient: 'h' | 'v'
   side: Side
-  level: number
   value: number
   prefix?: string
+  level: number
 }
+/** Dimension across a feature inside the view (diameter of a turned part): value kept clear of the axis. */
 interface InlineItem {
   kind: 'inline'
   a: P2
   b: P2
+  text: string
+}
+/** Dimension between two points with extension lines along `normal` (view direction), offset in paper mm. */
+interface AlignedItem {
+  kind: 'aligned'
+  a: P2
+  b: P2
+  normal: P2
+  offset: number
   text: string
 }
 interface LeaderItem {
@@ -51,6 +92,16 @@ interface LeaderItem {
   anchor: P2
   dir: P2
   lines: string[]
+  end: 'arrow' | 'dot'
+  /** Leader to a circle (diameters, pitch circles): its angle is chosen among `prefer` (degrees) to keep clear of holes. */
+  radial?: { c: P2; r: number; prefer: number[] }
+}
+/** Radius: line from the centre to the arc, arrow on the arc. */
+interface RadiusItem {
+  kind: 'radius'
+  c: P2
+  p: P2
+  text: string
 }
 interface CenterItem {
   kind: 'center'
@@ -67,7 +118,7 @@ interface PitchItem {
   c: P2
   r: number
 }
-type Item = LinearItem | InlineItem | LeaderItem | CenterItem | AxisItem | PitchItem
+type Item = LinearItem | InlineItem | AlignedItem | LeaderItem | RadiusItem | CenterItem | AxisItem | PitchItem
 
 interface ViewPlan {
   view: ViewGeometry
@@ -76,21 +127,43 @@ interface ViewPlan {
   reserve: Record<Side, number>
 }
 
+/** Enlarged view of a small feature, drawn from the geometry of its parent view clipped by a circle. */
+interface DetailPlan {
+  label: string
+  parent: ViewGeometry
+  /** Centre and radius of the detail circle (parent view coordinates, model mm). */
+  center: P2
+  radius: number
+  scale: number
+  items: Item[]
+}
+
 // ---------------------------------------------------------------------------
-// Sheet geometry
+// Sheet geometry and drawing conventions
 // ---------------------------------------------------------------------------
 
 const FRAME = { left: 20, right: 10, bottom: 10, top: 10 }
 const TB_W = 180
 const TB_H = 40
 const GAP = 10
+/** Rule 7: first dimension line and spacing between parallel dimension lines (paper mm). */
+const FIRST = 10
 const LEVEL = 7
-const FIRST = 9
+/** Rule 3: arrowhead length and half width (15° included angle). */
+const ARROW_L = 3
+const ARROW_W = ARROW_L * Math.tan((7.5 * Math.PI) / 180)
+/** Rule 4: lettering height and clearance between a value and its dimension line. */
+const TEXT_H = 3.5
+const TEXT_GAP = 1
+/** Rule 2: extension lines beyond the dimension line. */
+const EXT_OVER = 2
+/** Thin cut faces under this width on paper are blackened (ISO 128-50). */
+const SOLID_SECTION = 1.2
 const FONT = 'Segoe UI, Segoe UI Symbol, Arial, sans-serif'
 
 const r2 = (n: number) => String(Math.round(n * 100) / 100)
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const textWidth = (s: string, size: number) => s.length * size * 0.56
+const textWidth = (s: string, size: number) => s.length * size * 0.58
 
 function noteLines(geom: DrawingGeometry, opt: DrawingOptions): string[] {
   const notes = ['Cotas en mm.']
@@ -115,54 +188,166 @@ function wrap(text: string, maxChars: number): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// Outline points of a view (to start extension lines on the outline)
+// ---------------------------------------------------------------------------
+
+/** End points of the segments of SVG path data (M, L, H, V, A, C, Q commands), in view coordinates (v = -y). */
+function pathPoints(d: string): P2[] {
+  const out: P2[] = []
+  const re = /([MLHVACQSTZmlhvacqstz])([^MLHVACQSTZmlhvacqstz]*)/g
+  let x = 0
+  let y = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(d))) {
+    const cmd = m[1]!.toUpperCase()
+    const n = (m[2]!.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number)
+    const step = { M: 2, L: 2, H: 1, V: 1, A: 7, C: 6, Q: 4, S: 4, T: 2, Z: 0 }[cmd] ?? 0
+    if (!step) continue
+    for (let i = 0; i + step <= n.length; i += step) {
+      if (cmd === 'H') x = n[i]!
+      else if (cmd === 'V') y = n[i]!
+      else {
+        x = n[i + step - 2]!
+        y = n[i + step - 1]!
+      }
+      out.push([x, -y])
+    }
+  }
+  return out
+}
+
+/** Outline points of a view (visible edges), computed once per view. */
+const outlineCache = new WeakMap<ViewGeometry, P2[]>()
+function outline(view: ViewGeometry): P2[] {
+  let pts = outlineCache.get(view)
+  if (!pts) {
+    pts = view.visible.flatMap(pathPoints)
+    outlineCache.set(view, pts)
+  }
+  return pts
+}
+
+/**
+ * Point of the outline at coordinate `c` along the axis `i` (0 = u, 1 = v) nearest to the side where the dimension
+ * line goes, so that the extension line starts on the outline. Falls back to the view box.
+ */
+function outlineAt(view: ViewGeometry, i: 0 | 1, c: number, side: Side): P2 {
+  const j = i === 0 ? 1 : 0
+  const tol = 1e-3 * Math.max(1, Math.abs(c)) + 1e-4
+  const pts = outline(view).filter((p) => Math.abs(p[i] - c) <= tol)
+  const lowSide = side === 'bottom' || side === 'left'
+  if (pts.length) {
+    const best = pts.reduce((m, p) => (lowSide ? (p[j] < m[j] ? p : m) : p[j] > m[j] ? p : m), pts[0]!)
+    return best
+  }
+  const p: P2 = [0, 0]
+  p[i] = c
+  p[j] = lowSide ? view.min[j] : view.max[j]
+  return p
+}
+
+// ---------------------------------------------------------------------------
 // Planning (view coordinates, scale independent)
 // ---------------------------------------------------------------------------
 
-function viewNormal(geom: DrawingGeometry, id: ViewId): V3 {
-  return geom.views.find((v) => v.id === id)?.N ?? [0, 0, 0]
-}
+const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, 0.005 * Math.max(Math.abs(a), Math.abs(b)))
 
 function extentOf(geom: DrawingGeometry, axis: 0 | 1 | 2): number {
   return geom.bbox[1][axis] - geom.bbox[0][axis]
 }
 
-function axisIndex(d: V3): 0 | 1 | 2 | null {
-  for (const i of [0, 1, 2] as const) if (Math.abs(Math.abs(d[i]) - 1) < 1e-6) return i
-  return null
-}
-
 /** Overall extents already given by a diameter (discs, shafts): no linear overall dimension for them. */
-function coveredAxes(geom: DrawingGeometry): Set<number> {
-  const covered = new Set<number>()
-  const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, 0.005 * Math.max(a, b))
-  for (const a of geom.annotations) {
-    if (a.kind === 'diameter' && !a.inner) {
-      const k = axisIndex(a.axis)
-      if (k === null) continue
-      const others = ([0, 1, 2] as const).filter((i) => i !== k)
-      if (others.every((i) => near(extentOf(geom, i), a.diameter))) others.forEach((i) => covered.add(i))
-    } else if (a.kind === 'revolved') {
-      const k = axisIndex(a.axis)
-      if (k === null) continue
-      const dmax = Math.max(...a.steps.map((s) => s.diameter))
-      const others = ([0, 1, 2] as const).filter((i) => i !== k)
-      if (others.every((i) => near(extentOf(geom, i), dmax))) others.forEach((i) => covered.add(i))
-      if (a.breaks.length >= 2) covered.add(k)
+const coveredAxes = (geom: DrawingGeometry) => coveredOverallAxes(geom.annotations, geom.bbox)
+
+/** Order of preference of the views for dimensions: the main view, then the others. */
+const DIM_ORDER: ViewId[] = ['front', 'top', 'side']
+
+/**
+ * Which view carries each overall dimension (rule 8: once, in the first view that shows the whole extent along that
+ * axis in its plane) and whether it is horizontal or vertical there.
+ */
+function overallAssignment(geom: DrawingGeometry): Record<0 | 1 | 2, { view: ViewId; orient: 'h' | 'v' } | null> {
+  const res: Record<0 | 1 | 2, { view: ViewId; orient: 'h' | 'v' } | null> = { 0: null, 1: null, 2: null }
+  for (const k of [0, 1, 2] as const) {
+    for (const id of DIM_ORDER) {
+      const v = geom.views.find((x) => x.id === id)
+      if (!v) continue
+      const orient = Math.abs(Math.abs(v.H[k]) - 1) < 1e-6 ? 'h' : Math.abs(Math.abs(v.V[k]) - 1) < 1e-6 ? 'v' : null
+      if (!orient) continue
+      const i = orient === 'h' ? 0 : 1
+      // A section may have lost part of the outline along that axis: then another view gives it.
+      if (!near(v.max[i] - v.min[i], extentOf(geom, k))) continue
+      res[k] = { view: id, orient }
+      break
     }
   }
-  return covered
+  return res
 }
 
-/** Which view shows each overall dimension, and how. */
-function overallAssignment(views: Set<ViewId>): Record<0 | 1 | 2, { view: ViewId; orient: 'h' | 'v'; side: Side } | null> {
-  return {
-    0: views.has('front') ? { view: 'front', orient: 'h', side: 'bottom' } : views.has('top') ? { view: 'top', orient: 'h', side: 'bottom' } : null,
-    2: views.has('front') ? { view: 'front', orient: 'v', side: 'left' } : views.has('side') ? { view: 'side', orient: 'v', side: 'left' } : null,
-    1: views.has('top') ? { view: 'top', orient: 'v', side: 'left' } : views.has('side') ? { view: 'side', orient: 'h', side: 'bottom' } : null,
+/** Holes seen as circles with visible lines in a view: through holes, or entry facing the viewer. */
+function visibleEndOn(a: Hole, b: { N: V3 }): boolean {
+  return seenEndOn(a.axis, b) && (a.through || dot3(a.axis, b.N) < 0)
+}
+
+/** Key of a hole callout without its count, to merge equal holes of different features (rule 8, 10). */
+const holeKey = (a: Hole) => [withCount(a.lines, 1).join('|'), a.axis.map((x) => Math.round(x * 1e4)).join(',')].join('#')
+
+/** Assigns dimension levels per side: shorter dimensions nearer the view, non-overlapping ones share a level. */
+function assignLevels(items: Item[]): Record<Side, number> {
+  const levels: Record<Side, number> = { bottom: 0, top: 0, left: 0, right: 0 }
+  for (const side of ['bottom', 'top', 'left', 'right'] as Side[]) {
+    const lin = items.filter((i): i is LinearItem => i.kind === 'linear' && i.side === side)
+    const span = (i: LinearItem): P2 => {
+      const k = i.orient === 'h' ? 0 : 1
+      return [Math.min(i.a[k], i.b[k]), Math.max(i.a[k], i.b[k])]
+    }
+    lin.sort((p, q) => p.value - q.value)
+    const rows: P2[][] = []
+    for (const it of lin) {
+      const [lo, hi] = span(it)
+      // The nearest level where it overlaps no other dimension (a chain shares one level).
+      let level = 0
+      for (; level < rows.length; level++) {
+        if (rows[level]!.every(([a, b]) => hi <= a + 1e-6 || lo >= b - 1e-6)) break
+      }
+      if (!rows[level]) rows[level] = []
+      rows[level]!.push([lo, hi])
+      it.level = level
+    }
+    levels[side] = rows.length
+  }
+  return levels
+}
+
+/**
+ * Angles of the leaders to circles: the first preferred angle whose leader keeps clear of the holes it would
+ * cross on its way out, and at least 15° away from another leader to a concentric circle (rule 11).
+ */
+function resolveRadialLeaders(items: Item[], holes: Array<{ c: P2; r: number }>): void {
+  const chosen: Array<{ c: P2; ang: number }> = []
+  const unit = (ang: number): P2 => [Math.cos((ang * Math.PI) / 180), Math.sin((ang * Math.PI) / 180)]
+  for (const it of items) {
+    if (it.kind !== 'leader' || !it.radial) continue
+    const { c, r, prefer } = it.radial
+    const ok = (ang: number) => {
+      const d = unit(ang)
+      for (const h of holes) {
+        const v: P2 = [h.c[0] - c[0], h.c[1] - c[1]]
+        if (Math.hypot(v[0], v[1]) < 1e-6) continue
+        if (v[0] * d[0] + v[1] * d[1] < r - h.r) continue
+        if (Math.abs(v[0] * d[1] - v[1] * d[0]) < h.r * 1.2 + 1) return false
+      }
+      return !chosen.some((x) => Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < 1e-6 && Math.abs(((x.ang - ang + 540) % 360) - 180) < 15)
+    }
+    const ang = prefer.find(ok) ?? prefer[0]!
+    const d = unit(ang)
+    it.dir = d
+    it.anchor = [c[0] + d[0] * r, c[1] + d[1] * r]
+    chosen.push({ c, ang })
   }
 }
 
-function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions, present: Set<ViewId>, covered: Set<number>): ViewPlan {
+function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions, covered: Set<number>, assign: ReturnType<typeof overallAssignment>): ViewPlan {
   const plan: ViewPlan = {
     view,
     items: [],
@@ -177,99 +362,119 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
   const linear = (a: P2, c: P2, orient: 'h' | 'v', side: Side, prefix?: string) => {
     const value = orient === 'h' ? Math.abs(c[0] - a[0]) : Math.abs(c[1] - a[1])
     if (value < 1e-6) return
-    add({ kind: 'linear', a, b: c, orient, side, level: plan.levels[side]++, value, prefix })
+    const dup = plan.items.some(
+      (x) => x.kind === 'linear' && x.orient === orient && near(x.value, value) && near(Math.min(x.a[orient === 'h' ? 0 : 1], x.b[orient === 'h' ? 0 : 1]), Math.min(a[orient === 'h' ? 0 : 1], c[orient === 'h' ? 0 : 1])),
+    )
+    if (dup) return
+    add({ kind: 'linear', a, b: c, orient, side, level: 0, value, prefix })
+  }
+  /** Linear dimension between two coordinates along u (orient h) or v (orient v), from the outline. */
+  const outlineDim = (orient: 'h' | 'v', c1: number, c2: number, side: Side) => {
+    const i = orient === 'h' ? 0 : 1
+    linear(outlineAt(view, i, Math.min(c1, c2), side), outlineAt(view, i, Math.max(c1, c2), side), orient, side)
   }
 
   if (opt.dimensions) {
-    // Overall size.
-    const assign = overallAssignment(present)
     for (const axis of [0, 1, 2] as const) {
       const as = assign[axis]
       if (!as || as.view !== view.id || covered.has(axis)) continue
       const lo = geom.bbox[0][axis]
       const hi = geom.bbox[1][axis]
       if (hi - lo < 1e-6) continue
-      if (as.orient === 'h') {
-        const u1 = lo * view.H[axis]
-        const u2 = hi * view.H[axis]
-        linear([Math.min(u1, u2), vmin], [Math.max(u1, u2), vmin], 'h', as.side)
-      } else {
-        const v1 = lo * view.V[axis]
-        const v2 = hi * view.V[axis]
-        linear([umin, Math.min(v1, v2)], [umin, Math.max(v1, v2)], 'v', as.side)
+      if (as.orient === 'h') outlineDim('h', lo * view.H[axis], hi * view.H[axis], 'bottom')
+      else outlineDim('v', lo * view.V[axis], hi * view.V[axis], 'left')
+    }
+  }
+
+  // Holes seen as circles: one callout per group of equal holes, positions once for all of them.
+  const holeCircles: Array<{ c: P2; r: number }> = []
+  const groups = new Map<string, { a: Hole; centers: P2[]; count: number; pattern?: Hole['pattern'] }>()
+  for (const a of geom.annotations) {
+    if (a.kind !== 'hole') continue
+    if (seenEndOn(a.axis, b)) {
+      const cs = a.centers.map((p) => toView(p, b))
+      cs.forEach((c) => holeCircles.push({ c, r: a.diameter / 2 }))
+      if (opt.centerLines) cs.forEach((c) => add({ kind: 'center', c, r: a.diameter / 2 }))
+      if (!visibleEndOn(a, b)) continue
+      const key = holeKey(a) + (a.pattern ? `@${a.featureId}` : '')
+      const g = groups.get(key)
+      if (g) {
+        g.centers.push(...cs)
+        g.count += a.count
+      } else groups.set(key, { a, centers: [...cs], count: a.count, pattern: a.pattern })
+    } else if (inViewPlane(a.axis, b) && opt.centerLines) {
+      // Hole seen from the side: its axis.
+      const k = axisIndex(a.axis)
+      const seen = new Set<string>()
+      for (const p of a.centers) {
+        let len = a.span ?? a.depth ?? 0
+        if (!a.span && (a.through || !a.depth)) {
+          if (k !== null) len = Math.abs((a.axis[k]! > 0 ? geom.bbox[1][k] : geom.bbox[0][k]) - p[k]!)
+          else len = Math.max(...[0, 1, 2].map((i) => extentOf(geom, i as 0 | 1 | 2)))
+        }
+        const p0 = toView(p, b)
+        const p1 = toView([p[0] + a.axis[0] * len, p[1] + a.axis[1] * len, p[2] + a.axis[2] * len], b)
+        const key = `${p0.map((x) => x.toFixed(2))}|${p1.map((x) => x.toFixed(2))}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        add({ kind: 'axis', a: p0, b: p1 })
+      }
+    }
+  }
+  if (opt.dimensions) {
+    const k = Math.SQRT1_2
+    const positions: P2[] = []
+    for (const g of groups.values()) {
+      // Callout on the upper-right hole of the group, leader pointing at its centre (rule 11).
+      const top = g.centers.reduce((m, c) => (c[0] + c[1] > m[0] + m[1] ? c : m), g.centers[0]!)
+      const r = g.a.diameter / 2
+      add({ kind: 'leader', anchor: [top[0] + r * k, top[1] + r * k], dir: [k, k], lines: withCount(g.a.lines, g.count), end: 'arrow' })
+      if (g.pattern) {
+        const pc = toView(g.pattern.center, b)
+        if (opt.centerLines) add({ kind: 'pitch', c: pc, r: g.pattern.radius })
+        // Pitch circle leader at 120° so it does not run along a bore leader (135°).
+        add({ kind: 'leader', anchor: pc, dir: [0, 1], lines: [`Ø${fmtDim(2 * g.pattern.radius)}`], end: 'arrow', radial: { c: pc, r: g.pattern.radius, prefer: [120, 150, 105, 165, 60] } })
+      } else positions.push(...g.centers)
+    }
+    // Hole positions: parallel dimensions from the left and bottom edges (rule 9), at most 5 per direction.
+    const uniq = (xs: number[]) => [...new Set(xs.map((x) => Math.round(x * 1000) / 1000))].sort((x, y) => x - y)
+    const us = uniq(positions.map((c) => c[0])).filter((u) => u > umin + 1e-3 && u < umax - 1e-3)
+    const vs = uniq(positions.map((c) => c[1])).filter((v) => v > vmin + 1e-3 && v < vmax - 1e-3)
+    if (us.length && us.length <= 5) {
+      const ref = outlineAt(view, 0, umin, 'top')
+      for (const u of us) {
+        const c = positions.find((p) => Math.abs(p[0] - u) < 1e-3)!
+        linear(ref, [u, c[1]], 'h', 'top')
+      }
+    }
+    if (vs.length && vs.length <= 5) {
+      const ref = outlineAt(view, 1, vmin, 'right')
+      for (const v of vs) {
+        const c = positions.find((p) => Math.abs(p[1] - v) < 1e-3)!
+        linear(ref, [c[0], v], 'v', 'right')
       }
     }
   }
 
-  const holeCircles: Array<{ c: P2; r: number }> = []
   for (const a of geom.annotations) {
-    if (a.kind === 'hole') {
-      if (seenEndOn(a.axis, b)) {
-        const cs = a.centers.map((p) => toView(p, b))
-        cs.forEach((c) => holeCircles.push({ c, r: a.diameter / 2 }))
-        if (opt.centerLines) cs.forEach((c) => add({ kind: 'center', c, r: a.diameter / 2 }))
-        if (!opt.dimensions) continue
-        // Callout on the upper-right hole.
-        const top = cs.reduce((m, c) => (c[0] + c[1] > m[0] + m[1] ? c : m), cs[0]!)
-        const k = Math.SQRT1_2
-        add({ kind: 'leader', anchor: [top[0] + (a.diameter / 2) * k, top[1] + (a.diameter / 2) * k], dir: [k, k], lines: a.lines })
-        if (a.pattern) {
-          const pc = toView(a.pattern.center, b)
-          if (opt.centerLines) add({ kind: 'pitch', c: pc, r: a.pattern.radius })
-          add({
-            kind: 'leader',
-            anchor: [pc[0] - a.pattern.radius * k, pc[1] + a.pattern.radius * k],
-            dir: [-k, k],
-            lines: [`Ø${fmtDim(2 * a.pattern.radius)}`],
-          })
-        } else if (a.count <= 12) {
-          // Coordinates of the hole centres from the left and bottom edges of the view.
-          const us = [...new Set(cs.map((c) => Math.round(c[0] * 1000) / 1000))].sort((x, y) => x - y)
-          const vs = [...new Set(cs.map((c) => Math.round(c[1] * 1000) / 1000))].sort((x, y) => x - y)
-          if (us.length <= 5) {
-            for (const u of us) {
-              const c = cs.find((p) => Math.abs(p[0] - u) < 1e-3)!
-              linear([umin, vmax], [u, c[1]], 'h', 'top')
-            }
-          }
-          if (vs.length <= 5) {
-            for (const v of vs) {
-              const c = cs.find((p) => Math.abs(p[1] - v) < 1e-3)!
-              linear([umax, vmin], [c[0], v], 'v', 'right')
-            }
-          }
-        }
-      } else if (inViewPlane(a.axis, b) && opt.centerLines) {
-        // Hole seen from the side: its axis.
-        const k = axisIndex(a.axis)
-        const seen = new Set<string>()
-        for (const p of a.centers) {
-          let len = a.span ?? a.depth ?? 0
-          if (!a.span && (a.through || !a.depth)) {
-            if (k !== null) len = Math.abs((a.axis[k]! > 0 ? geom.bbox[1][k] : geom.bbox[0][k]) - p[k]!)
-            else len = Math.max(...[0, 1, 2].map((i) => extentOf(geom, i as 0 | 1 | 2)))
-          }
-          const p0 = toView(p, b)
-          const p1 = toView([p[0] + a.axis[0] * len, p[1] + a.axis[1] * len, p[2] + a.axis[2] * len], b)
-          const key = `${p0.map((x) => x.toFixed(2))}|${p1.map((x) => x.toFixed(2))}`
-          if (seen.has(key)) continue
-          seen.add(key)
-          add({ kind: 'axis', a: p0, b: p1 })
-        }
-      }
-    } else if (a.kind === 'diameter' && seenEndOn(a.axis, b)) {
+    if (a.kind === 'diameter' && seenEndOn(a.axis, b)) {
       const c = toView(a.center, b)
       const r = a.diameter / 2
       if (holeCircles.some((h) => Math.abs(h.r - r) < 1e-6 && Math.hypot(h.c[0] - c[0], h.c[1] - c[1]) < 1e-6)) continue
-      if (opt.centerLines && !holeCircles.some((h) => Math.hypot(h.c[0] - c[0], h.c[1] - c[1]) < 1e-6)) add({ kind: 'center', c, r })
+      if (opt.centerLines && !holeCircles.some((h) => Math.hypot(h.c[0] - c[0], h.c[1] - c[1]) < 1e-6)) {
+        if (!plan.items.some((x) => x.kind === 'center' && Math.hypot(x.c[0] - c[0], x.c[1] - c[1]) < 1e-6 && x.r >= r)) add({ kind: 'center', c, r })
+      }
       if (!opt.dimensions) continue
       const k = Math.SQRT1_2
-      // Radial leaders: outer diameters at 45°, inner ones (bores) at 135° so both can coexist.
-      const dir: P2 = a.inner ? [-k, k] : [k, k]
-      add({ kind: 'leader', anchor: [c[0] + dir[0] * r, c[1] + dir[1] * r], dir, lines: [`Ø${fmtDim(a.diameter)}`] })
+      // Radial leaders: outer diameters at 30°, inner ones (bores) at 135°, hole callouts at 45°: no two coincide.
+      const prefer = a.inner ? [135, 150, 120, 165, 105] : [30, 45, 60, 15, 75]
+      add({ kind: 'leader', anchor: c, dir: [k, k], lines: [`Ø${fmtDim(a.diameter)}`], end: 'arrow', radial: { c, r, prefer } })
     } else if (a.kind === 'revolved' && inViewPlane(a.axis, b)) {
-      // Dimensions in a single view (front, else side, else top); the axis line in every view.
-      const dimView = (['front', 'side', 'top'] as ViewId[]).find((id) => present.has(id) && inViewPlane(a.axis, { N: viewNormal(geom, id) }))
+      // Dimensions in a single view (the first one, in dimension order, with the axis in its plane).
+      const dimView = DIM_ORDER.find((id) => {
+        const v = geom.views.find((x) => x.id === id)
+        return v && inViewPlane(a.axis, v)
+      })
       const lo = a.breaks[0] ?? Math.min(...a.steps.map((s) => s.from))
       const hi = a.breaks[a.breaks.length - 1] ?? Math.max(...a.steps.map((s) => s.to))
       const at = (t: number, r: number): V3 => [
@@ -283,48 +488,173 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
         const m = (s.from + s.to) / 2
         add({ kind: 'inline', a: toView(at(m, s.diameter / 2), b), b: toView(at(m, -s.diameter / 2), b), text: `Ø${fmtDim(s.diameter)}` })
       }
-      // Axial chain of lengths on the side of the view where the axis runs.
+      // Axial lengths: an open chain plus the overall length (rule 9).
       const horizontal = Math.abs(dot3(a.axis, view.H)) > 0.999
       const side: Side = horizontal ? 'bottom' : 'right'
-      const radiusAt = (t: number) =>
-        Math.max(0, ...a.steps.filter((s) => s.from - 1e-6 <= t && t <= s.to + 1e-6).map((s) => s.diameter / 2))
       const pts = a.breaks.length >= 2 && a.breaks.length <= 9 ? a.breaks : [lo, hi]
-      const outer = (t: number) => toView(at(t, horizontal ? -radiusAt(t) : radiusAt(t)), b)
-      const linearAlong = (t0: number, t1: number) => {
-        const p0 = outer(t0)
-        const p1 = outer(t1)
-        if (horizontal) linear([p0[0], p0[1]], [p1[0], p1[1]], 'h', side)
-        else linear([p0[0], p0[1]], [p1[0], p1[1]], 'v', side)
-      }
-      if (pts.length > 2) for (let i = 0; i + 1 < pts.length; i++) linearAlong(pts[i]!, pts[i + 1]!)
-      linearAlong(lo, hi)
+      const coord = (t: number) => toView(at(t, 0), b)[horizontal ? 0 : 1]
+      // Every segment of the chain but the last one, then the overall length.
+      for (let i = 0; i + 2 < pts.length; i++) outlineDim(horizontal ? 'h' : 'v', coord(pts[i]!), coord(pts[i + 1]!), side)
+      outlineDim(horizontal ? 'h' : 'v', coord(lo), coord(hi), side)
+    } else if (a.kind === 'groove' && inViewPlane(a.axis, b) && opt.dimensions) {
+      const dimView = DIM_ORDER.find((id) => {
+        const v = geom.views.find((x) => x.id === id)
+        return v && inViewPlane(a.axis, v)
+      })
+      if (dimView !== view.id) continue
+      // Position of the groove from the nearer end of the part, on the side opposite to the length chain.
+      const horizontal = Math.abs(dot3(a.axis, view.H)) > 0.999
+      const rev = geom.annotations.find((x) => x.kind === 'revolved' && Math.abs(Math.abs(dot3(x.axis, a.axis)) - 1) < 1e-6)
+      if (!rev || rev.kind !== 'revolved' || !rev.breaks.length) continue
+      const e0 = rev.breaks[0]!
+      const e1 = rev.breaks[rev.breaks.length - 1]!
+      const pt = (t: number): V3 => [a.origin[0] + a.axis[0] * t, a.origin[1] + a.axis[1] * t, a.origin[2] + a.axis[2] * t]
+      const coord = (t: number) => toView(pt(t), b)[horizontal ? 0 : 1]
+      const nearEnd = Math.abs(a.from - e0) <= Math.abs(e1 - a.to) ? e0 : e1
+      const wall = nearEnd === e0 ? a.from : a.to
+      const side: Side = horizontal ? 'top' : 'left'
+      outlineDim(horizontal ? 'h' : 'v', coord(nearEnd), coord(wall), side)
     }
   }
 
+  resolveRadialLeaders(plan.items, holeCircles)
+  plan.levels = assignLevels(plan.items)
   // Space needed around the view (paper mm) for the dimension levels and leaders.
   for (const s of ['bottom', 'top', 'left', 'right'] as Side[]) {
-    if (plan.levels[s] > 0) plan.reserve[s] = FIRST + LEVEL * (plan.levels[s] - 1) + 6
+    if (plan.levels[s] > 0) plan.reserve[s] = FIRST + LEVEL * (plan.levels[s] - 1) + TEXT_H + TEXT_GAP + 2
   }
   for (const it of plan.items) {
     if (it.kind !== 'leader') continue
-    const w = Math.max(...it.lines.map((l) => textWidth(l, 3.5)))
-    if (it.dir[0] > 0) plan.reserve.right = Math.max(plan.reserve.right, Math.min(w, 15))
-    else plan.reserve.left = Math.max(plan.reserve.left, Math.min(w, 15))
+    const w = Math.max(...it.lines.map((l) => textWidth(l, TEXT_H)))
+    if (it.dir[0] > 0) plan.reserve.right = Math.max(plan.reserve.right, w + 4)
+    else plan.reserve.left = Math.max(plan.reserve.left, w + 4)
     plan.reserve.top = Math.max(plan.reserve.top, 9 + 4.5 * it.lines.length)
   }
   return plan
 }
 
 // ---------------------------------------------------------------------------
+// Detail views (scale dependent)
+// ---------------------------------------------------------------------------
+
+/** Largest radius of a detail circle on paper (mm). */
+const DETAIL_MAX_R = 30
+
+/**
+ * Detail views for features unreadable at the sheet scale (at most two, only when they add information):
+ *  - bends of sheet-metal profiles thinner than 1 mm on paper: thickness and inner radius;
+ *  - grooves of turned parts narrower than 3 mm on paper: width and bottom diameter.
+ * The detail scale is the smallest standard scale (ISO 5455) that makes the feature readable.
+ */
+function planDetails(geom: DrawingGeometry, opt: DrawingOptions, s: number, used: Set<string>): DetailPlan[] {
+  if (!opt.autoViews || geom.isAssembly) return []
+  const out: DetailPlan[] = []
+  const nextLabel = () => {
+    for (let c = 66; c < 91; c++) {
+      const l = String.fromCharCode(c)
+      if (!used.has(l) && !out.some((d) => d.label === l)) return l
+    }
+    return 'Z'
+  }
+  const enlarged = (need: (ds: number) => boolean) => [...STANDARD_SCALES].reverse().find((ds) => ds >= 2 * s - 1e-9 && need(ds)) ?? null
+  const principal = DIM_ORDER.map((id) => geom.views.find((v) => v.id === id)).filter((v): v is ViewGeometry => !!v)
+
+  const bend = geom.annotations.find((a) => a.kind === 'bend')
+  if (bend && bend.kind === 'bend' && bend.thickness * s < 1) {
+    const parent = principal.find((v) => seenEndOn(bend.axis, v))
+    const ro = bend.inner + bend.thickness
+    const rr = Math.max(1.6 * ro, ro + 2.5 * bend.thickness)
+    const ds = enlarged((x) => bend.thickness * x >= 4 && (ro + bend.thickness) * x <= DETAIL_MAX_R) ?? enlarged((x) => bend.thickness * x >= 2.5)
+    if (parent && ds) {
+      const c = toView(bend.center, parent)
+      const u0 = toView(bend.from, parent)
+      const u1 = toView(bend.to, parent)
+      const radius = Math.max(Math.min(rr, DETAIL_MAX_R / ds), ro + 0.5 * bend.thickness)
+      const items: Item[] = []
+      // Inner radius from the centre, arrow on the arc, along the bisector of the bend.
+      const bl = Math.hypot(u0[0] + u1[0], u0[1] + u1[1]) || 1
+      const bis: P2 = [(u0[0] + u1[0]) / bl, (u0[1] + u1[1]) / bl]
+      items.push({ kind: 'radius', c, p: [c[0] + bis[0] * bend.inner, c[1] + bis[1] * bend.inner], text: `R${fmtDim(bend.inner)}` })
+      // Thickness across the straight wall that starts at one end of the bend.
+      let tau: P2 = [-u0[1], u0[0]]
+      if (tau[0] * u1[0] + tau[1] * u1[1] > 0) tau = [-tau[0], -tau[1]]
+      const d = Math.max(0.35 * radius, 0.5 * bend.thickness)
+      const a: P2 = [c[0] + u0[0] * bend.inner + tau[0] * d, c[1] + u0[1] * bend.inner + tau[1] * d]
+      const e: P2 = [c[0] + u0[0] * ro + tau[0] * d, c[1] + u0[1] * ro + tau[1] * d]
+      items.push({ kind: 'aligned', a, b: e, normal: tau, offset: 0, text: fmtDim(bend.thickness) })
+      out.push({ label: nextLabel(), parent, center: c, radius, scale: ds, items })
+    }
+  }
+
+  for (const g of geom.annotations) {
+    if (out.length >= 2) break
+    if (g.kind !== 'groove' || (g.to - g.from) * s >= 3) continue
+    const parent = principal.find((v) => inViewPlane(g.axis, v))
+    const w = g.to - g.from
+    const depth = (g.outer - g.diameter) / 2
+    const rr = Math.max(2.2 * w, 3 * depth, 1.2 * w + depth)
+    const ds = enlarged((x) => w * x >= 5 && rr * x <= DETAIL_MAX_R) ?? enlarged((x) => w * x >= 3)
+    if (!parent || !ds) continue
+    const at = (t: number, r: number): V3 => [
+      g.origin[0] + g.axis[0] * t + g.radial[0] * r,
+      g.origin[1] + g.axis[1] * t + g.radial[1] * r,
+      g.origin[2] + g.axis[2] * t + g.radial[2] * r,
+    ]
+    // The side of the axis that faces up or right in the view.
+    const ro = g.outer / 2
+    const up = dot3(g.radial, parent.V) + dot3(g.radial, parent.H) >= 0 ? 1 : -1
+    const c = toView(at((g.from + g.to) / 2, up * ro), parent)
+    const radius = Math.min(rr, DETAIL_MAX_R / ds)
+    const radialView: P2 = [dot3(g.radial, parent.H) * up, dot3(g.radial, parent.V) * up]
+    const items: Item[] = [
+      { kind: 'aligned', a: toView(at(g.from, up * ro), parent), b: toView(at(g.to, up * ro), parent), normal: radialView, offset: 6, text: fmtDim(w) },
+      {
+        kind: 'leader',
+        anchor: toView(at((g.from + g.to) / 2, up * (g.diameter / 2)), parent),
+        // Steep (70° to the axis) so that it leaves the groove through its opening.
+        dir: ((): P2 => {
+          const ax: P2 = [dot3(g.axis, parent.H), dot3(g.axis, parent.V)]
+          const d: P2 = [radialView[0] * 0.94 + ax[0] * 0.34, radialView[1] * 0.94 + ax[1] * 0.34]
+          const l = Math.hypot(d[0], d[1]) || 1
+          return [d[0] / l, d[1] / l]
+        })(),
+        lines: [`Ø${fmtDim(g.diameter)}`],
+        end: 'arrow',
+      },
+    ]
+    out.push({ label: nextLabel(), parent, center: c, radius, scale: ds, items })
+  }
+  return out
+}
+
+const detailSize = (d: DetailPlan) => {
+  const r = d.radius * d.scale
+  return { w: 2 * r + 24, h: 2 * r + 16 }
+}
+
+// ---------------------------------------------------------------------------
 // Format, scale and placement
 // ---------------------------------------------------------------------------
+
+interface Rect {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
 
 interface Placement {
   format: SheetFormat
   W: number
   H: number
   scale: number
+  /** Sheet position of the view origin (projection of the model origin) of each principal view. */
   origin: Map<ViewId, P2>
+  /** Scale of the isometric view (smaller than the sheet scale when it only fits that way). */
+  isoScale: number
+  details: DetailPlan[]
+  /** Sheet position of the parent-view origin as drawn in each detail view. */
+  detailOrigin: Map<string, P2>
   fits: boolean
   bandH: number
 }
@@ -348,8 +678,9 @@ function sheetBand(notes: string[], bomCount: number, W: number): number {
 }
 
 /**
- * Grid of the views: every column (row) is as wide (high) as its widest (highest) view plus the largest margins
- * needed on each side. Views of a column share their centre so the projections stay aligned.
+ * Grid of the orthographic views (main, top and side): every column (row) is as wide (high) as its widest
+ * (highest) view plus the largest margins needed on each side. Views of a column share their centre so the
+ * projections stay aligned. The isometric and detail views go into the free space left (see arrange).
  */
 function gridSize(plans: ViewPlan[], s: number, projection: DrawingOptions['projection']) {
   const geoW = [0, 0]
@@ -359,6 +690,7 @@ function gridSize(plans: ViewPlan[], s: number, projection: DrawingOptions['proj
   const bottom = [0, 0]
   const top = [0, 0]
   for (const p of plans) {
+    if (p.view.id === 'iso') continue
     const { col, row } = viewCell(p.view.id, projection)
     geoW[col] = Math.max(geoW[col]!, s * (p.view.max[0] - p.view.min[0]))
     geoH[row] = Math.max(geoH[row]!, s * (p.view.max[1] - p.view.min[1]))
@@ -384,19 +716,149 @@ function gridSize(plans: ViewPlan[], s: number, projection: DrawingOptions['proj
   }
 }
 
-function place(plans: ViewPlan[], opt: DrawingOptions, notes: string[], bomCount: number, maxDim: number): Placement {
+interface Arrangement {
+  origin: Map<ViewId, P2>
+  isoScale: number
+  details: DetailPlan[]
+  detailOrigin: Map<string, P2>
+  /** Everything placed fits the area (false only when no scale fits and the last one is forced). */
+  ok: boolean
+}
+
+const fitsIn = (w: number, h: number, r: Rect) => w <= r.x1 - r.x0 + 1e-6 && h <= r.y1 - r.y0 + 1e-6
+
+/** Splits a free rectangle after placing a w x h box at its top-left corner: the rest below and the rest to the right. */
+function splitFree(r: Rect, w: number, h: number): Rect[] {
+  const out: Rect[] = []
+  if (r.y1 - h - GAP - r.y0 > 5) out.push({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 - h - GAP })
+  if (r.x1 - (r.x0 + w + GAP) > 5) out.push({ x0: r.x0 + w + GAP, y0: r.y1 - h, x1: r.x1, y1: r.y1 })
+  return out
+}
+
+/**
+ * Places the views in an area: the orthographic grid at the top left, then the isometric view (at the sheet scale
+ * or up to two standard scales smaller) and the detail views in the free rectangles beside and below it; the
+ * whole composition is finally centred. Null when the grid, the isometric view or the details do not fit.
+ */
+function arrange(plans: ViewPlan[], s: number, opt: DrawingOptions, area: Rect, details: DetailPlan[], force: boolean): Arrangement | null {
+  const g = gridSize(plans, s, opt.projection)
+  const areaW = area.x1 - area.x0
+  const areaH = area.y1 - area.y0
+  if (!force && (g.width > areaW + 1e-6 || g.height > areaH + 1e-6)) return null
+  const x0 = area.x0
+  const yTop = area.y1
+  const cols = g.colW.filter((w) => w > 0).length
+  const origin = new Map<ViewId, P2>()
+  const boxes: Rect[] = []
+  for (const p of plans) {
+    if (p.view.id === 'iso') continue
+    const { col, row } = viewCell(p.view.id, opt.projection)
+    const colX = x0 + (col === 0 ? 0 : g.colW[0]! > 0 ? g.colW[0]! + (cols > 1 ? GAP : 0) : 0)
+    const rowY = yTop - (row === 0 ? 0 : g.rowH[0]! > 0 ? g.rowH[0]! + GAP : 0)
+    const cx = colX + g.left[col]! + g.geoW[col]! / 2
+    const cy = rowY - g.top[row]! - g.geoH[row]! / 2
+    const uc = (p.view.min[0] + p.view.max[0]) / 2
+    const vc = (p.view.min[1] + p.view.max[1]) / 2
+    origin.set(p.view.id, [cx - s * uc, cy - s * vc])
+    boxes.push({ x0: colX, x1: colX + g.colW[col]!, y0: rowY - g.rowH[row]!, y1: rowY })
+  }
+  // Free space: right of the main column (below / above the side view), and right of the whole grid.
+  const col1 = x0 + g.colW[0]! + (g.colW[0]! > 0 ? GAP : 0)
+  const side = plans.find((p) => p.view.id === 'side')
+  const sideBox = side ? boxes[plans.filter((p) => p.view.id !== 'iso').indexOf(side)] : undefined
+  let free: Rect[] = []
+  if (sideBox) {
+    const below = { x0: col1, y0: area.y0, x1: area.x1, y1: sideBox.y0 - GAP }
+    const above = { x0: col1, y0: sideBox.y1 + GAP, x1: area.x1, y1: area.y1 }
+    const right = { x0: sideBox.x1 + GAP, y0: area.y0, x1: area.x1, y1: area.y1 }
+    free = opt.projection === 'first' ? [below, above, right] : [above, below, right]
+  } else free = [{ x0: col1, y0: area.y0, x1: area.x1, y1: area.y1 }]
+  // Below the main column when there is no view there.
+  const bottomOfGrid = yTop - g.height - GAP
+  if (bottomOfGrid - area.y0 > 20) free.push({ x0: area.x0, y0: area.y0, x1: col1 - GAP, y1: bottomOfGrid })
+  free = free.filter((r) => r.x1 - r.x0 > 5 && r.y1 - r.y0 > 5)
+
+  let ok = true
+  const placed: Array<{ r: Rect; what: 'iso' | DetailPlan }> = []
+  const take = (w: number, h: number): Rect | null => {
+    const i = free.findIndex((r) => fitsIn(w, h, r))
+    if (i < 0) return null
+    const r = free[i]!
+    const box = { x0: r.x0, y0: r.y1 - h, x1: r.x0 + w, y1: r.y1 }
+    free.splice(i, 1, ...splitFree(r, w, h))
+    return box
+  }
+  let isoScale = s
+  const iso = plans.find((p) => p.view.id === 'iso')
+  if (iso) {
+    const candidates = STANDARD_SCALES.filter((x) => x <= s + 1e-9 && x >= s / 5 - 1e-9).slice(0, 3)
+    let box: Rect | null = null
+    for (const si of candidates) {
+      const w = si * (iso.view.max[0] - iso.view.min[0]) + 8
+      const h = si * (iso.view.max[1] - iso.view.min[1]) + 8 + (si < s - 1e-9 ? 6 : 0)
+      box = take(w, h)
+      if (box) {
+        isoScale = si
+        break
+      }
+    }
+    if (!box) {
+      if (!force) return null
+      ok = false
+      box = { x0: col1, y0: area.y0, x1: col1 + s * (iso.view.max[0] - iso.view.min[0]) + 8, y1: area.y0 + s * (iso.view.max[1] - iso.view.min[1]) + 8 }
+    }
+    placed.push({ r: box, what: 'iso' })
+  }
+  const kept: DetailPlan[] = []
+  for (const d of details) {
+    const size = detailSize(d)
+    const box = take(size.w, size.h)
+    // A detail that does not fit asks for a larger sheet; when the sheet is forced it is left out.
+    if (!box) {
+      if (!force) return null
+      continue
+    }
+    kept.push(d)
+    placed.push({ r: box, what: d })
+  }
+  // Centre the whole composition in the area.
+  const all = [...boxes, ...placed.map((p) => p.r)]
+  const bx0 = Math.min(...all.map((b) => b.x0))
+  const bx1 = Math.max(...all.map((b) => b.x1))
+  const by0 = Math.min(...all.map((b) => b.y0))
+  const by1 = Math.max(...all.map((b) => b.y1))
+  const dx = Math.max(0, (areaW - (bx1 - bx0)) / 2) + (area.x0 - bx0)
+  const dy = Math.min(0, -Math.max(0, (areaH - (by1 - by0)) / 2)) + (area.y1 - by1)
+  for (const [id, o] of origin) origin.set(id, [o[0] + dx, o[1] + dy])
+  const detailOrigin = new Map<string, P2>()
+  for (const p of placed) {
+    const cx = (p.r.x0 + p.r.x1) / 2 + dx
+    if (p.what === 'iso') {
+      const v = iso!.view
+      const cy = p.r.y1 - 4 - (isoScale * (v.max[1] - v.min[1])) / 2 + dy
+      origin.set('iso', [cx - isoScale * ((v.min[0] + v.max[0]) / 2), cy - isoScale * ((v.min[1] + v.max[1]) / 2)])
+    } else {
+      const d = p.what
+      const cy = p.r.y1 - 10 - d.radius * d.scale + dy
+      detailOrigin.set(d.label, [cx - d.scale * d.center[0], cy - d.scale * d.center[1]])
+    }
+  }
+  return { origin, isoScale, details: kept, detailOrigin, ok }
+}
+
+function place(plans: ViewPlan[], geom: DrawingGeometry, opt: DrawingOptions, notes: string[], maxDim: number, usedLabels: Set<string>): Placement {
   const formats = opt.format === 'auto' ? SHEET_FORMATS : [opt.format]
   const autoScales = STANDARD_SCALES.filter((s) => s <= (maxDim < 15 ? 10 : 5))
   const scales = opt.scale === 'auto' ? autoScales : [opt.scale]
-  const fitFor = (f: SheetFormat) => {
+  const bomCount = geom.bom.length
+  const areaOf = (f: SheetFormat): Rect => {
     const { w: W, h: H } = SHEET_SIZES[f]
     const band = sheetBand(notes, bomCount, W)
-    const areaW = W - FRAME.left - FRAME.right - 8
-    const areaH = H - FRAME.top - FRAME.bottom - band - 8
-    for (const s of scales) {
-      const g = gridSize(plans, s, opt.projection)
-      if (g.width <= areaW && g.height <= areaH) return { s, fill: (g.width * g.height) / (areaW * areaH) }
-    }
+    return { x0: FRAME.left + 4, x1: W - FRAME.right - 4, y0: FRAME.bottom + band + 4, y1: H - FRAME.top - 4 }
+  }
+  const fitFor = (f: SheetFormat) => {
+    const area = areaOf(f)
+    for (const s of scales) if (arrange(plans, s, opt, area, planDetails(geom, opt, s, usedLabels), false)) return { s }
     return null
   }
   const results = formats.map((f) => ({ f, r: fitFor(f) }))
@@ -425,40 +887,57 @@ function place(plans: ViewPlan[], opt: DrawingOptions, notes: string[], bomCount
   const fits = !!results.find((x) => x.f === chosen)?.r
   const { w: W, h: H } = SHEET_SIZES[chosen]
   const bandH = sheetBand(notes, bomCount, W)
-  const g = gridSize(plans, scale, opt.projection)
-  const areaX0 = FRAME.left + 4
-  const areaX1 = W - FRAME.right - 4
-  const areaY0 = FRAME.bottom + bandH + 4
-  const areaY1 = H - FRAME.top - 4
-  const x0 = areaX0 + Math.max(0, (areaX1 - areaX0 - g.width) / 2)
-  const yTop = areaY1 - Math.max(0, (areaY1 - areaY0 - g.height) / 2)
-  const cols = g.colW.filter((w) => w > 0).length
-  const origin = new Map<ViewId, P2>()
-  for (const p of plans) {
-    const { col, row } = viewCell(p.view.id, opt.projection)
-    const colX = x0 + (col === 0 ? 0 : g.colW[0]! > 0 ? g.colW[0]! + (cols > 1 ? GAP : 0) : 0)
-    const rowY = yTop - (row === 0 ? 0 : g.rowH[0]! > 0 ? g.rowH[0]! + GAP : 0)
-    const cx = colX + g.left[col]! + g.geoW[col]! / 2
-    const cy = rowY - g.top[row]! - g.geoH[row]! / 2
-    const uc = (p.view.min[0] + p.view.max[0]) / 2
-    const vc = (p.view.min[1] + p.view.max[1]) / 2
-    origin.set(p.view.id, [cx - scale * uc, cy - scale * vc])
-  }
-  return { format: chosen, W, H, scale, origin, fits, bandH }
+  const area = areaOf(chosen)
+  const details = planDetails(geom, opt, scale, usedLabels)
+  const arr = arrange(plans, scale, opt, area, details, false) ?? arrange(plans, scale, opt, area, details, true)!
+  return { format: chosen, W, H, scale, origin: arr.origin, isoScale: arr.isoScale, details: arr.details, detailOrigin: arr.detailOrigin, fits: fits && arr.ok, bandH }
 }
 
 // ---------------------------------------------------------------------------
-// SVG writer (sheet coordinates, y up)
+// SVG writer (sheet coordinates, y up) and collision registry
 // ---------------------------------------------------------------------------
+
+type Box = { x0: number; y0: number; x1: number; y1: number }
+type Seg = [number, number, number, number]
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+
+/** True when the segment crosses the box (Liang-Barsky clipping). */
+function segHitsBox(s: Seg, b: Box): boolean {
+  let t0 = 0
+  let t1 = 1
+  const dx = s[2] - s[0]
+  const dy = s[3] - s[1]
+  const tests: Array<[number, number]> = [
+    [-dx, s[0] - b.x0],
+    [dx, b.x1 - s[0]],
+    [-dy, s[1] - b.y0],
+    [dy, b.y1 - s[1]],
+  ]
+  for (const [p, q] of tests) {
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return false
+    } else {
+      const t = q / p
+      if (p < 0) t0 = Math.max(t0, t)
+      else t1 = Math.min(t1, t)
+      if (t0 > t1) return false
+    }
+  }
+  return true
+}
 
 class SvgSheet {
   readonly out: string[] = []
+  /** Lines and value boxes already drawn (sheet mm): values must not be crossed by lines nor overlap (rule 5). */
+  readonly segs: Seg[] = []
+  readonly boxes: Box[] = []
   constructor(readonly W: number, readonly H: number) {}
   Y(y: number) {
     return this.H - y
   }
-  line(x1: number, y1: number, x2: number, y2: number, cls: string) {
+  line(x1: number, y1: number, x2: number, y2: number, cls: string, register = true) {
     this.out.push(`<line class="${cls}" x1="${r2(x1)}" y1="${r2(this.Y(y1))}" x2="${r2(x2)}" y2="${r2(this.Y(y2))}"/>`)
+    if (register) this.segs.push([x1, y1, x2, y2])
   }
   rect(x0: number, y0: number, x1: number, y1: number, cls: string) {
     this.out.push(`<rect class="${cls}" x="${r2(x0)}" y="${r2(this.Y(y1))}" width="${r2(x1 - x0)}" height="${r2(y1 - y0)}"/>`)
@@ -466,14 +945,15 @@ class SvgSheet {
   circle(cx: number, cy: number, r: number, cls: string) {
     this.out.push(`<circle class="${cls}" cx="${r2(cx)}" cy="${r2(this.Y(cy))}" r="${r2(r)}"/>`)
   }
+  dot(cx: number, cy: number) {
+    this.out.push(`<circle class="arrow" cx="${r2(cx)}" cy="${r2(this.Y(cy))}" r="0.5"/>`)
+  }
+  /** Rule 3: filled arrowhead, tip on the line end, pointing along dir (unit vector). */
   arrow(tip: P2, dir: P2) {
-    // Filled arrowhead: tip on the line end, pointing along dir (unit vector).
-    const L = 3
-    const w = 0.55
-    const bx = tip[0] - dir[0] * L
-    const by = tip[1] - dir[1] * L
-    const px = -dir[1] * w
-    const py = dir[0] * w
+    const bx = tip[0] - dir[0] * ARROW_L
+    const by = tip[1] - dir[1] * ARROW_L
+    const px = -dir[1] * ARROW_W
+    const py = dir[0] * ARROW_W
     this.out.push(
       `<path class="arrow" d="M${r2(tip[0])} ${r2(this.Y(tip[1]))}L${r2(bx + px)} ${r2(this.Y(by + py))}L${r2(bx - px)} ${r2(this.Y(by - py))}Z"/>`,
     )
@@ -488,62 +968,172 @@ class SvgSheet {
   raw(s: string) {
     this.out.push(s)
   }
+  /** True when a value box is free: no registered line crosses it and no other value overlaps it. */
+  /** Areas of the views (geometry): texts of one view stay out of the others. */
+  readonly views: Array<{ id: string; box: Box }> = []
+  /** View whose items are being drawn (its own area is not an obstacle for them). */
+  current = ''
+  free(b: Box, ignore: Seg[] = []): boolean {
+    if (this.boxes.some((o) => overlaps(o, b))) return false
+    if (this.views.some((v) => v.id !== this.current && overlaps(v.box, b))) return false
+    return !this.segs.some((s) => !ignore.includes(s) && segHitsBox(s, b))
+  }
 }
 
-function drawLinear(svg: SvgSheet, it: LinearItem, S: (p: P2) => P2, box: { x0: number; y0: number; x1: number; y1: number }) {
+/**
+ * Places a value parallel to a dimension line from p to q (sheet mm), above it (method 1), trying the centre first,
+ * then positions along the line and finally beyond its ends (rules 4 to 6). Returns the box used.
+ */
+function placeValue(svg: SvgSheet, p: P2, q: P2, text: string, own: Seg[]): void {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+  if (len < 1e-9) return
+  let d: P2 = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
+  // Readable from the bottom or the right: the text direction points right, or up for vertical lines.
+  if (d[0] < -1e-9 || (Math.abs(d[0]) <= 1e-9 && d[1] < 0)) d = [-d[0], -d[1]]
+  const a = p[0] * d[0] + p[1] * d[1] <= q[0] * d[0] + q[1] * d[1] ? p : q
+  const nrm: P2 = [-d[1], d[0]]
+  const w = textWidth(text, TEXT_H)
+  const ang = (Math.atan2(d[1], d[0]) * 180) / Math.PI
+  const boxAt = (t: number): Box => {
+    const cx = a[0] + d[0] * t + nrm[0] * (TEXT_GAP + TEXT_H / 2)
+    const cy = a[1] + d[1] * t + nrm[1] * (TEXT_GAP + TEXT_H / 2)
+    const hw = (Math.abs(d[0]) * w + Math.abs(nrm[0]) * TEXT_H) / 2 + 0.3
+    const hh = (Math.abs(d[1]) * w + Math.abs(nrm[1]) * TEXT_H) / 2 + 0.3
+    return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh }
+  }
+  const inside = len >= w + 2 * ARROW_L + 2
+  const tries: number[] = []
+  if (inside) {
+    tries.push(len / 2)
+    for (let k = 1; k <= 6; k++) {
+      const off = (k * (w / 2 + 1)) / 2
+      if (len / 2 + off + w / 2 <= len - 1) tries.push(len / 2 + off)
+      if (len / 2 - off - w / 2 >= 1) tries.push(len / 2 - off)
+    }
+  }
+  // Beyond the far end (to the right / top), then before the start.
+  tries.push(len + ARROW_L + 1 + w / 2, -(ARROW_L + 1 + w / 2), len + ARROW_L + 6 + w / 2)
+  let t = tries.find((x) => svg.free(boxAt(x), own)) ?? tries[0]!
+  if (!inside && !svg.free(boxAt(t), own)) t = tries[0]!
+  const cx = a[0] + d[0] * t + nrm[0] * TEXT_GAP
+  const cy = a[1] + d[1] * t + nrm[1] * TEXT_GAP
+  // Outside the line: extend the dimension line under the value.
+  if (t > len || t < 0) {
+    const e0 = t > len ? len : t - w / 2 - 0.5
+    const e1 = t > len ? t + w / 2 + 0.5 : 0
+    svg.line(a[0] + d[0] * e0, a[1] + d[1] * e0, a[0] + d[0] * e1, a[1] + d[1] * e1, 'thin')
+  }
+  svg.boxes.push(boxAt(t))
+  svg.text(cx, cy, text, TEXT_H, { anchor: 'middle', rotate: -ang })
+}
+
+/** Dimension line between two sheet points with arrows inside, or outside when there is no room (rule 6). */
+function dimLine(svg: SvgSheet, p: P2, q: P2): Seg {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+  const d: P2 = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
+  const seg: Seg = [p[0], p[1], q[0], q[1]]
+  svg.line(p[0], p[1], q[0], q[1], 'thin')
+  if (len >= 2 * ARROW_L + 1.5) {
+    svg.arrow(p, [-d[0], -d[1]])
+    svg.arrow(q, d)
+  } else {
+    svg.line(p[0] - d[0] * (ARROW_L + 2), p[1] - d[1] * (ARROW_L + 2), p[0], p[1], 'thin')
+    svg.line(q[0], q[1], q[0] + d[0] * (ARROW_L + 2), q[1] + d[1] * (ARROW_L + 2), 'thin')
+    svg.arrow(p, d)
+    svg.arrow(q, [-d[0], -d[1]])
+  }
+  return seg
+}
+
+interface PendingValue {
+  p: P2
+  q: P2
+  text: string
+  own: Seg[]
+}
+
+/** Lines of a linear dimension (extension lines from the outline, dimension line); the value is placed later. */
+function drawLinear(svg: SvgSheet, it: LinearItem, S: (p: P2) => P2, box: Box): PendingValue {
   const a = S(it.a)
   const b = S(it.b)
   const off = FIRST + LEVEL * it.level
   const text = `${it.prefix ?? ''}${fmtDim(it.value)}`
+  const own: Seg[] = []
   if (it.orient === 'h') {
     const y = it.side === 'bottom' ? box.y0 - off : box.y1 + off
-    const dirExt = it.side === 'bottom' ? -1 : 1
-    for (const p of [a, b]) svg.line(p[0], p[1] + dirExt * 1, p[0], y + dirExt * 2, 'thin')
+    const dir = it.side === 'bottom' ? -1 : 1
+    for (const p of [a, b]) {
+      svg.line(p[0], p[1], p[0], y + dir * EXT_OVER, 'thin')
+      own.push(svg.segs[svg.segs.length - 1]!)
+    }
     const [xl, xr] = a[0] <= b[0] ? [a[0], b[0]] : [b[0], a[0]]
-    svg.line(xl, y, xr, y, 'thin')
-    svg.arrow([xl, y], [-1, 0])
-    svg.arrow([xr, y], [1, 0])
-    svg.text((xl + xr) / 2, y + 1.2, text, 3.5, { anchor: 'middle' })
-  } else {
-    const x = it.side === 'left' ? box.x0 - off : box.x1 + off
-    const dirExt = it.side === 'left' ? -1 : 1
-    for (const p of [a, b]) svg.line(p[0] + dirExt * 1, p[1], x + dirExt * 2, p[1], 'thin')
-    const [yb, yt] = a[1] <= b[1] ? [a[1], b[1]] : [b[1], a[1]]
-    svg.line(x, yb, x, yt, 'thin')
-    svg.arrow([x, yb], [0, -1])
-    svg.arrow([x, yt], [0, 1])
-    svg.text(x - 1.2, (yb + yt) / 2, text, 3.5, { anchor: 'middle', rotate: -90 })
+    own.push(dimLine(svg, [xl, y], [xr, y]))
+    return { p: [xl, y], q: [xr, y], text, own }
   }
+  const x = it.side === 'left' ? box.x0 - off : box.x1 + off
+  const dir = it.side === 'left' ? -1 : 1
+  for (const p of [a, b]) {
+    svg.line(p[0], p[1], x + dir * EXT_OVER, p[1], 'thin')
+    own.push(svg.segs[svg.segs.length - 1]!)
+  }
+  const [yb, yt] = a[1] <= b[1] ? [a[1], b[1]] : [b[1], a[1]]
+  own.push(dimLine(svg, [x, yb], [x, yt]))
+  return { p: [x, yb], q: [x, yt], text, own }
 }
 
-function drawInline(svg: SvgSheet, it: InlineItem, S: (p: P2) => P2) {
+function drawInline(svg: SvgSheet, it: InlineItem, S: (p: P2) => P2): PendingValue | null {
   const a = S(it.a)
   const b = S(it.b)
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const len = Math.hypot(dx, dy)
-  if (len < 1e-6) return
-  const d: P2 = [dx / len, dy / len]
-  svg.line(a[0], a[1], b[0], b[1], 'thin')
-  svg.arrow(a, [-d[0], -d[1]])
-  svg.arrow(b, d)
-  let ang = (Math.atan2(dy, dx) * 180) / Math.PI
-  if (ang > 90 || ang <= -90) ang += 180
-  const mx = (a[0] + b[0]) / 2 - Math.sin((ang * Math.PI) / 180) * 1.2
-  const my = (a[1] + b[1]) / 2 + Math.cos((ang * Math.PI) / 180) * 1.2
-  svg.text(mx, my, it.text, 3.5, { anchor: 'middle', rotate: -ang })
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) return null
+  const seg = dimLine(svg, a, b)
+  return { p: a, q: b, text: it.text, own: [seg] }
 }
 
-type Box = { x0: number; y0: number; x1: number; y1: number }
-const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+function drawAligned(svg: SvgSheet, it: AlignedItem, S: (p: P2) => P2): PendingValue | null {
+  const a = S(it.a)
+  const b = S(it.b)
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) return null
+  const nl = Math.hypot(it.normal[0], it.normal[1]) || 1
+  const n: P2 = [it.normal[0] / nl, it.normal[1] / nl]
+  const own: Seg[] = []
+  const pa: P2 = [a[0] + n[0] * it.offset, a[1] + n[1] * it.offset]
+  const pb: P2 = [b[0] + n[0] * it.offset, b[1] + n[1] * it.offset]
+  if (it.offset > 0) {
+    for (const [p, e] of [
+      [a, pa],
+      [b, pb],
+    ] as const) {
+      svg.line(p[0], p[1], e[0] + n[0] * EXT_OVER, e[1] + n[1] * EXT_OVER, 'thin')
+      own.push(svg.segs[svg.segs.length - 1]!)
+    }
+  }
+  own.push(dimLine(svg, pa, pb))
+  return { p: pa, q: pb, text: it.text, own }
+}
+
+function drawRadius(svg: SvgSheet, it: RadiusItem, S: (p: P2) => P2) {
+  const c = S(it.c)
+  const p = S(it.p)
+  const len = Math.hypot(p[0] - c[0], p[1] - c[1])
+  if (len < 1e-6) return
+  const d: P2 = [(p[0] - c[0]) / len, (p[1] - c[1]) / len]
+  // The dimension line runs from beyond the centre (where the value sits, parallel to it) to the arc, with its
+  // single arrow on the arc (ISO 129: radius dimension).
+  const w = textWidth(it.text, TEXT_H)
+  const start: P2 = [c[0] - d[0] * (w + 2 * ARROW_L + 2), c[1] - d[1] * (w + 2 * ARROW_L + 2)]
+  svg.line(start[0], start[1], p[0], p[1], 'thin')
+  const own = svg.segs[svg.segs.length - 1]!
+  svg.arrow(p, d)
+  placeValue(svg, start, c, it.text, [own])
+}
 
 /**
- * Leader with its text outside the part: the elbow is placed just beyond the view's outline along the leader
- * direction, and moved further out while its text would overlap an earlier callout.
+ * Leader with its text outside the part (rule 11): the elbow is placed just beyond the view's outline along the
+ * leader direction, and moved further out while its text would overlap an earlier value or a line.
  */
-function drawLeader(svg: SvgSheet, it: LeaderItem, S: (p: P2) => P2, view: Box, taken: Box[]): [number, number] {
+function drawLeader(svg: SvgSheet, it: LeaderItem, S: (p: P2) => P2, view: Box): [number, number] {
   const a = S(it.anchor)
-  const w = Math.max(...it.lines.map((l) => textWidth(l, 3.5))) + 2
+  const w = Math.max(...it.lines.map((l) => textWidth(l, TEXT_H))) + 2
   const right = it.dir[0] >= 0
   const tx = it.dir[0] > 1e-9 ? (view.x1 + 2 - a[0]) / it.dir[0] : it.dir[0] < -1e-9 ? (view.x0 - 2 - a[0]) / it.dir[0] : Infinity
   const ty = it.dir[1] > 1e-9 ? (view.y1 + 2 - a[1]) / it.dir[1] : it.dir[1] < -1e-9 ? (view.y0 - 2 - a[1]) / it.dir[1] : Infinity
@@ -553,17 +1143,18 @@ function drawLeader(svg: SvgSheet, it: LeaderItem, S: (p: P2) => P2, view: Box, 
     const ey = a[1] + it.dir[1] * tt
     return { x0: right ? ex : ex - w, x1: right ? ex + w : ex, y0: ey - 0.5, y1: ey + 4.5 * it.lines.length + 0.5 }
   }
-  for (let i = 0; i < 30 && taken.some((b) => overlaps(b, boxAt(t))); i++) t += 2.5
-  taken.push(boxAt(t))
+  for (let i = 0; i < 30 && !svg.free(boxAt(t)); i++) t += 2.5
+  svg.boxes.push(boxAt(t))
   const elbow: P2 = [a[0] + it.dir[0] * t, a[1] + it.dir[1] * t]
   const end: P2 = [elbow[0] + (right ? w : -w), elbow[1]]
   svg.line(a[0], a[1], elbow[0], elbow[1], 'thin')
   svg.line(elbow[0], elbow[1], end[0], end[1], 'thin')
-  svg.arrow(a, [-it.dir[0], -it.dir[1]])
+  if (it.end === 'dot') svg.dot(a[0], a[1])
+  else svg.arrow(a, [-it.dir[0], -it.dir[1]])
   const x = right ? elbow[0] + 1 : elbow[0] - 1
   it.lines.forEach((l, i) => {
-    const y = elbow[1] + 1.2 + 4.5 * (it.lines.length - 1 - i)
-    svg.text(x, y, l, 3.5, { anchor: right ? 'start' : 'end' })
+    const y = elbow[1] + TEXT_GAP + 4.5 * (it.lines.length - 1 - i)
+    svg.text(x, y, l, TEXT_H, { anchor: right ? 'start' : 'end' })
   })
   return elbow
 }
@@ -593,10 +1184,10 @@ function titleBlock(svg: SvgSheet, rect: [number, number, number, number], title
   svg.rect(x0, y0, x1, y1, 'frame')
   const r1 = y0 + 24
   const r2y = y0 + 12
-  svg.line(x0, r1, x1, r1, 'thin')
-  svg.line(x0, r2y, x1, r2y, 'thin')
+  svg.line(x0, r1, x1, r1, 'thin', false)
+  svg.line(x0, r2y, x1, r2y, 'thin', false)
   const cell = (xa: number, xb: number, ya: number, yb: number, label: string, value: string, size = 3.5) => {
-    svg.line(xa, ya, xa, yb, 'thin')
+    svg.line(xa, ya, xa, yb, 'thin', false)
     svg.text(xa + 1.5, yb - 2.6, label, 2)
     if (value) svg.text(xa + 1.5, ya + 2.4, value, size)
     return xb
@@ -628,10 +1219,10 @@ function bomTable(svg: SvgSheet, rows: BomRow[], x0: number, y0: number) {
   const h = 6
   const n = rows.length + 1
   svg.rect(x0, y0, x0 + TB_W, y0 + h * n, 'frame')
-  for (let i = 1; i < n; i++) svg.line(x0, y0 + h * i, x0 + TB_W, y0 + h * i, 'thin')
+  for (let i = 1; i < n; i++) svg.line(x0, y0 + h * i, x0 + TB_W, y0 + h * i, 'thin', false)
   let x = x0
   for (const c of cols) {
-    if (x > x0) svg.line(x, y0, x, y0 + h * n, 'thin')
+    if (x > x0) svg.line(x, y0, x, y0 + h * n, 'thin', false)
     svg.text(x + 1.5, y0 + 1.8, c.label, 2.5, { weight: 600 })
     x += c.w
   }
@@ -645,6 +1236,103 @@ function bomTable(svg: SvgSheet, rows: BomRow[], x0: number, y0: number) {
     })
   })
 }
+
+/** View geometry (model units inside a scaled group), optionally clipped by a circle (detail views). */
+function viewGroup(
+  v: ViewGeometry,
+  s: number,
+  o: P2,
+  H: number,
+  defs: string[],
+  idPrefix: string,
+  clip?: { c: P2; r: number },
+): string {
+  // Paths come with svg y = -v (replicad convention): no extra flip, only scale and offset.
+  const tf = `matrix(${r2(s)} 0 0 ${r2(s)} ${r2(o[0])} ${r2(H - o[1])})`
+  let clipAttr = ''
+  if (clip) {
+    defs.push(`<clipPath id="${idPrefix}-clip"><circle cx="${r2(clip.c[0])}" cy="${r2(-clip.c[1])}" r="${r2(clip.r)}"/></clipPath>`)
+    clipAttr = ` clip-path="url(#${idPrefix}-clip)"`
+  }
+  const g: string[] = [`<g transform="${tf}" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round"${clipAttr}>`]
+  // Hatching (ISO 128-50): 45° thin lines, spacing that suits the area; thin cut faces blackened.
+  const spacings = new Map<number, string>()
+  for (const h of v.hatch) {
+    const wPaper = h.width * s
+    if (wPaper < SOLID_SECTION) {
+      g.push(`<path d="${h.d}" fill="#000" stroke="#000" stroke-width="${r2(0.12 / s)}" class="solid-section"/>`)
+      continue
+    }
+    const sp = wPaper < 6 ? 1.5 : wPaper < 15 ? 2 : 3
+    let id = spacings.get(sp)
+    if (!id) {
+      id = `${idPrefix}-hatch${String(sp).replace('.', '')}`
+      spacings.set(sp, id)
+      defs.push(
+        `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${r2(sp / s)}" height="${r2(sp / s)}" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${r2(sp / s)}" stroke="#000" stroke-width="${r2(0.25 / s)}"/></pattern>`,
+      )
+    }
+    g.push(`<path d="${h.d}" fill="url(#${id})" stroke="none"/>`)
+  }
+  if (v.hidden.length) {
+    g.push(`<g stroke-width="${r2(0.25 / s)}" stroke-dasharray="${r2(2.5 / s)} ${r2(1.2 / s)}">`)
+    for (const d of v.hidden) g.push(`<path d="${d}"/>`)
+    g.push('</g>')
+  }
+  g.push(`<g stroke-width="${r2(0.5 / s)}">`)
+  for (const d of v.visible) g.push(`<path d="${d}"/>`)
+  g.push('</g></g>')
+  return g.join('')
+}
+
+/** Draws the items of a view (or detail view) and returns the callouts for the layout. */
+function drawItems(svg: SvgSheet, items: Item[], S: (p: P2) => P2, box: Box, s: number): Array<{ it: LeaderItem; elbow: P2 }> {
+  // Centre lines and axes first: values must stay clear of them (rule 5, rule 12).
+  for (const it of items) {
+    if (it.kind === 'center') {
+      const c = S(it.c)
+      const r = s * it.r + 2
+      svg.line(c[0] - r, c[1], c[0] + r, c[1], 'center')
+      svg.line(c[0], c[1] - r, c[0], c[1] + r, 'center')
+    } else if (it.kind === 'axis') {
+      const a = S(it.a)
+      const b = S(it.b)
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (len < 1e-6) continue
+      const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
+      svg.line(a[0] - d[0]! * 2, a[1] - d[1]! * 2, b[0] + d[0]! * 2, b[1] + d[1]! * 2, 'center')
+    } else if (it.kind === 'pitch') {
+      const c = S(it.c)
+      svg.circle(c[0], c[1], s * it.r, 'center')
+    }
+  }
+  // All dimension lines, then their values (so that no value is crossed by a later line).
+  const pending: PendingValue[] = []
+  for (const it of items) {
+    if (it.kind === 'linear') pending.push(drawLinear(svg, it, S, box))
+    else if (it.kind === 'inline') {
+      const p = drawInline(svg, it, S)
+      if (p) pending.push(p)
+    } else if (it.kind === 'aligned') {
+      const p = drawAligned(svg, it, S)
+      if (p) pending.push(p)
+    }
+  }
+  // Leaders before the values: a value moves out of a leader's way more easily than a leader.
+  const callouts: Array<{ it: LeaderItem; elbow: P2 }> = []
+  for (const it of items) if (it.kind === 'leader') callouts.push({ it, elbow: drawLeader(svg, it, S, box) })
+  for (const p of pending) placeValue(svg, p.p, p.q, p.text, p.own)
+  for (const it of items) if (it.kind === 'radius') drawRadius(svg, it, S)
+  return callouts
+}
+
+/** Parent of a section view: a principal view in which the cutting plane is seen edge-on, the main view first. */
+function sectionParent(v: ViewGeometry, views: ViewGeometry[]): ViewGeometry | undefined {
+  const order: ViewId[] = v.id === 'front' ? ['top', 'side'] : ['front', 'top', 'side']
+  return order.map((id) => views.find((x) => x.id === id)).find((x) => x && x.id !== v.id && Math.abs(dot3(x.N, v.N)) < 1e-6)
+}
+
+const VIEW_NAME: Record<ViewId, string> = { front: 'Alzado', top: 'Planta', side: 'Perfil', iso: 'Isométrica' }
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -662,14 +1350,15 @@ export interface ComposedDrawing {
 
 export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta: ComposeMeta): ComposedDrawing {
   const views = geom.views
-  const present = new Set(views.map((v) => v.id))
   const covered = coveredAxes(geom)
-  const plans = views.map((v) => planView(v, geom, opt, present, covered))
+  const assign = overallAssignment(geom)
+  const plans = views.map((v) => planView(v, geom, opt, covered, assign))
   const notes = noteLines(geom, opt)
   const maxDim = Math.max(...[0, 1, 2].map((i) => extentOf(geom, i as 0 | 1 | 2)), 1)
-  const pl = views.length
-    ? place(plans, opt, notes, geom.bom.length, maxDim)
-    : { format: 'A4' as SheetFormat, W: 297, H: 210, scale: 1, origin: new Map(), fits: true, bandH: TB_H + 4 }
+  const usedLabels = new Set(views.map((v) => v.section?.label).filter((l): l is string => !!l))
+  const pl: Placement = views.length
+    ? place(plans, geom, opt, notes, maxDim, usedLabels)
+    : { format: 'A4', W: 297, H: 210, scale: 1, origin: new Map(), isoScale: 1, details: [], detailOrigin: new Map(), fits: true, bandH: TB_H + 4 }
   const { W, H, scale: s } = pl
   const warnings = [...geom.warnings]
   if (!pl.fits) warnings.push(`Las vistas no caben en ${pl.format} a escala ${scaleText(s)}: elige un formato mayor o una escala menor.`)
@@ -680,103 +1369,165 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
   svg.rect(frame[0], frame[1], frame[2], frame[3], 'frame')
 
   const layoutViews: DrawingLayout['views'] = []
-  /** Text boxes of the callouts already placed (sheet mm), shared by all views. */
-  const taken: Box[] = []
   const callouts: DrawingLayout['callouts'] = []
   const defs: string[] = []
+  const boxOf = (v: ViewGeometry, o: P2, k: number): Box => ({ x0: o[0] + k * v.min[0], y0: o[1] + k * v.min[1], x1: o[0] + k * v.max[0], y1: o[1] + k * v.max[1] })
 
+  const scaleOf = (v: ViewGeometry) => (v.id === 'iso' ? pl.isoScale : s)
+  /** A letter placed near a point, on the first free diagonal (rule 5 also for view and section letters). */
+  const letter = (p: P2, text: string, size: number, dirs: P2[]) => {
+    const w = textWidth(text, size)
+    for (const d of dirs) {
+      const x = p[0] + d[0] * (w / 2 + 1)
+      const y = p[1] + d[1] * (size / 2 + 1) - size / 2
+      const box = { x0: x - w / 2 - 0.3, y0: y - 0.3, x1: x + w / 2 + 0.3, y1: y + size + 0.3 }
+      if (svg.free(box) || d === dirs[dirs.length - 1]) {
+        svg.boxes.push(box)
+        svg.text(x, y, text, size, { anchor: 'middle', weight: 600 })
+        return
+      }
+    }
+  }
+
+  // 1. Geometry of every view; their areas are obstacles for the texts of the other views.
   for (const plan of plans) {
     const v = plan.view
     const o = pl.origin.get(v.id) as P2
-    const S = (p: P2): P2 => [o[0] + s * p[0], o[1] + s * p[1]]
-    const box = { x0: o[0] + s * v.min[0], y0: o[1] + s * v.min[1], x1: o[0] + s * v.max[0], y1: o[1] + s * v.max[1] }
-    // Geometry (model units inside a scaled group).
-    // Paths come with svg y = -v (replicad convention): no extra flip, only scale and offset.
-    const tf = `matrix(${r2(s)} 0 0 ${r2(s)} ${r2(o[0])} ${r2(H - o[1])})`
-    const hatchId = `hatch-${v.id}`
-    if (v.hatch) {
-      defs.push(
-        `<pattern id="${hatchId}" patternUnits="userSpaceOnUse" width="${r2(3 / s)}" height="${r2(3 / s)}" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${r2(3 / s)}" stroke="#000" stroke-width="${r2(0.25 / s)}"/></pattern>`,
-      )
+    svg.raw(viewGroup(v, scaleOf(v), o, H, defs, `v-${v.id}`))
+    svg.views.push({ id: v.id, box: boxOf(v, o, scaleOf(v)) })
+  }
+  for (const d of pl.details) {
+    const od = pl.detailOrigin.get(d.label)!
+    const c: P2 = [od[0] + d.scale * d.center[0], od[1] + d.scale * d.center[1]]
+    const r = d.scale * d.radius
+    svg.views.push({ id: `detail-${d.label}`, box: { x0: c[0] - r, y0: c[1] - r, x1: c[0] + r, y1: c[1] + r } })
+  }
+  // 2. Section designations and cutting lines (ISO 128-44), before the dimensions so that values avoid them.
+  const sectionInfo = new Map<ViewId, NonNullable<DrawingLayout['views'][number]['section']>>()
+  for (const plan of plans) {
+    const v = plan.view
+    if (!v.section) continue
+    const o = pl.origin.get(v.id) as P2
+    const box = boxOf(v, o, s)
+    const lab = v.section.label
+    const title = `${lab}-${lab}`
+    const ty = box.y1 + plan.reserve.top + 1
+    svg.text((box.x0 + box.x1) / 2, ty, title, 5, { anchor: 'middle', weight: 600 })
+    svg.boxes.push({ x0: (box.x0 + box.x1) / 2 - textWidth(title, 5) / 2, y0: ty - 0.5, x1: (box.x0 + box.x1) / 2 + textWidth(title, 5) / 2, y1: ty + 5 })
+    // Cutting line in the parent view: thin chain line, thick ends, arrows in the viewing direction.
+    const parent = sectionParent(v, views)
+    if (!parent) continue
+    const po = pl.origin.get(parent.id) as P2
+    const k = v.section.axis
+    // The cutting plane is the line {p[k] = at} in the parent view: vertical when the parent's H is along k.
+    const alongV = Math.abs(Math.abs(parent.H[k]) - 1) < 1e-6
+    const ext = 6 / s
+    const pa: P2 = alongV ? [v.section.at * parent.H[k], parent.min[1] - ext] : [parent.min[0] - ext, v.section.at * parent.V[k]]
+    const pb: P2 = alongV ? [v.section.at * parent.H[k], parent.max[1] + ext] : [parent.max[0] + ext, v.section.at * parent.V[k]]
+    const A: P2 = [po[0] + s * pa[0], po[1] + s * pa[1]]
+    const B: P2 = [po[0] + s * pb[0], po[1] + s * pb[1]]
+    svg.line(A[0], A[1], B[0], B[1], 'center')
+    // Direction of viewing: from the section view's viewer into the kept material (-N), seen in the parent.
+    const kd: P2 = [-dot3(v.N, parent.H), -dot3(v.N, parent.V)]
+    const t: P2 = alongV ? [0, 1] : [1, 0]
+    for (const [E, sign] of [
+      [A, 1],
+      [B, -1],
+    ] as const) {
+      const e2: P2 = [E[0] + t[0] * 6 * sign, E[1] + t[1] * 6 * sign]
+      svg.line(E[0], E[1], e2[0], e2[1], 'cut')
+      const tip: P2 = [E[0] + t[0] * 3 * sign + kd[0] * 7, E[1] + t[1] * 3 * sign + kd[1] * 7]
+      svg.line(E[0] + t[0] * 3 * sign, E[1] + t[1] * 3 * sign, tip[0], tip[1], 'thin')
+      svg.arrow(tip, kd)
+      // The letter beyond the arrow, on the outer side of the cutting line.
+      const out: P2 = [-t[0] * sign, -t[1] * sign]
+      letter(tip, lab, 5, [
+        [kd[0] + out[0], kd[1] + out[1]],
+        [kd[0], kd[1]],
+        [out[0], out[1]],
+      ])
     }
-    const g: string[] = [`<g transform="${tf}" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">`]
-    if (v.hatch) g.push(`<path d="${v.hatch}" fill="url(#${hatchId})" stroke="none"/>`)
-    if (v.hidden.length) {
-      g.push(`<g stroke-width="${r2(0.25 / s)}" stroke-dasharray="${r2(2.5 / s)} ${r2(1.2 / s)}">`)
-      for (const d of v.hidden) g.push(`<path d="${d}"/>`)
-      g.push('</g>')
+    // CATIA: profile in parent view coordinates; side 0 = clockwise of the profile direction.
+    const cw: P2 = [t[1], -t[0]]
+    const side: 0 | 1 = cw[0] * kd[0] + cw[1] * kd[1] > 0 ? 0 : 1
+    sectionInfo.set(v.id, { label: lab, parent: parent.id, profile: [pa[0], pa[1], pb[0], pb[1]], side })
+  }
+  // 3. Dimensions, centre lines and callouts of every view.
+  for (const plan of plans) {
+    const v = plan.view
+    const vs = scaleOf(v)
+    const o = pl.origin.get(v.id) as P2
+    const S = (p: P2): P2 => [o[0] + vs * p[0], o[1] + vs * p[1]]
+    const box = boxOf(v, o, vs)
+    svg.current = v.id
+    for (const c of drawItems(svg, plan.items, S, box, vs)) {
+      callouts.push({ view: v.id, lines: c.it.lines, anchor: c.it.anchor, at: [(c.elbow[0] - o[0]) / vs, (c.elbow[1] - o[1]) / vs] })
     }
-    g.push(`<g stroke-width="${r2(0.5 / s)}">`)
-    for (const d of v.visible) g.push(`<path d="${d}"/>`)
-    g.push('</g></g>')
-    svg.raw(g.join(''))
-
-    for (const it of plan.items) {
-      if (it.kind === 'linear') drawLinear(svg, it, S, box)
-      else if (it.kind === 'inline') drawInline(svg, it, S)
-      else if (it.kind === 'leader') {
-        const elbow = drawLeader(svg, it, S, box, taken)
-        callouts.push({ view: v.id, lines: it.lines, anchor: it.anchor, at: [(elbow[0] - o[0]) / s, (elbow[1] - o[1]) / s] })
-      } else if (it.kind === 'center') {
-        const c = S(it.c)
-        const r = s * it.r + 2
-        svg.line(c[0] - r, c[1], c[0] + r, c[1], 'center')
-        svg.line(c[0], c[1] - r, c[0], c[1] + r, 'center')
-      } else if (it.kind === 'axis') {
-        const a = S(it.a)
-        const b = S(it.b)
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1])
-        if (len < 1e-6) continue
-        const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
-        svg.line(a[0] - d[0]! * 3, a[1] - d[1]! * 3, b[0] + d[0]! * 3, b[1] + d[1]! * 3, 'center')
-      } else if (it.kind === 'pitch') {
-        const c = S(it.c)
-        svg.circle(c[0], c[1], s * it.r, 'center')
-      }
-    }
-
-    const lv: DrawingLayout['views'][number] = { id: v.id, H: v.H, V: v.V, ox: o[0], oy: o[1] }
-    if (v.section) {
-      svg.text((box.x0 + box.x1) / 2, box.y1 + plan.reserve.top + 1, `${v.section.label}-${v.section.label}`, 5, { anchor: 'middle', weight: 600 })
-      // Cutting line in the parent view.
-      const parentOrder: Record<'front' | 'top' | 'side', ViewId[]> = { front: ['top', 'side'], top: ['front', 'side'], side: ['front', 'top'] }
-      const parentId = parentOrder[v.id as 'front' | 'top' | 'side'].find((id) => present.has(id))
-      const parent = parentId ? views.find((x) => x.id === parentId) : undefined
-      if (parent) {
-        const po = pl.origin.get(parent.id) as P2
-        const k = DEPTH_AXIS[v.id as 'front' | 'top' | 'side']
-        const P0: V3 = [0, 0, 0]
-        P0[k] = v.section.at
-        const p0 = toView(P0, parent)
-        // The cutting plane is a line in the parent view, along the parent axis that is not the depth axis.
-        const alongU = Math.abs(parent.H[k]) < 1e-6
-        const ext = 6 / s
-        const pa: P2 = alongU ? [parent.min[0] - ext, p0[1]] : [p0[0], parent.min[1] - ext]
-        const pb: P2 = alongU ? [parent.max[0] + ext, p0[1]] : [p0[0], parent.max[1] + ext]
-        const A: P2 = [po[0] + s * pa[0], po[1] + s * pa[1]]
-        const B: P2 = [po[0] + s * pb[0], po[1] + s * pb[1]]
-        svg.line(A[0], A[1], B[0], B[1], 'center')
-        // Kept material: away from the section view's viewer (-N), seen in the parent view.
-        const kd: P2 = [-dot3(v.N, parent.H), -dot3(v.N, parent.V)]
-        const t: P2 = alongU ? [1, 0] : [0, 1]
-        for (const [E, sign] of [
-          [A, 1],
-          [B, -1],
-        ] as const) {
-          const e2: P2 = [E[0] + t[0] * 6 * sign, E[1] + t[1] * 6 * sign]
-          svg.line(E[0], E[1], e2[0], e2[1], 'cut')
-          const tip: P2 = [E[0] + t[0] * 3 * sign + kd[0] * 7, E[1] + t[1] * 3 * sign + kd[1] * 7]
-          svg.line(E[0] + t[0] * 3 * sign, E[1] + t[1] * 3 * sign, tip[0], tip[1], 'thin')
-          svg.arrow(tip, kd)
-          svg.text(tip[0] + kd[0] * 3, tip[1] + kd[1] * 3 - 1.5, v.section.label, 5, { anchor: 'middle', weight: 600 })
-        }
-        // CATIA: profile in parent view coordinates; side 0 = clockwise of the profile direction.
-        const cw: P2 = [t[1], -t[0]]
-        const side: 0 | 1 = cw[0] * kd[0] + cw[1] * kd[1] > 0 ? 0 : 1
-        lv.section = { label: v.section.label, parent: parent.id, profile: [pa[0], pa[1], pb[0], pb[1]], side }
-      }
+    const lv: DrawingLayout['views'][number] = { id: v.id, name: VIEW_NAME[v.id], H: v.H, V: v.V, ox: o[0], oy: o[1], scale: vs }
+    if (v.section) lv.name = `Sección ${v.section.label}-${v.section.label}`
+    const sec = sectionInfo.get(v.id)
+    if (sec) lv.section = sec
+    if (v.id === 'iso' && vs < s - 1e-9) {
+      // A view at another scale carries its scale (ISO 5455).
+      lv.name = `Isométrica (${scaleText(vs)})`
+      svg.text((box.x0 + box.x1) / 2, box.y0 - 5, `(${scaleText(vs)})`, 3.5, { anchor: 'middle' })
     }
     layoutViews.push(lv)
+  }
+
+  // 4. Detail views: circle and letter on the parent view, enlarged view with its own dimensions.
+  for (const d of pl.details) {
+    const po = pl.origin.get(d.parent.id) as P2
+    const pc: P2 = [po[0] + s * d.center[0], po[1] + s * d.center[1]]
+    const pr = s * d.radius
+    svg.circle(pc[0], pc[1], pr, 'thin')
+    const k = Math.SQRT1_2
+    const corner = (dx: number, dy: number): P2 => [pc[0] + (pr + 1) * k * dx, pc[1] + (pr + 1) * k * dy]
+    // Letter outside the circle, on a free diagonal.
+    const dirs: Array<[number, number]> = [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ]
+    const free = dirs.find(([dx, dy]) => {
+      const p = corner(dx, dy)
+      const x = p[0] + dx * 2.5
+      const y = p[1] + (dy > 0 ? 0 : -5)
+      return svg.free({ x0: x - 2.5, y0: y - 0.3, x1: x + 2.5, y1: y + 5.3 })
+    }) ?? dirs[0]!
+    {
+      const p = corner(free[0], free[1])
+      const x = p[0] + free[0] * 2.5
+      const y = p[1] + (free[1] > 0 ? 0 : -5)
+      svg.text(x, y, d.label, 5, { anchor: 'middle', weight: 600 })
+      svg.boxes.push({ x0: x - 2.5, y0: y - 0.3, x1: x + 2.5, y1: y + 5.3 })
+    }
+    const od = pl.detailOrigin.get(d.label)!
+    const ds = d.scale
+    svg.raw(viewGroup(d.parent, ds, od, H, defs, `d-${d.label}`, { c: d.center, r: d.radius }))
+    const dc: P2 = [od[0] + ds * d.center[0], od[1] + ds * d.center[1]]
+    svg.circle(dc[0], dc[1], ds * d.radius, 'thin')
+    const name = `DETALLE ${d.label} (${scaleText(ds)})`
+    svg.text(dc[0], dc[1] + ds * d.radius + 4, name, 3.5, { anchor: 'middle', weight: 600 })
+    svg.boxes.push({ x0: dc[0] - textWidth(name, 3.5) / 2, y0: dc[1] + ds * d.radius + 3.5, x1: dc[0] + textWidth(name, 3.5) / 2, y1: dc[1] + ds * d.radius + 8 })
+    const S = (p: P2): P2 => [od[0] + ds * p[0], od[1] + ds * p[1]]
+    const box: Box = { x0: dc[0] - ds * d.radius, y0: dc[1] - ds * d.radius, x1: dc[0] + ds * d.radius, y1: dc[1] + ds * d.radius }
+    const id: SheetViewId = `detail-${d.label}`
+    svg.current = id
+    for (const c of drawItems(svg, d.items, S, box, ds)) {
+      callouts.push({ view: id, lines: c.it.lines, anchor: c.it.anchor, at: [(c.elbow[0] - od[0]) / ds, (c.elbow[1] - od[1]) / ds] })
+    }
+    layoutViews.push({
+      id,
+      name: `Detalle ${d.label} (${scaleText(ds)})`,
+      H: d.parent.H,
+      V: d.parent.V,
+      ox: od[0],
+      oy: od[1],
+      scale: ds,
+      detail: { label: d.label, parent: d.parent.id, center: d.center, radius: d.radius },
+    })
   }
 
   // Notes (bottom-left) and parts list (above the title block).
@@ -826,6 +1577,7 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
     height: H,
     scale: s,
     projection: opt.projection,
+    orientation: geom.orientation,
     views: layoutViews,
     callouts,
     notes,

@@ -1,0 +1,37 @@
+/* Plano tab: additions of the CATIA section (source document line). The base drawing-tab rules are in global.css. */
+
+.drawing-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 8px 7px 10px;
+  border-radius: var(--r);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text-2);
+  line-height: 1.45;
+}
+.drawing-source > .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.drawing-source > .small {
+  flex: 1;
+  min-width: 0;
+}
+.drawing-source strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.drawing-source > .icon-btn {
+  flex: none;
+  margin: -2px -2px 0 0;
+}
+.drawing-source.warn {
+  border-color: rgba(240, 180, 76, 0.35);
+  background: rgba(240, 180, 76, 0.07);
+}
+.drawing-source.warn > .icon {
+  color: var(--warn);
+}

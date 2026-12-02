@@ -3,11 +3,11 @@
  * PDF/SVG export and, on the open CATIA session, the native drawing (CATDrawing) and the 3D annotations (FTA).
  * Everything works with the defaults; the options are a few simple choices and the assistant can change the rest.
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
-import type { CatiaStartModel } from '@shared/catia/types'
-import { SHEET_FORMATS, STANDARD_SCALES, scaleText, type DrawingOptions, type ViewId } from '@shared/drawing/types'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { MAIN_VIEWS, SHEET_FORMATS, STANDARD_SCALES, scaleText, type DrawingOptions, type MainView, type ViewId } from '@shared/drawing/types'
 import { useModel } from '../store/model'
-import { useDrawing } from '../store/drawing'
+import { catiaDocKind, useDrawing } from '../store/drawing'
+import '../styles/drawing.css'
 import { useCatia } from '../store/catia'
 import { toast, useUi } from '../store/ui'
 import { cima } from '../lib/bridge'
@@ -17,6 +17,15 @@ import { Section } from './Section'
 
 const VIEW_LABEL: Record<ViewId, string> = { front: 'Alzado', top: 'Planta', side: 'Perfil', iso: 'Isométrica' }
 const SECTION_LABEL: Record<'front' | 'top' | 'side', string> = { front: 'Alzado', top: 'Planta', side: 'Perfil' }
+/** Side of the part shown by the main view (alzado). */
+const MAIN_VIEW_LABEL: Record<MainView, string> = {
+  front: 'Frente',
+  back: 'Detrás',
+  left: 'Izquierda',
+  right: 'Derecha',
+  top: 'Superior',
+  bottom: 'Inferior',
+}
 
 function useSheetUrl(svg: string | undefined): string | null {
   const url = useMemo(() => (svg ? URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })) : null), [svg])
@@ -102,9 +111,61 @@ function NotesField() {
   )
 }
 
+/** Which CATIA document the drawing and the 3D annotations will be made from (the active one, or a fallback). */
+function SourceDocument() {
+  const status = useCatia((s) => s.status)
+  const checking = useCatia((s) => s.checking)
+  const refresh = useCatia((s) => s.refresh)
+  const isAssembly = useDrawing((s) => !!s.geometry?.isAssembly)
+  const doc = status?.activeDocument
+  const kind = catiaDocKind(doc)
+  const is3dx = status?.target === '3dx'
+  // Read the active document again when the section opens (it is not polled).
+  useEffect(() => {
+    if (status?.running) void refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (!status?.running) return null
+  let tone: 'ok' | 'warn' = 'ok'
+  let text: ReactNode
+  if (is3dx) text = <>Se usa el objeto abierto en el editor activo de 3DEXPERIENCE.</>
+  else if (kind === 'part' || kind === 'product') {
+    text = (
+      <>
+        Desde <strong className="wrap-anywhere">{doc!.name}</strong> ({kind === 'part' ? 'pieza activa' : 'producto activo'})
+        {kind === 'product' && !isAssembly ? '. Las anotaciones 3D se crean en la pieza: CIMA la busca entre los documentos abiertos.' : '.'}
+      </>
+    )
+  } else if (kind === 'drawing') {
+    tone = 'warn'
+    text = (
+      <>
+        El documento activo es un plano (<strong className="wrap-anywhere">{doc!.name}</strong>): se usará la pieza que muestran sus vistas o la
+        última pieza de CIMA abierta. Mejor activa la pieza.
+      </>
+    )
+  } else {
+    tone = 'warn'
+    text = <>No hay pieza ni producto activo en CATIA: se buscará la última pieza de CIMA abierta. Mejor activa la pieza.</>
+  }
+  return (
+    <div className={`drawing-source ${tone}`}>
+      <Icon name={tone === 'ok' ? 'cube' : 'warn'} size={13} />
+      <span className="small">{text}</span>
+      <button className="icon-btn ghost" onClick={() => void refresh()} disabled={checking} data-tip="Volver a leer el documento activo" aria-label="Volver a leer el documento activo">
+        <Icon name="refresh" size={12} className={checking ? 'spin' : ''} />
+      </button>
+    </div>
+  )
+}
+
 function CatiaDrawingActions() {
   const status = useCatia((s) => s.status)
   const jobId = useCatia((s) => s.jobId)
+  const templates = useDrawing((s) => s.templates)
+  const setTemplates = useDrawing((s) => s.setTemplates)
+  const useTemplate = useDrawing((s) => s.useTemplate)
+  const setUseTemplate = useDrawing((s) => s.setUseTemplate)
   const template = useDrawing((s) => s.template)
   const setTemplate = useDrawing((s) => s.setTemplate)
   const dims = useDrawing((s) => s.catiaDimensions)
@@ -113,12 +174,14 @@ function CatiaDrawingActions() {
   const annotateInCatia = useDrawing((s) => s.annotateInCatia)
   const isAssembly = useDrawing((s) => !!s.geometry?.isAssembly)
   const setTab = useUi((s) => s.setRightTab)
-  const [templates, setTemplates] = useState<CatiaStartModel[]>([])
   const running = !!status?.running
   const is3dx = status?.target === '3dx'
 
   useEffect(() => {
-    if (!running || is3dx) return
+    if (!running || is3dx) {
+      setTemplates([])
+      return
+    }
     let alive = true
     const release = /R(\d+)/i.exec(status?.version ?? '')?.[1] ?? null
     cima.catia
@@ -128,9 +191,10 @@ function CatiaDrawingActions() {
     return () => {
       alive = false
     }
-  }, [running, is3dx, status?.version, status?.program])
+  }, [running, is3dx, status?.version, status?.program, setTemplates])
 
   const notRunning = 'CATIA no está activo: abre CATIA con la pieza y pulsa Actualizar en la pestaña CATIA.'
+  const chosen = templates.find((t) => t.path === template) ?? templates[0]
   return (
     <div className="drawing-catia">
       {!running && (
@@ -138,22 +202,32 @@ function CatiaDrawingActions() {
           <Icon name="warn" size={13} /> {notRunning}
         </div>
       )}
-      <p className="small muted">
-        Se crean sobre el <strong>documento activo</strong> de CATIA (normalmente la pieza que acabas de enviar).
-        {is3dx ? ' En 3DEXPERIENCE el plano se crea como un Drawing nuevo (función en validación).' : ''}
-      </p>
-      {!is3dx && (
-        <div className="form-grid">
-          <label>Plantilla</label>
-          <select value={template} onChange={(e) => setTemplate(e.target.value)} disabled={!running} title={template}>
-            <option value="">Sin plantilla (cajetín de CIMA)</option>
-            {templates.map((t) => (
-              <option key={t.path} value={t.path}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      <SourceDocument />
+      {is3dx && <p className="small muted">En 3DEXPERIENCE el plano se crea como un Drawing nuevo (función en validación).</p>}
+      {!is3dx && running && templates.length > 0 && (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={useTemplate} onChange={(e) => setUseTemplate(e.target.checked)} />
+            Usar modelo de inicio (plantilla de plano)
+          </label>
+          {useTemplate && templates.length > 1 && (
+            <div className="form-grid">
+              <label>Plantilla</label>
+              <select value={chosen?.path ?? ''} onChange={(e) => setTemplate(e.target.value)} title={chosen?.path}>
+                {templates.map((t) => (
+                  <option key={t.path} value={t.path}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <p className="small muted">
+            {useTemplate
+              ? `Marco, cajetín y notas los pone la plantilla${templates.length === 1 && chosen ? ` «${chosen.name}»` : ''}.`
+              : 'CIMA dibuja su propio marco, cajetín y notas.'}
+          </p>
+        </>
       )}
       <label className="check">
         <input type="checkbox" checked={dims} onChange={(e) => setDims(e.target.checked)} />
@@ -164,7 +238,7 @@ function CatiaDrawingActions() {
           className="btn btn-sm btn-primary"
           disabled={!running || !!jobId}
           onClick={() => void createInCatia().then(() => setTab('catia'))}
-          data-tip={running ? 'Crea el CATDrawing con las vistas, llamadas, notas y cajetín de este plano' : notRunning}
+          data-tip={running ? 'Crea el CATDrawing con las vistas, secciones, detalles y llamadas de este plano' : notRunning}
         >
           {jobId ? <span className="spinner sm" /> : <Icon name="bolt" size={13} />} Crear plano en CATIA
         </button>
@@ -176,7 +250,7 @@ function CatiaDrawingActions() {
             isAssembly
               ? 'Las anotaciones 3D se crean pieza a pieza: elige una pieza en «Dibujar»'
               : running
-                ? 'Añade a la pieza activa las cotas y llamadas de taladros como anotaciones 3D (FTA)'
+                ? 'Añade a la pieza las cotas y llamadas de taladros del visor como anotaciones 3D (FTA)'
                 : notRunning
           }
           data-tip-pos="bottom-end"
@@ -199,6 +273,9 @@ export function DrawingTab() {
   const refresh = useDrawing((s) => s.refresh)
   const setOptions = useDrawing((s) => s.setOptions)
   const resetOptions = useDrawing((s) => s.resetOptions)
+  const orientation = useDrawing((s) => s.geometry?.orientation)
+  // With a drawing start model in CATIA, frame, title block and notes come from it: their section is not shown.
+  const templateInCatia = useDrawing((s) => s.useTemplate && s.templates.length > 0)
   const [big, setBig] = useState(false)
   const url = useSheetUrl(sheet?.svg)
 
@@ -240,6 +317,7 @@ export function DrawingTab() {
   }
   const setView = (id: ViewId, on: boolean) => setOptions({ views: { [id]: on } as Partial<DrawingOptions['views']> })
   const section = options.sections[0]?.view ?? ''
+  const autoMain = orientation?.auto ? MAIN_VIEW_LABEL[orientation.main] : null
   const tb = options.titleBlock
   const field = (key: keyof typeof tb, label: string, placeholder?: string) => (
     <>
@@ -254,6 +332,7 @@ export function DrawingTab() {
         className={`drawing-preview ${status === 'working' ? 'working' : ''}`}
         onClick={() => url && setBig(true)}
         disabled={!url}
+        data-tour="drawing-preview"
         aria-label="Ampliar el plano"
         data-tip="Ampliar"
       >
@@ -304,6 +383,7 @@ export function DrawingTab() {
         </span>
       </div>
 
+      <div data-tour="drawing-options">
       <Section title="Hoja y vistas">
         <div className="form-grid">
           {model.kind === 'assembly' && (
@@ -345,14 +425,28 @@ export function DrawingTab() {
             <option value="first">Europea (1.er diedro, ISO E)</option>
             <option value="third">Americana (3.er diedro, ISO A)</option>
           </select>
+          <label>Vista principal</label>
+          <select
+            value={options.orientation}
+            onChange={(e) => setOptions({ orientation: e.target.value as DrawingOptions['orientation'] })}
+            title={orientation?.auto && orientation.reason ? `Elegida por CIMA: ${orientation.reason}` : 'Lado de la pieza que muestra el alzado'}
+          >
+            <option value="auto">Automática{autoMain ? ` (${autoMain.toLowerCase()})` : ''}</option>
+            {MAIN_VIEWS.map((m) => (
+              <option key={m} value={m}>
+                {MAIN_VIEW_LABEL[m]}
+              </option>
+            ))}
+          </select>
           <label>Sección</label>
           <select
             value={section}
             onChange={(e) =>
               setOptions({ sections: e.target.value ? [{ view: e.target.value as 'front' | 'top' | 'side', label: 'A' }] : [] })
             }
+            title="La sección pasa por los taladros y huecos de la vista; si no hay, por donde más material corta"
           >
-            <option value="">Sin sección</option>
+            <option value="">{options.autoViews ? 'Automática (solo si aporta)' : 'Sin sección'}</option>
             {(['front', 'top', 'side'] as const).map((v) => (
               <option key={v} value={v}>
                 {SECTION_LABEL[v]} en sección A-A
@@ -380,9 +474,15 @@ export function DrawingTab() {
             <input type="checkbox" checked={options.centerLines} onChange={(e) => setOptions({ centerLines: e.target.checked })} />
             Ejes y centros
           </label>
+          <label className="check" title="Detalles ampliados de lo que no se lee a la escala de la hoja y, sin sección elegida, una sección cuando aporta información">
+            <input type="checkbox" checked={options.autoViews} onChange={(e) => setOptions({ autoViews: e.target.checked })} />
+            Detalles y secciones automáticos
+          </label>
         </div>
       </Section>
+      </div>
 
+      {!templateInCatia && (
       <Section title="Cajetín y notas" defaultOpen={false}>
         <div className="form-grid">
           {field('title', 'Título', model.name)}
@@ -400,10 +500,13 @@ export function DrawingTab() {
           Restablecer el plano automático
         </button>
       </Section>
+      )}
 
-      <Section title="En CATIA">
-        <CatiaDrawingActions />
-      </Section>
+      <div data-tour="drawing-catia">
+        <Section title="En CATIA">
+          <CatiaDrawingActions />
+        </Section>
+      </div>
 
       {big && url && <SheetViewer url={url} title={`Plano · ${name}`} onClose={() => setBig(false)} />}
     </div>

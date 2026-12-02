@@ -136,7 +136,7 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
     }
     if (req.type === 'drawing') {
       const o = req.options
-      const key = JSON.stringify([geometryKey(req.model, req.overrides), o.target, o.views, o.projection, o.sections, o.hiddenLines])
+      const key = JSON.stringify([geometryKey(req.model, req.overrides), o.target, o.views, o.projection, o.sections, o.hiddenLines, o.orientation, o.autoViews])
       if (drawingCache?.key !== key) {
         const built = build(req.model, req.overrides)
         drawingCache = { key, geometry: computeDrawingGeometry(req.model, built, o) }

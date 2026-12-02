@@ -3,14 +3,15 @@
  * (format, scale, views, sections, notes, general tolerance, title block). Small, separate schema so the CAD tool
  * schema does not grow (providers limit schema complexity).
  */
-import { SHEET_FORMATS, parseScale, type DrawingOptions, type TitleBlock } from './types'
+import { MAIN_VIEWS, SHEET_FORMATS, parseScale, type DrawingOptions, type TitleBlock } from './types'
 
 export const DRAWING_TOOL_NAME = 'set_drawing'
 
 export const DRAWING_TOOL_DESCRIPTION =
   'Customise the automatic 2D drawing (plano) and 3D annotations of the current model. Views, dimensions, hole ' +
   'callouts and notes are generated automatically: call this tool only for what the user asks to change (sheet ' +
-  'format or scale, which views, a section view, general notes, general tolerance, title block fields, projection ' +
+  'format or scale, which side of the part the main view shows, which views, a section view, automatic detail views ' +
+  'and sections, general notes, general tolerance, title block fields, projection ' +
   'method, which part of an assembly). Send only the fields to change. Do not use it to change the geometry: use ' +
   'emit_cad_model for that.'
 
@@ -20,6 +21,12 @@ export const DRAWING_TOOL_SCHEMA = {
     format: { type: 'string', enum: ['auto', ...SHEET_FORMATS], description: 'Sheet format; auto picks the smallest readable one.' },
     scale: { type: 'string', description: 'Scale such as "1:2", "2:1", "1:1" or "auto".' },
     projection: { type: 'string', enum: ['first', 'third'], description: 'first = ISO first angle (European); third = third angle.' },
+    orientation: {
+      type: 'string',
+      enum: ['auto', ...MAIN_VIEWS],
+      description: 'Side shown by the main view: front (-Y), back (+Y), left (-X), right (+X), top (+Z), bottom (-Z); auto = most informative.',
+    },
+    autoViews: { type: 'boolean', description: 'Automatic detail views and sections when they add information.' },
     views: {
       type: 'object',
       properties: { front: { type: 'boolean' }, top: { type: 'boolean' }, side: { type: 'boolean' }, iso: { type: 'boolean' } },
@@ -81,6 +88,11 @@ export function parseDrawingCall(input: unknown, current: DrawingOptions): { pat
     }
   }
   if (o.projection === 'first' || o.projection === 'third') patch.projection = o.projection
+  if (typeof o.orientation === 'string') {
+    if (o.orientation === 'auto' || (MAIN_VIEWS as readonly string[]).includes(o.orientation)) patch.orientation = o.orientation as DrawingOptions['orientation']
+    else warnings.push(`orientation "${o.orientation}" ignored`)
+  }
+  if (typeof o.autoViews === 'boolean') patch.autoViews = o.autoViews
   if (o.views && typeof o.views === 'object') {
     const v = o.views as Record<string, unknown>
     patch.views = {}

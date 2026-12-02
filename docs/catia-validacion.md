@@ -49,31 +49,43 @@ aristas y añade la palabra clave que aparezca.
 
 ## 4. Plano 2D (CATDrawing) y anotaciones 3D (FTA)
 
-Se lanzan desde la pestaña **Plano** sobre el documento activo de CATIA (abre o envía antes la pieza). El
-script queda en `%TEMP%\cima\cima-drawing-*.vbs` / `cima-fta-*.vbs` y el registro de la pestaña CATIA indica el
-resultado de cada vista y de cada anotación.
+Se lanzan desde la pestaña **Plano**. La sección «En CATIA» muestra el documento de origen: la **pieza o el
+producto activo**; si el activo es un plano, la pieza que muestran sus vistas; si no hay pieza activa, la última
+pieza de CIMA abierta en la sesión (por nombre o número de pieza). El registro de la pestaña CATIA dice siempre qué
+documento se usó («Documento de origen: …») y el resultado de cada vista y de cada anotación. Los scripts quedan en
+`%TEMP%\cima\cima-drawing-*.vbs` / `cima-fta-*.vbs`.
 
-Prueba recomendada: carga el ejemplo «Escuadra en L», envíala a CATIA y, con la pieza activa, pulsa
-**Crear plano en CATIA** (sin plantilla y luego con una plantilla `.CATDrawing` del programa) y
-**Anotaciones 3D (FTA)**.
+Pruebas recomendadas:
+
+1. Carga el ejemplo «Escuadra en L», envíala a CATIA y, con la pieza activa, pulsa **Crear plano en CATIA** con
+   **Usar modelo de inicio** desactivado y después activado (plantilla `.CATDrawing` del programa). La escuadra lleva
+   una **sección automática A-A** por un taladro avellanado.
+2. Con el plano recién creado como documento activo, vuelve a pulsar **Crear plano en CATIA**: debe usar la pieza de
+   sus vistas y decirlo en el registro.
+3. Carga un angular de chapa fina, elige escala 1:2 y «Perfil en sección A-A»: la sección pasa por un taladro y
+   aparece un **DETALLE B (5:1)** del plegado.
+4. Con la escuadra y la brida activas, pulsa **Anotaciones 3D (FTA)** y compara con las etiquetas del visor.
 
 | Punto | Dónde | Qué comprobar / si falla |
 |---|---|---|
-| `Documents.Add("Drawing")` / `Documents.NewFrom(<plantilla>.CATDrawing)` | plano | se abre un CATDrawing nuevo |
+| `Documents.Add("Drawing")` / `Documents.NewFrom(<plantilla>.CATDrawing)` | plano | se abre un CATDrawing nuevo; con plantilla, CIMA no dibuja marco, cajetín ni notas |
+| Documento de origen: `TypeName(doc)` = `PartDocument` / `ProductDocument` / `DrawingDocument` (si no, extensión y propiedades `Sheets` / `Part`) | plano y FTA | el registro nombra el documento correcto |
+| Plano activo → `DrawingView.GenerativeBehavior.Document` (lectura) y su `.Parent` / `.ReferenceProduct.Parent` | plano y FTA con un plano activo | se encuentra la pieza de las vistas; si no, se busca por nombre en `Documents` |
 | `PaperSize = 13` (formato de usuario) + `SetPaperWidth/Height` | plano sin plantilla | la hoja mide lo que indica CIMA; si no, aviso «la composición se adapta a la hoja» |
-| `GenerativeBehavior.Document = <pieza>` | cada vista | se prueban la pieza, su Product y el documento; error «No se pudo asociar la pieza 3D a la vista» si ninguno vale |
-| `DefineFrontView` / `DefineIsometricView` con vectores H y V | alzado, planta, perfil, isométrica | orientación igual que en el plano de CIMA (alzado visto desde −Y, planta desde +Z) |
-| `xAxisData` / `yAxisData` y `Scale` de la vista | posición y escala | vistas en el mismo sitio que en el PDF de CIMA |
-| `DefineSectionView perfil, "SectionView", "Offset", lado, vistaBase` | sección A-A | si la sección sale mirando al lado contrario, el lado (0/1) está invertido |
-| `Texts.Add` + `Leaders.Add` | llamadas de taladros | texto con línea de referencia apuntando al taladro |
-| `Views.Item(2)` (fondo) + `Factory2D.CreateLine` | marco y cajetín sin plantilla | marco y cajetín dibujados en la vista de fondo |
+| `GenerativeBehavior.Document = <pieza>` | cada vista, **también secciones y detalles** | sin enlace propio CATIA deja la sección en blanco; si falla se prueba `GenerativeLinks.CopyLinksTo` desde la vista base |
+| `DefineFrontView` / `DefineIsometricView` con vectores H y V | alzado, planta, perfil, isométrica | orientación igual que en el plano de CIMA para cada **vista principal** (Frente −Y, Detrás +Y, Izquierda −X, Derecha +X, Superior +Z, Inferior −Z) |
+| `xAxisData` / `yAxisData` y `Scale` de cada vista (la isométrica y los detalles pueden tener su propia escala) | posición y escala | vistas en el mismo sitio que en el PDF de CIMA |
+| `DefineSectionView perfil, "SectionView", "Offset", lado, vistaBase` (perfil en coordenadas de la vista base, mm de modelo) | sección A-A | la sección debe cortar por la misma posición que en CIMA; si sale mirando al lado contrario, el lado (0/1) está invertido; si sale desplazada, revisar el origen de la vista de sección |
+| `DefineCircularDetailView cx, cy, r, vistaBase` + `Scale` del detalle | detalle B | círculo en la vista base alrededor del plegado o la ranura, vista ampliada en su sitio |
+| `Texts.Add` + `Leaders.Add` | llamadas de taladros (también en detalles) | texto con línea de referencia apuntando al taladro |
+| `Views.Item(2)` (fondo) + `Factory2D.CreateLine` | marco, cajetín y notas sin plantilla | dibujados en la vista de fondo; con plantilla no se dibuja nada de esto |
 | `Tables.Add` + `SetCellString` | lista de piezas (conjuntos) | tabla encima del cajetín |
 | `DrawingSheet.GenerateDimensions` | «Cotas asociativas de CATIA» | cotas generadas; si CATIA muestra un diálogo y el trabajo se queda esperando, desactiva la opción |
 | `Part.AnnotationSets` + `AddInAProduct(Product, "ISO")` | FTA | se crea (o reutiliza) el conjunto de anotaciones; error claro si la licencia FTA no está disponible |
-| `TPSViewFactory.CreateView(plano, 1)` + `ActiveView` | FTA | vistas de anotación en XY, YZ y ZX |
-| `UserSurfaces.Generate` / `MakeUserSurfaceNode` | FTA | depende de la búsqueda topológica (mismas palabras clave que los redondeos) |
-| `AnnotationFactory2.CreateSemanticDimension(sup, 1, 1)` (diámetro) y `CreateNonSemanticDimension(sup, 1, 0)` (distancia) | FTA | cotas de diámetro de taladros y cotas generales |
-| `CreateEvoluateText` + `Text.Get2dAnnot.Text` | FTA | llamadas de taladro y notas con el texto de CIMA |
+| `TPSViewFactory.CreateView(plano, 1)` + `ActiveView` | FTA | vistas de anotación en XY, YZ y ZX, creadas en el orden de las vistas del plano (vista principal primero) |
+| `UserSurfaces.Generate` / `MakeUserSurfaceNode` | FTA | caras extremas planas buscadas por posición (sin depender del sentido de la normal); cilindros por radio y, si `GetCOG` responde, por el eje del taladro |
+| `AnnotationFactory2.CreateSemanticDimension(sup, 1, 1)` (diámetro) y `CreateNonSemanticDimension(sup, 1, 0)` (distancia) | FTA | cada cota prueba las vistas compatibles (la distancia en vistas que contienen su dirección; el diámetro primero en la vista normal al eje); si ninguna sirve, el registro da el error de CATIA por vista |
+| `CreateEvoluateText(cilindro, x, y, z, True)` + `Text.Get2dAnnot.Text` | llamadas de taladro | apoyadas en el cilindro del taladro (una llamada con línea de referencia no admite un apoyo paralelo a la vista); notas sin línea de referencia en la cara superior o, si no es plana, en el plano de origen |
 
 En 3DEXPERIENCE el plano se crea con `PLMNewService.PLMCreate "Drawing"` y las anotaciones con la misma API
 que en V5: ambas cosas están pendientes de validar en vuestra versión.

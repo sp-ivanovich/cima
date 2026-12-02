@@ -250,7 +250,13 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       const st = await this.status()
       if (!st.running) return failed(req.jobId, 'CATIA no está abierto (o no responde): abre CATIA con la pieza y pulsa «Actualizar».')
       const settings = deps.getSettings()
-      const text = generateDrawingScript({ target: req.target, layout: req.layout, template: req.template, generateDimensions: req.generateDimensions })
+      const text = generateDrawingScript({
+        target: req.target,
+        layout: req.layout,
+        template: req.template,
+        generateDimensions: req.generateDimensions,
+        source: req.source,
+      })
       return runJob('drawing', req.jobId, text, emit, Math.max(60, settings.catia.timeoutSec) * 1000)
     },
 
@@ -263,7 +269,14 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
       const st = await this.status()
       if (!st.running) return failed(req.jobId, 'CATIA no está abierto (o no responde): abre CATIA con la pieza y pulsa «Actualizar».')
       const settings = deps.getSettings()
-      const text = generateAnnotationScript({ target: req.target, annotations: req.annotations, notes: req.notes })
+      const text = generateAnnotationScript({
+        target: req.target,
+        annotations: req.annotations,
+        notes: req.notes,
+        bbox: req.bbox,
+        viewNormals: req.viewNormals,
+        source: req.source,
+      })
       return runJob('fta', req.jobId, text, emit, Math.max(60, settings.catia.timeoutSec) * 1000)
     },
 

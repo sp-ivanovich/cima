@@ -5,7 +5,7 @@
  */
 import type { CadModel, Feature, Part } from '../model/schema'
 import { partContext, type EvalContext, type ModelParameterResolution } from '../model/evaluate'
-import { planeFrame, resolvePositions, resolveSketch, toWorld, v3, type Loop, type V2, type V3 } from '../model/geometry'
+import { planeFrame, resolvePositions, resolveSketch, toWorld, toWorldDir, v3, type Loop, type LoopSegment, type V2, type V3 } from '../model/geometry'
 import type { Annotation3D, HoleHead } from './types'
 
 /** Number for drawings: up to 2 decimals, decimal comma (ISO / Spanish usage). */
@@ -16,6 +16,44 @@ export function fmtDim(n: number): string {
 }
 
 const MAX_DIAMETERS = 8
+
+/** Callout lines for `count` equal holes, from the lines of one hole feature (replaces its "n× " prefix). */
+export function withCount(lines: string[], count: number): string[] {
+  const first = (lines[0] ?? '').replace(/^\d+× /, '')
+  return [count > 1 ? `${count}× ${first}` : first, ...lines.slice(1)]
+}
+
+/**
+ * Global axes whose overall size is already given by a diameter (discs, shafts): the drawing, the viewer labels
+ * and the FTA annotations do not repeat them as linear overall dimensions.
+ */
+export function coveredOverallAxes(annotations: Annotation3D[], bbox: [V3, V3], axialChains = true): Set<number> {
+  const covered = new Set<number>()
+  const ext = (i: number) => bbox[1][i]! - bbox[0][i]!
+  const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.01, 0.005 * Math.max(Math.abs(a), Math.abs(b)))
+  const axisOf = (d: V3) => [0, 1, 2].find((i) => Math.abs(Math.abs(d[i]!) - 1) < 1e-6)
+  for (const a of annotations) {
+    if (a.kind === 'diameter' && !a.inner) {
+      const k = axisOf(a.axis)
+      if (k === undefined) continue
+      const others = [0, 1, 2].filter((i) => i !== k)
+      if (others.every((i) => near(ext(i), a.diameter))) others.forEach((i) => covered.add(i))
+    } else if (a.kind === 'revolved') {
+      const k = axisOf(a.axis)
+      if (k === undefined) continue
+      const dmax = Math.max(...a.steps.map((s) => s.diameter))
+      const others = [0, 1, 2].filter((i) => i !== k)
+      if (others.every((i) => near(ext(i), dmax))) others.forEach((i) => covered.add(i))
+      if (a.breaks.length >= 2) covered.add(k)
+    }
+  }
+  return covered
+}
+
+/** True when a hole has internal details that only a section shows well (head, blind bottom, thread). */
+export function holeHasDetail(a: Extract<Annotation3D, { kind: 'hole' }>): boolean {
+  return !!a.head || !a.through || !!a.thread
+}
 
 function holeLines(count: number, d: number, through: boolean, depth: number | undefined, thread: { size: string; depth?: number } | undefined, head: HoleHead | undefined): string[] {
   const prefix = count > 1 ? `${count}× ` : ''
@@ -140,6 +178,72 @@ function revolvedAnnotation(f: Extract<Feature, { type: 'shaft' }>, ctx: EvalCon
   }
 }
 
+/** Groove of a revolved part: axial range and bottom diameter (the outer diameter comes from the shaft steps). */
+function grooveAnnotation(f: Extract<Feature, { type: 'groove' }>, ctx: EvalContext, index: number, revolved: Annotation3D[]): Annotation3D | null {
+  const sk = resolveSketch(f.sketch, ctx, f.id)
+  const axial = (p: V2) => (f.axis === 'u' ? p[0] : p[1])
+  const radial = (p: V2) => Math.abs(f.axis === 'u' ? p[1] : p[0])
+  const pts: V2[] = []
+  for (const loop of sk.loops) {
+    if (loop.kind !== 'segments') continue
+    for (const s of loop.segments) pts.push(s.from, s.to)
+  }
+  if (pts.length < 3) return null
+  const from = Math.min(...pts.map(axial))
+  const to = Math.max(...pts.map(axial))
+  const rMin = Math.min(...pts.map(radial))
+  const rMax = Math.max(...pts.map(radial))
+  if (to - from < 1e-6 || rMin < 1e-6) return null
+  const axisDir = f.axis === 'u' ? sk.frame.u : sk.frame.v
+  const radialDir = f.axis === 'u' ? sk.frame.v : sk.frame.u
+  // Outer diameter where the groove is cut: the shaft step around it (same axis), else the groove sketch itself.
+  const mid = (from + to) / 2
+  let outer = 2 * rMax
+  for (const r of revolved) {
+    if (r.kind !== 'revolved' || Math.abs(Math.abs(v3.dot(r.axis, axisDir)) - 1) > 1e-6) continue
+    const step = r.steps.find((s) => s.from - 1e-6 <= mid && mid <= s.to + 1e-6)
+    if (step) outer = Math.min(outer, step.diameter)
+  }
+  if (outer <= 2 * rMin + 1e-6) return null
+  return { kind: 'groove', id: `groove_${index}`, featureId: f.id, origin: sk.frame.origin, axis: axisDir, radial: radialDir, from, to, diameter: 2 * rMin, outer }
+}
+
+/**
+ * Bends of a sheet-metal profile: pairs of concentric arcs of the pad sketch whose radii differ by the sheet
+ * thickness (inner radius = bend radius).
+ */
+function bendAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): void {
+  if (!part.sheetMetal) return
+  let t: number
+  try {
+    t = ctx.pos(part.sheetMetal.thickness)
+  } catch {
+    return
+  }
+  let n = 0
+  for (const f of part.features) {
+    if (f.suppressed || f.type !== 'pad') continue
+    let sk
+    try {
+      sk = resolveSketch(f.sketch, ctx, f.id)
+    } catch {
+      continue
+    }
+    const arcs = sk.loops.flatMap((l) => (l.kind === 'segments' ? l.segments.filter((s): s is Extract<LoopSegment, { kind: 'arc' }> => s.kind === 'arc') : []))
+    for (const inner of arcs) {
+      const outer = arcs.find((o) => o !== inner && Math.hypot(o.center[0] - inner.center[0], o.center[1] - inner.center[1]) < 1e-6 && Math.abs(o.radius - inner.radius - t) < 1e-3 * Math.max(1, t))
+      if (!outer) continue
+      const dir = (p: V2): V3 => {
+        const d: V2 = [p[0] - inner.center[0], p[1] - inner.center[1]]
+        const l = Math.hypot(d[0], d[1]) || 1
+        return toWorldDir(sk.frame, [d[0] / l, d[1] / l])
+      }
+      out.push({ kind: 'bend', id: `bend_${n++}`, featureId: f.id, center: toWorld(sk.frame, inner.center), axis: sk.frame.n, inner: inner.radius, thickness: t, from: dir(inner.from), to: dir(inner.to) })
+      if (n >= 4) return
+    }
+  }
+}
+
 function noteAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): void {
   const radii = new Set<string>()
   const chamfers = new Set<string>()
@@ -191,6 +295,7 @@ export function deriveAnnotations(
   const ctx = partContext(model, part.id, resolution)
   let holeIndex = 0
   let revIndex = 0
+  let grooveIndex = 0
   for (const f of part.features) {
     if (f.suppressed) continue
     try {
@@ -202,11 +307,15 @@ export function deriveAnnotations(
       } else if (f.type === 'shaft') {
         const a = revolvedAnnotation(f, ctx, revIndex++)
         if (a) out.push(a)
+      } else if (f.type === 'groove') {
+        const a = grooveAnnotation(f, ctx, grooveIndex++, out)
+        if (a) out.push(a)
       }
     } catch {
       /* features with invalid values are reported by the validation; no annotation */
     }
   }
+  bendAnnotations(part, ctx, out)
   noteAnnotations(part, ctx, out)
   return out
 }

@@ -3,9 +3,8 @@
 // measurement methods are not mockable from JScript: they throw, so topology-based features
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
 var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
-  views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0, deleted: 0, docsAdded: 0 };
-var MOCK_APP = null;
-var OPEN_DOCS = [];
+  views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0,
+  sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0 };
 // FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
 function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
 
@@ -238,6 +237,7 @@ function newDocument(kind) {
   d.ExportData = function (p, fmt) { if (fmt !== 'stp') mockProblem('ExportData format ' + fmt); MOCK.saved.push(p); };
   var product = obj({ PartNumber: kind + docCount, Name: kind + docCount });
   product.ReferenceProduct = product;
+  product.Parent = d;
   if (kind === 'Part') d.Part = newPart(d);
   if (kind === 'Product') {
     var items = [];
@@ -270,6 +270,7 @@ function newDocument(kind) {
   }
   d.Product = product;
   MOCK.lastDoc = d;
+  MOCK.docs.push(d);
   return d;
 }
 
@@ -294,10 +295,23 @@ function newDrawingView(name) {
     if (profType !== 'Offset' && profType !== 'Aligned') mockProblem('DefineSectionView profile type ' + profType);
     if (side !== 0 && side !== 1) mockProblem('DefineSectionView side ' + side);
     if (!parent || !parent.defined) mockProblem('DefineSectionView without a defined parent view');
+    // A derived view without its own 3D link comes out empty in CATIA.
+    if (!gb.Document) mockProblem('section view ' + name + ' without 3D document');
+    MOCK.sections++;
+    gb.defined = true;
+  };
+  gb.DefineCircularDetailView = function (cx, cy, r, parent) {
+    if (arguments.length !== 4 || typeof cx !== 'number' || typeof cy !== 'number') mockProblem('DefineCircularDetailView(x, y, r, parent)');
+    if (!(r > 0)) mockProblem('DefineCircularDetailView radius <= 0');
+    if (!parent || !parent.defined) mockProblem('DefineCircularDetailView without a defined parent view');
+    if (!gb.Document) mockProblem('detail view ' + name + ' without 3D document');
+    MOCK.details++;
     gb.defined = true;
   };
   gb.Update = function () { if (!gb.defined) mockProblem('Update of undefined view ' + name); };
   v.GenerativeBehavior = gb;
+  v.GenerativeLinks = obj({});
+  v.GenerativeLinks.CopyLinksTo = function () {};
   v.Activate = function () {};
   var texts = obj({});
   texts.Add = function (t, x, y) {
@@ -346,6 +360,7 @@ function newDrawing() {
   sheets.Item = function () { return sheet; };
   d.Sheets = sheets;
   MOCK.lastDrawing = d;
+  MOCK.docs.push(d);
   return d;
 }
 
@@ -362,7 +377,7 @@ function newAnnotationSet() {
     return a;
   };
   var fac = obj({});
-  fac.CreateEvoluateText = function (us, x, y, z, lead) { if (arguments.length !== 5 || !us) mockProblem('CreateEvoluateText(us, x, y, z, leader)'); return annotation(); };
+  fac.CreateEvoluateText = function (us, x, y, z, lead) { if (arguments.length !== 5 || !us) mockProblem('CreateEvoluateText(us, x, y, z, leader)'); MOCK.ftaTexts++; return annotation(); };
   fac.CreateNonSemanticDimension = function (us, t, st) { if (arguments.length !== 3 || !us) mockProblem('CreateNonSemanticDimension(us, type, subtype)'); MOCK.ftaDims++; return annotation(); };
   fac.CreateSemanticDimension = function (us, t, st) { if (arguments.length !== 3 || !us) mockProblem('CreateSemanticDimension(us, type, subtype)'); MOCK.ftaDims++; return annotation(); };
   set.AnnotationFactory = fac;
@@ -384,12 +399,34 @@ function MockCATIA() {
     MOCK.docsAdded++;
     return newDocument(kind);
   };
-  docs.Item = function (i) { return OPEN_DOCS[i - 1]; };
+  docs.Item = function (i) { return MOCK.docs[i - 1]; };
   app.Documents = docs;
   // In-place rebuild works on the active document: a pre-existing part.
   app.ActiveDocument = newDocument('Part');
-  MOCK_APP = app;
+  docs.Count = 1;
+  MOCK.app = app;
   return app;
+}
+
+// Keeps Documents.Count in step with the documents created so far.
+function mockSyncDocs() { if (MOCK.app) MOCK.app.Documents.Count = MOCK.docs.length; }
+
+// Drawing tests: an existing drawing of the open part becomes the active document.
+function MockActivateDrawing() {
+  var part = MOCK.docs[0];
+  var drw = newDrawing();
+  var v = drw.Sheets.ActiveSheet.Views.Add('Front view');
+  MOCK.views = [];
+  v.GenerativeBehavior.Document = part.Product;
+  MOCK.app.ActiveDocument = drw;
+  mockSyncDocs();
+}
+
+// Source tests: no active document; the open part is called name (found by its part number).
+function MockNoActiveDocument(name) {
+  MOCK.docs[0].Product.PartNumber = name;
+  MOCK.app.ActiveDocument = null;
+  mockSyncDocs();
 }
 
 // An existing part open in the session (changes from CIMA are applied to it). With prevSession, the part
@@ -410,8 +447,7 @@ function MockOpenPart(name, prevSession, prevFeatures) {
     MOCK.sets = 0;
     MOCK.strings = [];
   }
-  OPEN_DOCS.push(d);
-  MOCK_APP.Documents.Count = OPEN_DOCS.length;
+  mockSyncDocs();
 }
 
 function MockReport() {
@@ -419,7 +455,7 @@ function MockReport() {
     ',"formulas":' + MOCK.formulas.length + ',"params":' + MOCK.params.length + ',"saved":' + MOCK.saved.length +
     ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
     ',"views":' + MOCK.views.length + ',"texts":' + MOCK.texts + ',"leaders":' + MOCK.leaders + ',"lines2d":' + MOCK.lines2d +
-    ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims +
+    ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims + ',"sections":' + MOCK.sections + ',"details":' + MOCK.details + ',"ftaTexts":' + MOCK.ftaTexts +
     ',"deleted":' + MOCK.deleted + ',"docsAdded":' + MOCK.docsAdded +
     ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
   var strs = [];

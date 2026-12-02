@@ -1,41 +1,57 @@
 /**
  * VBScript generators for the 2D drawing (native CATDrawing) and the 3D annotations (FTA) in CATIA.
  *
- * Both work on the open CATIA session and its active document (normally the part CIMA has just sent):
- *  - Drawing: views with explicit projection vectors (DefineFrontView / DefineIsometricView), sections, scale and
- *    position taken from the CIMA layout, callouts (texts with leaders), notes, parts list and, without a drawing
- *    template, the frame and title block. Optionally CATIA's own "Generate dimensions" (associative, from 3D).
- *  - FTA: an annotation set with front views on the origin planes; overall distances between the extreme faces,
- *    hole diameters (semantic dimensions) and hole callouts / general notes as texts on the entry faces.
+ * Both work on the open CATIA session. The 3D document is the active part or product; when the active document is
+ * a drawing, the part or product its views show; else the part CIMA sent last if it is still open (CatiaSourceHint).
+ * The log says which document was used.
+ *  - Drawing: views with explicit projection vectors (DefineFrontView / DefineIsometricView), sections
+ *    (DefineSectionView) and detail views (DefineCircularDetailView), each with its own link to the 3D document,
+ *    scale and position taken from the CIMA layout, callouts (texts with leaders), parts list and, without a drawing
+ *    start model, the frame, title block and notes (a start model brings its own). Optionally CATIA's own
+ *    "Generate dimensions" (associative, from 3D).
+ *  - FTA: an annotation set with front views on the origin planes (main view of the drawing first); overall
+ *    distances between the extreme planar faces, diameters of holes, discs and shaft steps (semantic dimensions
+ *    when possible) and hole callouts / general notes as texts. Each annotation tries the compatible views in turn
+ *    and logs why it could not be created.
  *
  * Only documented automation calls are used (see docs/catia-validacion.md); every step reports its own result,
  * so a call that a CATIA release does not accept is reported without stopping the rest.
  */
-import type { CatiaTarget } from '@shared/catia/types'
-import type { Annotation3D, DrawingLayout, ViewId } from '@shared/drawing/types'
+import type { CatiaSourceHint, CatiaTarget } from '@shared/catia/types'
+import type { Annotation3D, DrawingLayout } from '@shared/drawing/types'
+import { coveredOverallAxes, fmtDim } from '@shared/drawing/annotate'
 import { vn, vs } from './generator'
 import { vbsRuntime } from './vbs-runtime'
 
 export interface DrawingScriptRequest {
   target: CatiaTarget
   layout: DrawingLayout
-  /** .CATDrawing template (V5). Empty = CIMA frame and title block. */
+  /** .CATDrawing start model (V5): it brings frame, title block and notes. Empty = CIMA ones. */
   template?: string
   /** Run CATIA "Generate dimensions" (associative dimensions from the 3D). */
   generateDimensions: boolean
+  source?: CatiaSourceHint
 }
 
 export interface AnnotationScriptRequest {
   target: CatiaTarget
   annotations: Annotation3D[]
   notes: string[]
+  bbox?: [[number, number, number], [number, number, number]]
+  /** Normals of the drawing's principal views, main view first. */
+  viewNormals?: Array<[number, number, number]>
+  source?: CatiaSourceHint
 }
-
-const VIEW_NAME: Record<ViewId, string> = { front: 'Alzado', top: 'Planta', side: 'Perfil', iso: 'Isometrica' }
 
 /** VBScript expression for a multi-line text. */
 function vtext(lines: string[]): string {
   return lines.map((l) => vs(l)).join(' & vbLf & ')
+}
+
+/** VBScript array of strings. */
+function vsArray(names: string[] | undefined): string {
+  const list = [...new Set((names ?? []).map((n) => n.trim()).filter(Boolean))]
+  return `Array(${list.map(vs).join(', ')})`
 }
 
 function entry(): string[] {
@@ -88,6 +104,188 @@ function runWrapper(target: CatiaTarget, body: string[]): string[] {
     'End Sub',
   ]
 }
+
+// ---------------------------------------------------------------------------
+// Source document (V5): active part/product, the 3D document of an active drawing, or a document by name
+// ---------------------------------------------------------------------------
+
+const SOURCE_RUNTIME = `
+' ---------- CIMA source document ----------
+' Kind of a CATIA document: "part", "product", "drawing" or "" (type name, file extension, then its properties).
+Function CimaDocKind(d)
+  Dim t, n, o
+  CimaDocKind = ""
+  On Error Resume Next
+  t = ""
+  t = TypeName(d)
+  If t = "PartDocument" Then CimaDocKind = "part"
+  If t = "ProductDocument" Then CimaDocKind = "product"
+  If t = "DrawingDocument" Then CimaDocKind = "drawing"
+  If CimaDocKind <> "" Then Exit Function
+  n = ""
+  n = LCase(CStr(d.Name))
+  If Right(n, 8) = ".catpart" Then CimaDocKind = "part"
+  If Right(n, 11) = ".catproduct" Then CimaDocKind = "product"
+  If Right(n, 11) = ".catdrawing" Then CimaDocKind = "drawing"
+  If CimaDocKind <> "" Then Exit Function
+  Err.Clear
+  Set o = Nothing
+  Set o = d.Sheets
+  If Err.Number = 0 And Not o Is Nothing Then
+    CimaDocKind = "drawing"
+    Exit Function
+  End If
+  Err.Clear
+  Set o = Nothing
+  Set o = d.Part
+  If Err.Number = 0 And Not o Is Nothing Then
+    CimaDocKind = "part"
+    Exit Function
+  End If
+  Err.Clear
+  Set o = Nothing
+  Set o = d.Product
+  If Err.Number = 0 And Not o Is Nothing Then
+    Set o = Nothing
+    Set o = d.Selection
+    If Err.Number = 0 And Not o Is Nothing Then CimaDocKind = "product"
+  End If
+  Err.Clear
+End Function
+
+' Document owning an object (product, part, body...): its reference product's document, else up the Parent chain.
+Function CimaOwnerDoc(o)
+  Dim cur, nxt, i, k
+  Set CimaOwnerDoc = Nothing
+  On Error Resume Next
+  Set cur = o
+  Err.Clear
+  Set nxt = Nothing
+  Set nxt = o.ReferenceProduct.Parent
+  If Err.Number = 0 And Not nxt Is Nothing Then
+    k = CimaDocKind(nxt)
+    If k = "part" Or k = "product" Then
+      Set CimaOwnerDoc = nxt
+      Exit Function
+    End If
+  End If
+  Err.Clear
+  For i = 0 To 8
+    If cur Is Nothing Then Exit Function
+    k = CimaDocKind(cur)
+    If k = "part" Or k = "product" Then
+      Set CimaOwnerDoc = cur
+      Exit Function
+    End If
+    Set nxt = Nothing
+    Set nxt = cur.Parent
+    If Err.Number <> 0 Then
+      Err.Clear
+      Exit Function
+    End If
+    Set cur = nxt
+  Next
+End Function
+
+' 3D document shown by the views of a drawing document (the first generative view linked to a part or product).
+Function CimaDrawingSource(drw)
+  Dim sh, i, j, o, d
+  Set CimaDrawingSource = Nothing
+  On Error Resume Next
+  For i = 1 To drw.Sheets.Count
+    Set sh = drw.Sheets.Item(i)
+    For j = 1 To sh.Views.Count
+      Set o = Nothing
+      Set o = sh.Views.Item(j).GenerativeBehavior.Document
+      Err.Clear
+      If Not IsEmpty(o) Then
+        If Not o Is Nothing Then
+          Set d = CimaOwnerDoc(o)
+          If Not d Is Nothing Then
+            Set CimaDrawingSource = d
+            Exit Function
+          End If
+        End If
+      End If
+      Err.Clear
+    Next
+  Next
+  Err.Clear
+End Function
+
+' Open part (or product) whose name or part number is one of names (array, in order of preference).
+Function CimaFindDoc(names, wantPart)
+  Dim i, j, d, k, nm, pn
+  Set CimaFindDoc = Nothing
+  On Error Resume Next
+  For j = 0 To UBound(names)
+    For i = 1 To G_APP.Documents.Count
+      Set d = Nothing
+      Set d = G_APP.Documents.Item(i)
+      k = CimaDocKind(d)
+      If k = "part" Or (k = "product" And Not wantPart) Then
+        nm = LCase(CStr(d.Name))
+        If InStrRev(nm, ".") > 1 Then nm = Left(nm, InStrRev(nm, ".") - 1)
+        pn = ""
+        pn = LCase(CStr(d.Product.PartNumber))
+        Err.Clear
+        If nm = LCase(names(j)) Or pn = LCase(names(j)) Then
+          Set CimaFindDoc = d
+          Exit Function
+        End If
+      End If
+      Err.Clear
+    Next
+  Next
+  Err.Clear
+End Function
+
+Function CimaActiveName()
+  CimaActiveName = "ninguno"
+  On Error Resume Next
+  CimaActiveName = G_APP.ActiveDocument.Name
+  Err.Clear
+End Function
+
+' 3D document to work on (wantPart: the 3D annotations need a part). Logs which one and why.
+Function CimaSourceDoc(names, wantPart)
+  Dim ad, k, d, what
+  Set CimaSourceDoc = Nothing
+  On Error Resume Next
+  Set ad = Nothing
+  Set ad = G_APP.ActiveDocument
+  Err.Clear
+  k = ""
+  If Not ad Is Nothing Then k = CimaDocKind(ad)
+  If k = "part" Or (k = "product" And Not wantPart) Then
+    CimaLog "info", "Documento de origen: " & ad.Name & " (documento activo)"
+    Set CimaSourceDoc = ad
+    Exit Function
+  End If
+  Set d = Nothing
+  If k = "drawing" Then
+    Set d = CimaDrawingSource(ad)
+    If Not d Is Nothing Then
+      If wantPart And CimaDocKind(d) <> "part" Then Set d = Nothing
+    End If
+    If Not d Is Nothing Then
+      CimaLog "info", "Documento de origen: " & d.Name & " (el documento activo, " & ad.Name & ", es un plano: se usa la pieza que muestran sus vistas)"
+      Set CimaSourceDoc = d
+      Exit Function
+    End If
+  End If
+  Set d = CimaFindDoc(names, wantPart)
+  If Not d Is Nothing Then
+    what = "no hay documento activo"
+    If k = "drawing" Then what = "el documento activo es un plano"
+    If k = "product" Then what = "el documento activo es un producto"
+    CimaLog "info", "Documento de origen: " & d.Name & " (" & what & ": se usa la pieza de CIMA abierta en la sesion)"
+    Set CimaSourceDoc = d
+    Exit Function
+  End If
+  Err.Clear
+End Function
+`
 
 // ---------------------------------------------------------------------------
 // Drawing
@@ -162,8 +360,9 @@ Function CimaGenDoc(gb)
   CimaGenDoc = False
 End Function
 
-' Creates a view. kind: "front", "iso" or "section" (prof = Array(x1, y1, x2, y2) in the parent view).
-Sub CimaDrwView(id, name, kind, hx, hy, hz, vx, vy, vz, scl, ox, oy, parentId, prof, side)
+' Creates a view. kind: "front", "iso", "section" (prof = Array(x1, y1, x2, y2) in the parent view, side 0/1) or
+' "detail" (circle cx, cy, cr in the parent view). Parent coordinates are model mm in the parent view axes.
+Sub CimaDrwView(id, name, kind, hx, hy, hz, vx, vy, vz, scl, ox, oy, parentId, prof, side, cx, cy, cr)
   Dim v, gb, parent
   On Error Resume Next
   Err.Clear
@@ -173,14 +372,25 @@ Sub CimaDrwView(id, name, kind, hx, hy, hz, vx, vy, vz, scl, ox, oy, parentId, p
     Exit Sub
   End If
   Set gb = v.GenerativeBehavior
-  If kind = "section" Then
+  If kind = "section" Or kind = "detail" Then
     Set parent = Nothing
     If G_DRW_VIEWS.Exists(parentId) Then Set parent = G_DRW_VIEWS(parentId)
     If parent Is Nothing Then
-      CimaFeature id, "error", "La vista base de la seccion no existe"
+      CimaFeature id, "error", "La vista base (" & parentId & ") no existe"
       Exit Sub
     End If
-    gb.DefineSectionView prof, "SectionView", "Offset", side, parent.GenerativeBehavior
+    ' The derived view needs its own link to the 3D document: without it CATIA leaves it empty (blank section).
+    If Not CimaGenDoc(gb) Then
+      Err.Clear
+      parent.GenerativeLinks.CopyLinksTo v.GenerativeLinks
+      If Err.Number <> 0 Then CimaLog "warn", name & ": sin enlace a la pieza 3D (" & CIMA_LASTERR & ")"
+      Err.Clear
+    End If
+    If kind = "section" Then
+      gb.DefineSectionView prof, "SectionView", "Offset", side, parent.GenerativeBehavior
+    Else
+      gb.DefineCircularDetailView cx, cy, cr, parent.GenerativeBehavior
+    End If
   Else
     If Not CimaGenDoc(gb) Then
       CimaFeature id, "error", "No se pudo asociar la pieza 3D a la vista: " & CIMA_LASTERR
@@ -280,18 +490,15 @@ function drawingBody(req: DrawingScriptRequest): string[] {
     )
   } else {
     B.push(
-      "  ' V5: the active part or product, then a new drawing document.",
-      '  Set G_3DDOC = G_APP.ActiveDocument',
-      '  If Err.Number <> 0 Then',
-      ...fail('"No hay ningun documento activo en CATIA: abre la pieza o el producto"'),
-      '  End If',
-      '  If TypeName(G_3DDOC) = "DrawingDocument" Then',
-      ...fail('"El documento activo ya es un plano: activa la pieza o el producto"'),
+      "  ' V5: the 3D document (active part or product, the one shown by an active drawing, or CIMA's last part).",
+      `  Set G_3DDOC = CimaSourceDoc(${vsArray(req.source?.names)}, False)`,
+      '  If G_3DDOC Is Nothing Then',
+      ...fail('"No hay pieza ni producto del que hacer el plano: activa en CATIA la pieza o el producto (documento activo: " & CimaActiveName() & ")"'),
       '  End If',
       '  Err.Clear',
       req.template ? `  Set ddoc = G_APP.Documents.NewFrom(${vs(req.template)})` : '  Set ddoc = G_APP.Documents.Add("Drawing")',
       '  If CimaErr("Documento de plano") Then',
-      ...fail(req.template ? '"No se pudo abrir la plantilla de plano: " & CIMA_LASTERR' : 'CIMA_LASTERR'),
+      ...fail(req.template ? '"No se pudo abrir el modelo de inicio de plano: " & CIMA_LASTERR' : 'CIMA_LASTERR'),
       '  End If',
       '  Set G_DRW_SHEET = ddoc.Sheets.ActiveSheet',
       '  If Err.Number <> 0 Then',
@@ -299,6 +506,7 @@ function drawingBody(req: DrawingScriptRequest): string[] {
       '    Set G_DRW_SHEET = ddoc.Sheets.Item(1)',
       '  End If',
     )
+    if (req.template) B.push(`  CimaLog "info", "Modelo de inicio de plano: ${req.template.replace(/"/g, '""')} (marco, cajetin y notas de la plantilla)"`)
   }
   if (!req.template) {
     B.push(
@@ -320,20 +528,22 @@ function drawingBody(req: DrawingScriptRequest): string[] {
     `  If Abs(G_DRW_K - 1) > 0.01 Then CimaLog "warn", "La hoja mide " & Round(aw) & " x " & Round(ah) & " mm (CIMA la preparo en ${L.format}): la composicion se adapta a la hoja."`,
     `  G_PARTID = "plano"`,
   )
-  // Views: base views first, sections after their parent.
-  const ordered = [...L.views].sort((a, b) => Number(!!a.section) - Number(!!b.section))
+  // Views: base views first, then sections and details (after their parent).
+  const rank = (v: DrawingLayout['views'][number]) => (v.detail ? 2 : v.section ? 1 : 0)
+  const ordered = [...L.views].sort((a, b) => rank(a) - rank(b))
   for (const v of ordered) {
-    const kind = v.section ? 'section' : v.id === 'iso' ? 'iso' : 'front'
-    const name = v.section ? `Seccion ${v.section.label}-${v.section.label}` : VIEW_NAME[v.id]
+    const kind = v.detail ? 'detail' : v.section ? 'section' : v.id === 'iso' ? 'iso' : 'front'
     const prof = v.section ? `Array(${v.section.profile.map(vn).join(', ')})` : 'Array(0, 0, 0, 0)'
+    const parent = v.section?.parent ?? v.detail?.parent ?? ''
+    const det = v.detail ? `${vn(v.detail.center[0])}, ${vn(v.detail.center[1])}, ${vn(v.detail.radius)}` : '0, 0, 0'
     B.push(
-      `  CimaDrwView ${vs(v.id)}, ${vs(name)}, ${vs(kind)}, ${v.H.map(vn).join(', ')}, ${v.V.map(vn).join(', ')}, ${vn(L.scale)}, ${vn(v.ox)}, ${vn(v.oy)}, ${vs(v.section?.parent ?? '')}, ${prof}, ${v.section?.side ?? 0}`,
+      `  CimaDrwView ${vs(v.id)}, ${vs(v.name)}, ${vs(kind)}, ${v.H.map(vn).join(', ')}, ${v.V.map(vn).join(', ')}, ${vn(v.scale)}, ${vn(v.ox)}, ${vn(v.oy)}, ${vs(parent)}, ${prof}, ${v.section?.side ?? 0}, ${det}`,
     )
   }
   for (const c of L.callouts) {
     B.push(`  CimaDrwCallout ${vs(c.view)}, ${vtext(c.lines)}, ${vn(c.anchor[0])}, ${vn(c.anchor[1])}, ${vn(c.at[0])}, ${vn(c.at[1])}`)
   }
-  // Background: notes, parts list and (without template) frame and title block.
+  // Background: parts list and, without a start model, frame, title block and notes (the start model has its own).
   B.push('  Err.Clear', '  Set bg = G_DRW_SHEET.Views.Item(2)', '  bg.Activate', '  Set f2 = bg.Factory2D', '  Err.Clear')
   if (!req.template) {
     const [fx0, fy0, fx1, fy1] = L.frame
@@ -372,10 +582,10 @@ function drawingBody(req: DrawingScriptRequest): string[] {
     cell('Formato', L.format, tx0 + 95, ty0 + 12, 12)
     cell('Proyeccion', L.projection === 'first' ? 'Europea (ISO E)' : 'Americana (ISO A)', tx0 + 115, ty0 + 12, 12, 2.5)
     cell('Hoja', '1 / 1', tx0 + 150, ty0 + 12, 12)
-  }
-  if (L.notes.length) {
-    const notes = ['NOTAS', ...L.notes.map((n, i) => `${i + 1}. ${n}`)]
-    B.push(`  CimaBgText bg, ${vtext(notes)}, ${vn(L.frame[0] + 5)}, ${vn(L.frame[1] + 6 + 4.6 * notes.length)}, 3`)
+    if (L.notes.length) {
+      const notes = ['NOTAS', ...L.notes.map((n, i) => `${i + 1}. ${n}`)]
+      B.push(`  CimaBgText bg, ${vtext(notes)}, ${vn(L.frame[0] + 5)}, ${vn(L.frame[1] + 6 + 4.6 * notes.length)}, 3`)
+    }
   }
   if (L.bom.length) {
     const rows = L.bom.length + 1
@@ -420,7 +630,7 @@ export function generateDrawingScript(req: DrawingScriptRequest): string {
     "' Ejecucion: cscript //nologo //U este_archivo.vbs   (con CATIA abierto y la pieza activa)",
     '',
   ]
-  return [...header, vbsRuntime('vbs'), DRAWING_RUNTIME, ...runWrapper(req.target, drawingBody(req)), ...entry()].join('\r\n')
+  return [...header, vbsRuntime('vbs'), SOURCE_RUNTIME, DRAWING_RUNTIME, ...runWrapper(req.target, drawingBody(req)), ...entry()].join('\r\n')
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +639,7 @@ export function generateDrawingScript(req: DrawingScriptRequest): string {
 
 const FTA_RUNTIME = `
 ' ---------- CIMA 3D annotation (FTA) helpers ----------
-Dim G_FTA_SET, G_FTA_FAC, G_FTA_FAC2, G_FTA_VIEWS(2)
+Dim G_FTA_SET, G_FTA_FAC, G_FTA_FAC2, G_FTA_VIEWS(2), G_FTA_WHY
 
 ' Annotation set of the part: an existing one, else a new ISO set.
 Function CimaFtaSet()
@@ -461,6 +671,10 @@ Function CimaFtaSet()
   Set CimaFtaSet = aset
 End Function
 
+Function CimaFtaViewName(which)
+  CimaFtaViewName = Array("XY", "YZ", "ZX")(which)
+End Function
+
 ' Front annotation view on an origin plane (0 = XY, 1 = YZ, 2 = ZX).
 Function CimaFtaView(which)
   Dim pl
@@ -470,48 +684,29 @@ Function CimaFtaView(which)
   If which = 1 Then Set pl = G_PART.OriginElements.PlaneYZ
   If which = 2 Then Set pl = G_PART.OriginElements.PlaneZX
   Set CimaFtaView = G_FTA_SET.TPSViewFactory.CreateView(G_PART.CreateReferenceFromObject(pl), 1)
+  If Err.Number <> 0 Then CimaLog "warn", "Vista de anotacion " & CimaFtaViewName(which) & ": " & Err.Description
   Err.Clear
 End Function
 
-Sub CimaFtaUseView(which)
+Function CimaFtaUseView(which)
+  CimaFtaUseView = False
   On Error Resume Next
-  If G_FTA_VIEWS(which) Is Nothing Then Exit Sub
+  If G_FTA_VIEWS(which) Is Nothing Then Exit Function
+  Err.Clear
   Set G_FTA_SET.ActiveView = G_FTA_VIEWS(which)
   If Err.Number <> 0 Then
     Err.Clear
     G_FTA_SET.ActiveView = G_FTA_VIEWS(which)
   End If
+  CimaFtaUseView = (Err.Number = 0)
   Err.Clear
-End Sub
+End Function
 
-' User surface of the first face matching the filter (cylinders can be filtered by radius).
-Function CimaFtaSurface(nAxis, nSign, onAxis, onAt, surf, radius)
-  Dim refs(), n, i, mode, us, m, r, pick
-  Set CimaFtaSurface = Nothing
-  ReDim refs(0)
-  n = CimaCollectFaces(refs, nAxis, nSign, onAxis, onAt, surf, 0.01)
-  If n = 0 Then Exit Function
-  pick = 0
+' User surface from the face refs(0): the reference forms that CATIA accepts differ between releases.
+Function CimaFtaUS(refs)
+  Dim mode, us
+  Set CimaFtaUS = Nothing
   On Error Resume Next
-  If radius > 0 Then
-    pick = -1
-    For i = 0 To n - 1
-      Err.Clear
-      Set m = G_SPA.GetMeasurable(refs(i))
-      r = m.Radius
-      If Err.Number = 0 Then
-        If Abs(r - radius) < 0.01 Then
-          pick = i
-          Exit For
-        End If
-      End If
-    Next
-    Err.Clear
-    If pick < 0 Then Exit Function
-  End If
-  Set refs(0) = refs(pick)
-  G_TOPO_NAMES(0) = G_TOPO_NAMES(pick)
-  Set G_TOPO_VALS(0) = G_TOPO_VALS(pick)
   CimaKeepRefs refs, 1
   For mode = 0 To 2
     Set refs(0) = G_TOPO_REFS0(0)
@@ -519,12 +714,112 @@ Function CimaFtaSurface(nAxis, nSign, onAxis, onAt, surf, radius)
       Err.Clear
       Set us = G_PART.UserSurfaces.Generate(refs(0))
       If Err.Number = 0 Then
-        Set CimaFtaSurface = us
+        Set CimaFtaUS = us
         Exit Function
+      End If
+      G_FTA_WHY = "UserSurfaces.Generate: " & Err.Description
+    End If
+  Next
+  Err.Clear
+End Function
+
+' Keeps only candidate i of the last topology search in refs(0).
+Sub CimaFtaPick(refs, i)
+  Set refs(0) = refs(i)
+  G_TOPO_NAMES(0) = G_TOPO_NAMES(i)
+  Set G_TOPO_VALS(0) = G_TOPO_VALS(i)
+End Sub
+
+' Planar face normal to axis k at coordinate atK (the side does not matter: extreme faces always face outwards).
+Function CimaFtaPlane(k, atK)
+  Dim refs(), n
+  Set CimaFtaPlane = Nothing
+  ReDim refs(0)
+  n = CimaCollectFaces(refs, -1, 0, k, atK, "plane", 0.01)
+  If n = 0 Then
+    G_FTA_WHY = "no hay cara plana en " & Array("X", "Y", "Z")(k) & " = " & CimaNum(atK) & " (borde redondeado, chaflan o superficie curva)"
+    Exit Function
+  End If
+  CimaFtaPick refs, 0
+  Set CimaFtaPlane = CimaFtaUS(refs)
+End Function
+
+' Cylindrical face of the radius; with a centre (cx, cy, cz) and axis k the one whose axis passes there.
+Function CimaFtaCylinder(radius, k, cx, cy, cz)
+  Dim refs(), n, i, m, r, cg(2), pick, off, c(2), j
+  Set CimaFtaCylinder = Nothing
+  ReDim refs(0)
+  n = CimaCollectFaces(refs, -1, 0, -1, 0, "cylinder", 0.01)
+  If n = 0 Then
+    G_FTA_WHY = "no se encontraron caras cilindricas"
+    Exit Function
+  End If
+  c(0) = cx: c(1) = cy: c(2) = cz
+  pick = -1
+  On Error Resume Next
+  For i = 0 To n - 1
+    Err.Clear
+    Set m = G_SPA.GetMeasurable(refs(i))
+    r = -1
+    r = m.Radius
+    If Err.Number = 0 And Abs(r - radius) < 0.01 Then
+      If pick < 0 Then pick = i
+      If k >= 0 Then
+        Err.Clear
+        m.GetCOG cg
+        If Err.Number = 0 Then
+          off = 0
+          For j = 0 To 2
+            If j <> k Then off = off + (cg(j) - c(j)) ^ 2
+          Next
+          If Sqr(off) < 0.05 Then
+            pick = i
+            Exit For
+          End If
+        End If
       End If
     End If
   Next
   Err.Clear
+  If pick < 0 Then
+    G_FTA_WHY = "ningun cilindro de radio " & CimaNum(radius)
+    Exit Function
+  End If
+  CimaFtaPick refs, pick
+  Set CimaFtaCylinder = CimaFtaUS(refs)
+End Function
+
+' Dimension on a user surface (or node), trying each candidate view ("0,2"): semantic first, then non-semantic.
+' typ/subTyp: 1,0 distance; 1,1 diameter. Returns "" when created, else why it failed.
+Function CimaFtaDim(us, views, typ, subTyp, semantic)
+  Dim vv, i, an, why
+  why = "ninguna vista de anotacion disponible"
+  vv = Split(views, ",")
+  On Error Resume Next
+  For i = 0 To UBound(vv)
+    If CimaFtaUseView(CInt(vv(i))) Then
+      Set an = Nothing
+      Err.Clear
+      If semantic Then
+        If Not IsEmpty(G_FTA_FAC2) Then
+          If Not G_FTA_FAC2 Is Nothing Then Set an = G_FTA_FAC2.CreateSemanticDimension(us, typ, subTyp)
+        End If
+      End If
+      If Err.Number <> 0 Or an Is Nothing Then
+        Err.Clear
+        Set an = G_FTA_FAC.CreateNonSemanticDimension(us, typ, subTyp)
+      End If
+      If Err.Number = 0 And Not an Is Nothing Then
+        an.ModifyVisu
+        Err.Clear
+        CimaFtaDim = ""
+        Exit Function
+      End If
+      why = "vista " & CimaFtaViewName(CInt(vv(i))) & ": " & Err.Description
+      Err.Clear
+    End If
+  Next
+  CimaFtaDim = why
 End Function
 
 Sub CimaFtaSetText(an, txt)
@@ -541,79 +836,124 @@ Sub CimaFtaSetText(an, txt)
   Err.Clear
 End Sub
 
-' Text on a face, with or without leader. (x, y, z) is a point on the face.
-Sub CimaFtaText(id, view, nAxis, nSign, onAxis, onAt, x, y, z, txt, withLeader)
-  Dim us, an
-  Set us = CimaFtaSurface(nAxis, nSign, onAxis, onAt, "plane", 0)
-  If us Is Nothing Then
-    CimaFeature id, "skipped", "No se encontro la cara para la nota"
-    Exit Sub
-  End If
-  CimaFtaUseView view
+' Text on a user surface at the point (x, y, z), trying each candidate view. Returns "" when created.
+Function CimaFtaTextOn(us, views, x, y, z, txt, withLeader)
+  Dim vv, i, an, why
+  why = "ninguna vista de anotacion disponible"
+  vv = Split(views, ",")
   On Error Resume Next
-  Err.Clear
-  Set an = G_FTA_FAC.CreateEvoluateText(us, x, y, z, withLeader)
-  If CimaErr("CreateEvoluateText") Then
-    CimaFeature id, "error", CIMA_LASTERR
-    Exit Sub
-  End If
-  CimaFtaSetText an, txt
-  CimaFeature id, "ok", ""
-End Sub
+  For i = 0 To UBound(vv)
+    If CimaFtaUseView(CInt(vv(i))) Then
+      Set an = Nothing
+      Err.Clear
+      Set an = G_FTA_FAC.CreateEvoluateText(us, x, y, z, withLeader)
+      If Err.Number = 0 And Not an Is Nothing Then
+        CimaFtaSetText an, txt
+        CimaFtaTextOn = ""
+        Exit Function
+      End If
+      why = "vista " & CimaFtaViewName(CInt(vv(i))) & ": " & Err.Description
+      Err.Clear
+    End If
+  Next
+  CimaFtaTextOn = why
+End Function
 
-' Diameter of a cylindrical face of the given radius.
-Sub CimaFtaDiameter(id, view, radius)
-  Dim us, an
-  Set us = CimaFtaSurface(-1, 0, -1, 0, "cylinder", radius)
-  If us Is Nothing Then
-    CimaFeature id, "skipped", "No se encontro el cilindro"
+' Overall distance between the two extreme planar faces along axis k.
+Sub CimaFtaDistance(id, views, k, vmin, vmax)
+  Dim us1, us2, node, why
+  G_FTA_WHY = ""
+  Set us1 = CimaFtaPlane(k, vmin)
+  If us1 Is Nothing Then
+    CimaFeature id, "skipped", "Sin apoyo: " & G_FTA_WHY
     Exit Sub
   End If
-  CimaFtaUseView view
-  On Error Resume Next
-  Set an = Nothing
-  Err.Clear
-  If Not IsEmpty(G_FTA_FAC2) Then
-    If Not G_FTA_FAC2 Is Nothing Then Set an = G_FTA_FAC2.CreateSemanticDimension(us, 1, 1)
-  End If
-  If Err.Number <> 0 Or an Is Nothing Then
-    Err.Clear
-    Set an = G_FTA_FAC.CreateNonSemanticDimension(us, 1, 1)
-  End If
-  If CimaErr("Cota de diametro") Then
-    CimaFeature id, "error", CIMA_LASTERR
+  Set us2 = CimaFtaPlane(k, vmax)
+  If us2 Is Nothing Then
+    CimaFeature id, "skipped", "Sin apoyo: " & G_FTA_WHY
     Exit Sub
   End If
-  an.ModifyVisu
-  Err.Clear
-  CimaFeature id, "ok", ""
-End Sub
-
-' Distance between the two extreme planar faces along an axis.
-Sub CimaFtaDistance(id, view, axis, vmin, vmax)
-  Dim us1, us2, node, an
-  Set us1 = CimaFtaSurface(axis, -1, axis, vmin, "plane", 0)
-  Set us2 = CimaFtaSurface(axis, 1, axis, vmax, "plane", 0)
-  If us1 Is Nothing Or us2 Is Nothing Then
-    CimaFeature id, "skipped", "Los extremos no son caras planas"
-    Exit Sub
-  End If
-  CimaFtaUseView view
   On Error Resume Next
   Err.Clear
   Set node = G_PART.UserSurfaces.MakeUserSurfaceNode(us1, us2)
-  Set an = G_FTA_FAC.CreateNonSemanticDimension(node, 1, 0)
-  If CimaErr("Cota de distancia") Then
-    CimaFeature id, "error", CIMA_LASTERR
+  If Err.Number <> 0 Then
+    CimaFeature id, "error", "MakeUserSurfaceNode: " & Err.Description
+    Err.Clear
     Exit Sub
   End If
-  an.ModifyVisu
-  Err.Clear
-  CimaFeature id, "ok", ""
+  why = CimaFtaDim(node, views, 1, 0, False)
+  If why = "" Then
+    CimaFeature id, "ok", ""
+  Else
+    CimaFeature id, "error", "CATIA no acepto la cota (" & why & ")"
+  End If
+End Sub
+
+' Diameter of a cylindrical face (hole, disc, shaft step).
+Sub CimaFtaDiameter(id, views, radius, k, cx, cy, cz)
+  Dim us, why
+  G_FTA_WHY = ""
+  Set us = CimaFtaCylinder(radius, k, cx, cy, cz)
+  If us Is Nothing Then
+    CimaFeature id, "skipped", "Sin apoyo: " & G_FTA_WHY
+    Exit Sub
+  End If
+  why = CimaFtaDim(us, views, 1, 1, True)
+  If why = "" Then
+    CimaFeature id, "ok", ""
+  Else
+    CimaFeature id, "error", "CATIA no acepto la cota (" & why & ")"
+  End If
+End Sub
+
+' Hole callout: text with leader on the hole's cylinder (a leader needs a support not parallel to the view).
+Sub CimaFtaHoleText(id, views, radius, k, cx, cy, cz, x, y, z, txt)
+  Dim us, why
+  G_FTA_WHY = ""
+  Set us = CimaFtaCylinder(radius, k, cx, cy, cz)
+  If us Is Nothing Then
+    CimaFeature id, "skipped", "Sin apoyo: " & G_FTA_WHY
+    Exit Sub
+  End If
+  why = CimaFtaTextOn(us, views, x, y, z, txt, True)
+  If why = "" Then
+    CimaFeature id, "ok", ""
+  Else
+    CimaFeature id, "error", "CATIA no acepto la llamada (" & why & ")"
+  End If
+End Sub
+
+' General notes without leader: on the extreme planar face (k, atK), else on the origin plane of the view.
+Sub CimaFtaNotes(id, views, k, atK, x, y, z, txt)
+  Dim us, why, pl
+  G_FTA_WHY = ""
+  Set us = CimaFtaPlane(k, atK)
+  On Error Resume Next
+  If us Is Nothing Then
+    Err.Clear
+    If k = 2 Then Set pl = G_PART.OriginElements.PlaneXY
+    If k = 0 Then Set pl = G_PART.OriginElements.PlaneYZ
+    If k = 1 Then Set pl = G_PART.OriginElements.PlaneZX
+    Set us = G_PART.UserSurfaces.Generate(G_PART.CreateReferenceFromObject(pl))
+    If Err.Number <> 0 Then Set us = Nothing
+    Err.Clear
+  End If
+  If us Is Nothing Then
+    CimaFeature id, "skipped", "Sin apoyo: " & G_FTA_WHY
+    Exit Sub
+  End If
+  why = CimaFtaTextOn(us, views, x, y, z, txt, False)
+  If why = "" Then
+    CimaFeature id, "ok", ""
+  Else
+    CimaFeature id, "error", "CATIA no acepto las notas (" & why & ")"
+  End If
 End Sub
 `
 
-const AXIS_VIEW: Record<0 | 1 | 2, number> = { 0: 1, 1: 2, 2: 0 }
+/** Origin plane index of the annotation view normal to a global axis: XY (0) for Z, YZ (1) for X, ZX (2) for Y. */
+const PLANE_OF_NORMAL: Record<0 | 1 | 2, number> = { 0: 1, 1: 2, 2: 0 }
+const AXIS = ['X', 'Y', 'Z'] as const
 
 function axisOf(d: readonly number[]): 0 | 1 | 2 | null {
   for (const i of [0, 1, 2] as const) if (Math.abs(Math.abs(d[i]!) - 1) < 1e-6) return i
@@ -621,6 +961,23 @@ function axisOf(d: readonly number[]): 0 | 1 | 2 | null {
 }
 
 function annotationBody(req: AnnotationScriptRequest): string[] {
+  const normals = (req.viewNormals ?? [
+    [0, -1, 0],
+    [0, 0, 1],
+    [-1, 0, 0],
+  ]) as Array<[number, number, number]>
+  // Annotation views in the order of the drawing views (main view first), then the remaining origin planes.
+  const planeOrder: number[] = []
+  for (const n of normals) {
+    const k = axisOf(n)
+    if (k !== null && !planeOrder.includes(PLANE_OF_NORMAL[k])) planeOrder.push(PLANE_OF_NORMAL[k])
+  }
+  for (const p of [0, 1, 2]) if (!planeOrder.includes(p)) planeOrder.push(p)
+  /** Views whose plane contains axis k (a distance along k, a shaft axis), in drawing order. */
+  const containing = (k: number) => planeOrder.filter((p) => p !== PLANE_OF_NORMAL[k as 0 | 1 | 2]).join(',')
+  /** The view normal to axis k first (circles seen as circles), then the others. */
+  const normalFirst = (k: number) => [PLANE_OF_NORMAL[k as 0 | 1 | 2], ...planeOrder.filter((p) => p !== PLANE_OF_NORMAL[k as 0 | 1 | 2])].join(',')
+
   const B: string[] = [
     '  Dim doc, ed, prt',
     '  Set doc = Nothing',
@@ -632,13 +989,19 @@ function annotationBody(req: AnnotationScriptRequest): string[] {
     '    Set G_SEL = ed.Selection',
     '    Set G_SPA = ed.GetService("MeasurableService")',
     '  Else',
-    '    Set doc = G_APP.ActiveDocument',
+    `    Set doc = CimaSourceDoc(${vsArray(req.source?.names)}, True)`,
+    '    If doc Is Nothing Then',
+    '      CimaLog "error", "Las anotaciones 3D se crean en una pieza: activa en CATIA la pieza (documento activo: " & CimaActiveName() & ")"',
+    '      Exit Sub',
+    '    End If',
+    '    doc.Activate',
+    '    Err.Clear',
     '    Set prt = doc.Part',
     '    Set G_SEL = doc.Selection',
     '    Set G_SPA = doc.GetWorkbench("SPAWorkbench")',
     '  End If',
     '  If Err.Number <> 0 Or prt Is Nothing Then',
-    '    CimaLog "error", "El documento activo de CATIA no es una pieza: abre la pieza que quieres anotar"',
+    '    CimaLog "error", "El documento de CATIA no es una pieza: abre la pieza que quieres anotar"',
     '    Exit Sub',
     '  End If',
     '  Err.Clear',
@@ -655,41 +1018,48 @@ function annotationBody(req: AnnotationScriptRequest): string[] {
     '  Set G_FTA_FAC2 = Nothing',
     '  Set G_FTA_FAC2 = G_FTA_SET.AnnotationFactory2',
     '  Err.Clear',
-    '  Set G_FTA_VIEWS(0) = CimaFtaView(0)',
-    '  Set G_FTA_VIEWS(1) = CimaFtaView(1)',
-    '  Set G_FTA_VIEWS(2) = CimaFtaView(2)',
+    ...planeOrder.map((p) => `  Set G_FTA_VIEWS(${p}) = CimaFtaView(${p})`),
     '  Err.Clear',
   ]
+  const covered = req.bbox ? coveredOverallAxes(req.annotations, req.bbox, false) : new Set<number>()
   let top: { axis: 0 | 1 | 2; at: number; p: number[] } | null = null
   for (const a of req.annotations) {
     if (a.kind === 'overall') {
       const k = a.axis
-      B.push(`  CimaFtaDistance ${vs(a.id)}, ${AXIS_VIEW[k === 2 ? 1 : 2]}, ${k}, ${vn(a.min)}, ${vn(a.max)}`)
       if (k === 2) top = { axis: 2, at: a.max, p: [0, 0, a.max] }
+      // As in the viewer and the drawing: an overall size given by a diameter is not repeated.
+      if (covered.has(k)) continue
+      B.push(`  CimaFtaDistance ${vs(`Cota ${AXIS[k]} ${fmtDim(a.max - a.min)}`)}, ${vs(containing(k))}, ${k}, ${vn(a.min)}, ${vn(a.max)}`)
     } else if (a.kind === 'hole') {
       const k = axisOf(a.axis)
+      const label = a.lines.join(' ')
       if (k === null) {
-        B.push(`  G_PARTID = "anotaciones": CimaFeature ${vs(a.id)}, "skipped", "Taladro con eje inclinado"`)
+        B.push(`  CimaFeature ${vs(`Taladro ${label}`)}, "skipped", "Taladro con eje inclinado: sin vista de anotacion paralela"`)
         continue
       }
-      const view = AXIS_VIEW[k]
       const c = a.centers[0]!
-      // Point on the entry face next to the hole (outside its radius).
+      // Text position: next to the hole on its entry plane (global coordinates, mm).
       const u = k === 0 ? 1 : 0
       const p = [...c]
-      p[u] = p[u]! + a.diameter / 2 + 1.5
-      const outward = -a.axis[k]! // entry face normal points against the drilling direction
-      B.push(`  CimaFtaText ${vs(`${a.id}_txt`)}, ${view}, ${k}, ${outward > 0 ? 1 : -1}, ${k}, ${vn(c[k]!)}, ${p.map(vn).join(', ')}, ${vtext(a.lines)}, True`)
-      B.push(`  CimaFtaDiameter ${vs(`${a.id}_dia`)}, ${view}, ${vn(a.diameter / 2)}`)
+      p[u] = p[u]! + a.diameter / 2 + 3
+      B.push(`  CimaFtaHoleText ${vs(`Llamada ${label}`)}, ${vs(normalFirst(k))}, ${vn(a.diameter / 2)}, ${k}, ${c.map(vn).join(', ')}, ${p.map(vn).join(', ')}, ${vtext(a.lines)}`)
+      B.push(`  CimaFtaDiameter ${vs(`Ø${fmtDim(a.diameter)} (taladro)`)}, ${vs(normalFirst(k))}, ${vn(a.diameter / 2)}, ${k}, ${c.map(vn).join(', ')}`)
     } else if (a.kind === 'diameter' && !a.inner) {
       const k = axisOf(a.axis)
       if (k === null) continue
-      B.push(`  CimaFtaDiameter ${vs(a.id)}, ${AXIS_VIEW[k]}, ${vn(a.diameter / 2)}`)
+      B.push(`  CimaFtaDiameter ${vs(`Ø${fmtDim(a.diameter)}`)}, ${vs(normalFirst(k))}, ${vn(a.diameter / 2)}, ${k}, ${a.center.map(vn).join(', ')}`)
+    } else if (a.kind === 'revolved') {
+      const k = axisOf(a.axis)
+      if (k === null) continue
+      // Shaft steps: diameters shown in a view that contains the axis, as in the drawing.
+      for (const s of a.steps.slice(0, 6)) {
+        B.push(`  CimaFtaDiameter ${vs(`Ø${fmtDim(s.diameter)} (eje)`)}, ${vs(containing(k))}, ${vn(s.diameter / 2)}, -1, 0, 0, 0`)
+      }
     }
   }
   if (req.notes.length) {
     const t = top ?? { axis: 2 as const, at: 0, p: [0, 0, 0] }
-    B.push(`  CimaFtaText "notas", 0, ${t.axis}, 1, ${t.axis}, ${vn(t.at)}, ${t.p.map(vn).join(', ')}, ${vtext(req.notes)}, False`)
+    B.push(`  CimaFtaNotes "Notas", ${vs(normalFirst(t.axis))}, ${t.axis}, ${vn(t.at)}, ${t.p.map(vn).join(', ')}, ${vtext(req.notes)}`)
   }
   B.push('  G_PART.Update', '  Err.Clear')
   return B
@@ -701,5 +1071,5 @@ export function generateAnnotationScript(req: AnnotationScriptRequest): string {
     "' Ejecucion: cscript //nologo //U este_archivo.vbs   (con CATIA abierto y la pieza activa)",
     '',
   ]
-  return [...header, vbsRuntime('vbs'), FTA_RUNTIME, ...runWrapper(req.target, annotationBody(req)), ...entry()].join('\r\n')
+  return [...header, vbsRuntime('vbs'), SOURCE_RUNTIME, FTA_RUNTIME, ...runWrapper(req.target, annotationBody(req)), ...entry()].join('\r\n')
 }

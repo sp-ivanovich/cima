@@ -1,0 +1,431 @@
+{
+  "schemaVersion": 1,
+  "name": "Angulo_chapa_L",
+  "description": "Angulo de chapa formada 1,6 mm con dos taladros de 6,5 mm en el ala vertical, uno cerca de un extremo.",
+  "units": "mm",
+  "kind": "part",
+  "parameters": [],
+  "parts": [
+    {
+      "id": "perfil_l",
+      "name": "Angulo_chapa_L",
+      "description": "Angulo de chapa formada 1,6 mm.",
+      "material": "Aluminio 2024-T3",
+      "color": "#b7bfc6",
+      "parameters": [
+        {
+          "name": "length",
+          "value": 253.5,
+          "unit": "mm",
+          "min": 100,
+          "max": 500,
+          "step": 0.5,
+          "description": "Longitud total de la pieza"
+        },
+        {
+          "name": "width",
+          "value": 20,
+          "unit": "mm",
+          "min": 10,
+          "max": 60,
+          "step": 0.5,
+          "description": "Ancho del ala horizontal"
+        },
+        {
+          "name": "depth",
+          "value": 29,
+          "unit": "mm",
+          "min": 20,
+          "max": 80,
+          "step": 0.5,
+          "description": "Profundidad total de la pieza"
+        },
+        {
+          "name": "t",
+          "value": 1.6,
+          "unit": "mm",
+          "min": 0.8,
+          "max": 5,
+          "step": 0.1,
+          "description": "Espesor de chapa"
+        },
+        {
+          "name": "bend_r",
+          "value": 2,
+          "unit": "mm",
+          "min": 0.5,
+          "max": 8,
+          "step": 0.1,
+          "description": "Radio interior del doblez"
+        },
+        {
+          "name": "end_w",
+          "value": 5.2,
+          "unit": "mm",
+          "min": 4,
+          "max": 15,
+          "step": 0.1,
+          "description": "Ancho del ala en los extremos"
+        },
+        {
+          "name": "ramp_len",
+          "value": 13,
+          "unit": "mm",
+          "min": 5,
+          "max": 15,
+          "step": 0.5,
+          "description": "Longitud de la rampa del ala en los extremos"
+        },
+        {
+          "name": "chamfer_len",
+          "value": 40,
+          "unit": "mm",
+          "min": 20,
+          "max": 80,
+          "step": 1,
+          "description": "Longitud del chaflán del ala horizontal en los extremos"
+        },
+        {
+          "name": "hole_d",
+          "value": 6.5,
+          "unit": "mm",
+          "min": 3,
+          "max": 13,
+          "step": 0.1,
+          "description": "Diámetro de los taladros"
+        },
+        {
+          "name": "edge_dist",
+          "value": 13,
+          "unit": "mm",
+          "min": 8,
+          "max": 30,
+          "step": 0.5,
+          "description": "Distancia del taladro del extremo al borde de la pieza"
+        },
+        {
+          "name": "hole_z",
+          "value": -15.5,
+          "unit": "mm",
+          "min": -28,
+          "max": -5,
+          "step": 0.1,
+          "description": "Cota Z del eje de los taladros"
+        },
+        {
+          "name": "x_min",
+          "value": -127.75,
+          "unit": "mm",
+          "min": -300,
+          "max": 0,
+          "step": 0.25,
+          "description": "X del extremo izquierdo (coordenadas de la pieza importada)"
+        },
+        {
+          "name": "x_max",
+          "value": 0,
+          "unit": "mm",
+          "expression": "x_min + length",
+          "description": "X del extremo derecho"
+        },
+        {
+          "name": "x_center",
+          "value": 0,
+          "unit": "mm",
+          "expression": "x_min + length/2",
+          "description": "Centro de la pieza en X"
+        },
+        {
+          "name": "x_end_hole",
+          "value": 0,
+          "unit": "mm",
+          "expression": "x_min + length - edge_dist",
+          "description": "X del taladro del extremo"
+        },
+        {
+          "name": "end_d",
+          "value": 0,
+          "unit": "mm",
+          "expression": "depth - ramp_len",
+          "description": "Profundidad del ala en los extremos (rampa a 45°)"
+        }
+      ],
+      "sheetMetal": {
+        "thickness": "t",
+        "bendRadius": "bend_r"
+      },
+      "features": [
+        {
+          "id": "perfil_l",
+          "name": "Perfil L con doblez",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "YZ",
+              "offset": "x_min"
+            },
+            "profiles": [
+              {
+                "type": "path",
+                "start": [
+                  "width",
+                  0
+                ],
+                "segments": [
+                  {
+                    "type": "line",
+                    "to": [
+                      "bend_r + t",
+                      0
+                    ]
+                  },
+                  {
+                    "type": "arc",
+                    "to": [
+                      0,
+                      "-(bend_r + t)"
+                    ],
+                    "via": [
+                      "(bend_r + t)*(1 - 1/sqrt(2))",
+                      "-(bend_r + t)*(1 - 1/sqrt(2))"
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "to": [
+                      0,
+                      "-depth"
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "to": [
+                      "t",
+                      "-depth"
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "to": [
+                      "t",
+                      "-(bend_r + t)"
+                    ]
+                  },
+                  {
+                    "type": "arc",
+                    "to": [
+                      "bend_r + t",
+                      "-t"
+                    ],
+                    "via": [
+                      "(bend_r + t) - bend_r/sqrt(2)",
+                      "-(bend_r + t) + bend_r/sqrt(2)"
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "to": [
+                      "width",
+                      "-t"
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "to": [
+                      "width",
+                      0
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "length": "length"
+        },
+        {
+          "id": "rampa_izq",
+          "name": "Rampa ala vertical izquierda",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX",
+              "offset": "t"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "-end_d",
+                    "x_min"
+                  ],
+                  [
+                    "-depth",
+                    "x_min + ramp_len"
+                  ],
+                  [
+                    "-depth - 2",
+                    "x_min + ramp_len"
+                  ],
+                  [
+                    "-depth - 2",
+                    "x_min - 2"
+                  ]
+                ]
+              }
+            ]
+          },
+          "depth": "t + 2",
+          "direction": "reverse"
+        },
+        {
+          "id": "rampa_der",
+          "name": "Rampa ala vertical derecha",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX",
+              "offset": "t"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "-end_d",
+                    "x_max"
+                  ],
+                  [
+                    "-depth",
+                    "x_max - ramp_len"
+                  ],
+                  [
+                    "-depth - 2",
+                    "x_max - ramp_len"
+                  ],
+                  [
+                    "-depth - 2",
+                    "x_max + 2"
+                  ]
+                ]
+              }
+            ]
+          },
+          "depth": "t + 2",
+          "direction": "reverse"
+        },
+        {
+          "id": "chaflan_izq",
+          "name": "Chaflán ala horizontal izquierda",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "XY"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "x_min - 1",
+                    "width + 1"
+                  ],
+                  [
+                    "x_min + chamfer_len + 1",
+                    "width + 1"
+                  ],
+                  [
+                    "x_min + chamfer_len",
+                    "width"
+                  ],
+                  [
+                    "x_min - 1",
+                    "end_w - (width - end_w)/chamfer_len"
+                  ]
+                ]
+              }
+            ]
+          },
+          "throughAll": true
+        },
+        {
+          "id": "chaflan_der",
+          "name": "Chaflán ala horizontal derecha",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "XY"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "x_max + 1",
+                    "width + 1"
+                  ],
+                  [
+                    "x_max - chamfer_len - 1",
+                    "width + 1"
+                  ],
+                  [
+                    "x_max - chamfer_len",
+                    "width"
+                  ],
+                  [
+                    "x_max + 1",
+                    "end_w - (width - end_w)/chamfer_len"
+                  ]
+                ]
+              }
+            ]
+          },
+          "throughAll": true
+        },
+        {
+          "id": "taladro_extremo",
+          "name": "Taladro extremo Ø6,5",
+          "type": "hole",
+          "plane": {
+            "type": "origin",
+            "base": "ZX",
+            "offset": 0
+          },
+          "positions": [
+            [
+              "hole_z",
+              "x_end_hole"
+            ]
+          ],
+          "diameter": "hole_d",
+          "throughAll": true,
+          "reverse": true
+        },
+        {
+          "id": "taladro_centro",
+          "name": "Taladro centro Ø6,5",
+          "type": "hole",
+          "plane": {
+            "type": "origin",
+            "base": "ZX",
+            "offset": 0
+          },
+          "positions": [
+            [
+              "hole_z",
+              "x_center"
+            ]
+          ],
+          "diameter": "hole_d",
+          "throughAll": true,
+          "reverse": true
+        }
+      ]
+    }
+  ]
+}

@@ -131,25 +131,30 @@ export const TEMPLATES_TEXT = {
 /** "Planos y anotaciones 3D" section. */
 export const DRAWING_TEXT = {
   intro:
-    'Cada modelo tiene su **plano 2D automático** en la pestaña **Plano**: no hay que configurar nada. CIMA elige formato y escala, coloca las vistas y acota a partir del propio modelo paramétrico.',
+    'Cada modelo tiene su **plano 2D automático** en la pestaña **Plano**: no hay que configurar nada. CIMA elige la vista principal, el formato y la escala, coloca las vistas y acota a partir del propio modelo paramétrico siguiendo la norma de acotación **UNE 1-039** (ISO 129).',
   what: [
-    '**Vistas**: alzado, planta, perfil e isométrica en proyección europea (1.er diedro, ISO E) o americana, con líneas ocultas, ejes y centros.',
-    '**Cotas automáticas**: medidas generales, posición de los taladros, llamadas de taladro (`4× Ø9 pasante`, avellanados `⌵`, abocardados `⌴`, roscas), diámetros, escalones de ejes y círculos de taladros.',
+    '**Vista principal automática**: CIMA elige el lado de la pieza que más informa (mayor superficie, taladros vistos como círculos, perfil de la pieza, entradas de los taladros a la vista); las piezas de revolución se dibujan con el eje horizontal. Puedes elegir otro lado en **Vista principal**.',
+    '**Vistas**: alzado, planta, perfil e isométrica en proyección europea (1.er diedro, ISO E) o americana, con líneas ocultas, ejes y centros. Si la isométrica no cabe a la escala de la hoja, se dibuja más pequeña con su escala indicada.',
+    '**Secciones** que pasan por los taladros y huecos (no por el centro de la pieza si ahí no hay nada) y, sin sección elegida, una **sección automática** cuando hay avellanados, abocardados, roscas, taladros ciegos o vaciados que solo se verían con líneas ocultas. Las secciones finas (chapa) se rellenan en negro.',
+    '**Detalles ampliados** (`DETALLE B (5:1)`) de lo que no se lee a la escala de la hoja: el plegado de una chapa fina con su espesor y radio, una ranura estrecha de un eje.',
+    '**Cotas automáticas** según UNE 1-039: medidas generales, posición de los taladros desde las mismas aristas de referencia, llamadas de taladro agrupando los iguales (`2× Ø6,5 pasante`, avellanados `⌵`, abocardados `⌴`, roscas), diámetros, escalones de ejes sin cadenas cerradas y círculos de taladros. Flechas de 15°, cifras de 3,5 mm sobre la línea de cota y nunca cortadas por otras líneas.',
     '**Notas** con las tolerancias generales, radios y chaflanes no indicados, espesor de pared o de chapa, y las tuyas.',
     '**Cajetín** con título, nº de plano, material, autor (tu usuario de CATIA), fecha, escala, formato y símbolo de proyección. En ensamblajes, **lista de piezas**.',
   ],
   use: [
     '**Ampliar** abre el plano a pantalla completa (rueda con Ctrl para zoom, arrastra para moverte). **PDF** y **SVG** lo guardan a tamaño real del formato.',
-    'Lo básico se cambia en la propia pestaña: formato, escala, proyección, vistas, sección A-A, cajetín y notas. **Restablecer el plano automático** vuelve a los valores por defecto.',
-    'Para todo lo demás, **pídeselo al asistente** con tus palabras: «añade una sección por los taladros», «tolerancia general ISO 2768-fH», «el material es 7075-T6». El plano se actualiza solo.',
+    'Lo básico se cambia en la propia pestaña: formato, escala, proyección, vista principal, vistas, sección A-A, detalles y secciones automáticos, cajetín y notas. **Restablecer el plano automático** vuelve a los valores por defecto.',
+    'Para todo lo demás, **pídeselo al asistente** con tus palabras: «añade una sección por los taladros», «pon como vista principal la de la izquierda», «tolerancia general ISO 2768-fH», «el material es 7075-T6». El plano se actualiza solo.',
     'Las opciones del plano se guardan con el proyecto.',
   ],
   annotations: [
     'El botón de **etiqueta** del visor muestra sobre el modelo 3D las mismas cotas y llamadas que lleva el plano.',
-    'En CATIA, **Anotaciones 3D (FTA)** las crea en la pieza activa: cotas entre caras extremas, diámetros de taladro como cotas semánticas, llamadas de taladro y notas generales, en un conjunto de anotaciones ISO.',
+    'En CATIA, **Anotaciones 3D (FTA)** crea esas mismas cotas en la pieza: cotas generales entre las caras planas extremas, diámetros de taladros, discos y escalones de ejes (semánticos cuando CATIA lo permite), llamadas de taladro sobre el cilindro del taladro y notas generales, en un conjunto de anotaciones ISO cuyas vistas siguen la orientación del plano.',
+    'Cada anotación prueba las vistas de anotación compatibles hasta que CATIA la acepta; si no puede crearse, el registro dice por qué (por ejemplo, «no hay cara plana en X = …» cuando el extremo está redondeado).',
   ],
   catia: [
-    '**Crear plano en CATIA** genera un CATDrawing nuevo de la pieza o el producto **activo** (normalmente el que acabas de enviar): las mismas vistas, escala, sección, llamadas, notas y cajetín. Con una **plantilla de plano** del programa (`.CATDrawing` del catálogo MODLOCAL) se usa su cajetín.',
+    'La sección **En CATIA** muestra de qué documento se hará el plano: la **pieza o el producto activo**. Si el activo es un plano, se usa la pieza que muestran sus vistas; si no hay pieza activa, la última pieza de CIMA abierta en la sesión. El registro indica siempre el documento usado.',
+    '**Crear plano en CATIA** genera un CATDrawing nuevo con las mismas vistas, escala, secciones, detalles y llamadas. Con **Usar modelo de inicio (plantilla de plano)** activado (por defecto, si el programa tiene plantillas `.CATDrawing` en el catálogo MODLOCAL), marco, cajetín y notas los pone la plantilla y la sección «Cajetín y notas» se oculta; desactivado, CIMA dibuja los suyos.',
     '**Cotas asociativas de CATIA** ejecuta «Generar cotas» de CATIA: cotas ligadas al 3D a partir de las operaciones.',
     'El registro de la pestaña CATIA muestra el resultado de cada vista y anotación.',
   ],
@@ -247,7 +252,15 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Cómo saco el plano 2D?',
-    a: 'Pestaña **Plano**: ya está hecho. Expórtalo en **PDF** o **SVG**, o con CATIA abierto pulsa **Crear plano en CATIA**. Para cambiarlo, usa las opciones de la pestaña o pídeselo al asistente.',
+    a: 'Pestaña **Plano**: ya está hecho. Expórtalo en **PDF** o **SVG**, o con CATIA abierto pulsa **Crear plano en CATIA** (se hace de la pieza o el producto activo; la sección «En CATIA» dice cuál). Para cambiarlo, usa las opciones de la pestaña o pídeselo al asistente.',
+  },
+  {
+    q: '¿Cómo elige CIMA la vista principal del plano?',
+    a: 'En **Vista principal: Automática** elige el lado de la pieza que más informa: el de mayor superficie proyectada, con los taladros vistos como círculos y el perfil de la pieza, mirando desde donde entran los taladros; las piezas planas se ven desde arriba y las de revolución con el eje horizontal. El desplegable indica el lado elegido y puedes forzar Frente, Detrás, Izquierda, Derecha, Superior o Inferior: las demás vistas, el plano de CATIA y las anotaciones 3D lo siguen.',
+  },
+  {
+    q: '¿Por qué una sección salía en blanco?',
+    a: 'Una sección por el centro de la pieza no corta nada útil si allí no hay material (por ejemplo, el ala fina de un angular de chapa). Ahora la sección pasa por los taladros, o por donde corta los huecos de la pieza, las secciones finas se rellenan en negro y, en CATIA, cada vista de sección o detalle lleva su propio enlace a la pieza 3D.',
   },
   {
     q: '¿Las cotas del plano son asociativas?',

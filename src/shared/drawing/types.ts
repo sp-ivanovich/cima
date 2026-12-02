@@ -24,17 +24,34 @@ export const SHEET_SIZES: Record<SheetFormat, { w: number; h: number }> = {
 /** ISO 5455 scales, largest first (2 = 2:1, 0.5 = 1:2). */
 export const STANDARD_SCALES: readonly number[] = [10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01]
 
+/**
+ * Principal views by role: "front" is the main view (alzado), "top" the view from above it (planta), "side" the
+ * view from its left (perfil, first angle) or right (third angle) and "iso" the isometric view. Which side of the
+ * part the main view shows is the drawing orientation.
+ */
 export type ViewId = 'front' | 'top' | 'side' | 'iso'
 export const VIEW_IDS: readonly ViewId[] = ['front', 'top', 'side', 'iso']
+/** Views of the sheet: the principal views plus detail views ("detail-B"). */
+export type SheetViewId = ViewId | `detail-${string}`
 /** ISO first angle (European, "E") or third angle (American). */
 export type ProjectionMethod = 'first' | 'third'
+
+/**
+ * Side of the part shown by the main view: "front" = seen from -Y (the default of earlier versions), "back" from
+ * +Y, "left" from -X, "right" from +X, "top" from +Z, "bottom" from -Z. "auto" lets CIMA choose the most
+ * informative one (see chooseOrientation in src/kernel/drawing.ts).
+ */
+export type MainView = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'
+export type Orientation = 'auto' | MainView
+export const MAIN_VIEWS: readonly MainView[] = ['front', 'back', 'left', 'right', 'top', 'bottom']
 
 /** A principal view drawn as a full section through a plane parallel to the view. */
 export interface SectionSpec {
   view: 'front' | 'top' | 'side'
   /**
-   * Position of the cutting plane along the view's depth axis, in model coordinates: Y for the front view,
-   * Z for the top view, X for the side view. Default: through the middle of the part.
+   * Position of the cutting plane along the view's depth axis, in model coordinates (the global axis the view
+   * looks along: Y for the front view in the default orientation). Default: through the holes and bores that
+   * lie in a plane parallel to the view (the most informative position), else through the most material.
    */
   at?: number
   /** Letter of the section ("A" -> "A-A"). */
@@ -56,8 +73,15 @@ export interface DrawingOptions {
   format: 'auto' | SheetFormat
   scale: 'auto' | number
   projection: ProjectionMethod
+  /** Side of the part shown by the main view (alzado); "auto" = the most informative one. */
+  orientation: Orientation
   views: Record<ViewId, boolean>
   sections: SectionSpec[]
+  /**
+   * Automatic detail views (small features enlarged at a standard scale) and, without explicit sections, an
+   * automatic section through holes or cavities that the views only show with hidden lines.
+   */
+  autoViews: boolean
   /** Automatic dimensions and hole callouts. */
   dimensions: boolean
   hiddenLines: boolean
@@ -74,8 +98,10 @@ export const DEFAULT_DRAWING_OPTIONS: DrawingOptions = {
   format: 'auto',
   scale: 'auto',
   projection: 'first',
+  orientation: 'auto',
   views: { front: true, top: true, side: true, iso: true },
   sections: [],
+  autoViews: true,
   dimensions: true,
   hiddenLines: true,
   centerLines: true,
@@ -95,10 +121,12 @@ export function normalizeDrawingOptions(o?: Partial<DrawingOptions> | null): Dra
     format,
     scale,
     projection: src.projection === 'third' ? 'third' : 'first',
+    orientation: src.orientation && (src.orientation === 'auto' || MAIN_VIEWS.includes(src.orientation)) ? src.orientation : d.orientation,
     views: { ...d.views, ...(src.views ?? {}) },
     sections: Array.isArray(src.sections)
       ? src.sections.filter((s) => s && (s.view === 'front' || s.view === 'top' || s.view === 'side')).slice(0, 3)
       : [],
+    autoViews: src.autoViews ?? d.autoViews,
     dimensions: src.dimensions ?? d.dimensions,
     hiddenLines: src.hiddenLines ?? d.hiddenLines,
     centerLines: src.centerLines ?? d.centerLines,
@@ -186,6 +214,24 @@ export type Annotation3D =
     }
   /** General note derived from the model (radii, chamfers, wall thickness, sheet metal...). */
   | { kind: 'note'; id: string; text: string }
+  /**
+   * Bend of a formed (sheet-metal) profile: concentric inner and outer arcs around an axis along the extrusion.
+   * `from` / `to` are the radial unit directions of both ends of the arc (model coordinates).
+   */
+  | { kind: 'bend'; id: string; featureId: string; center: V3; axis: V3; inner: number; thickness: number; from: V3; to: V3 }
+  /** Groove of a revolved part: axial range on the axis (same parameter as the revolved steps) and bottom diameter. */
+  | { kind: 'groove'; id: string; featureId: string; origin: V3; axis: V3; radial: V3; from: number; to: number; diameter: number; outer: number }
+
+/** Cut face of a section view: SVG path data (view coordinates) and its characteristic width (model mm). */
+export interface HatchRegion {
+  d: string
+  /** About twice area / perimeter: the thickness of a strip, the diameter of a disc. */
+  width: number
+  /** Area (model mm²). */
+  area: number
+  /** Number of holes (inner boundaries) of the cut face. */
+  holes?: number
+}
 
 /** Drawing geometry computed by the geometry kernel for the composer. */
 export interface ViewGeometry {
@@ -197,12 +243,22 @@ export interface ViewGeometry {
   /** SVG path data in view coordinates, model mm, with SVG y = -v (replicad's toSVGPaths convention). */
   visible: string[]
   hidden: string[]
-  /** Section faces (filled with hatching), SVG path data in the same convention. */
-  hatch: string
+  /** Section faces (filled with hatching, or solid when thin on paper), SVG path data in the same convention. */
+  hatch: HatchRegion[]
   /** 2D bounding box of the visible geometry (view coordinates). */
   min: [number, number]
   max: [number, number]
-  section?: { label: string; at: number }
+  /** Section view: label, cutting plane position along the global axis `axis` and how it was chosen. */
+  section?: { label: string; at: number; axis: 0 | 1 | 2; auto: boolean }
+}
+
+/** Orientation actually used for the drawing (resolved from the options). */
+export interface DrawingOrientation {
+  main: MainView
+  /** True when CIMA chose it (orientation "auto"). */
+  auto: boolean
+  /** Short explanation of the automatic choice (Spanish, shown in the Plano tab). */
+  reason?: string
 }
 
 export interface BomRow {
@@ -221,6 +277,7 @@ export interface DrawingGeometry {
   isAssembly: boolean
   material?: string
   bbox: [V3, V3]
+  orientation: DrawingOrientation
   views: ViewGeometry[]
   annotations: Annotation3D[]
   bom: BomRow[]
@@ -234,18 +291,25 @@ export interface DrawingLayout {
   height: number
   scale: number
   projection: ProjectionMethod
+  orientation: DrawingOrientation
   views: Array<{
-    id: ViewId
+    id: SheetViewId
+    /** View name as shown on the sheet and in CATIA ("Alzado", "Sección A-A", "Detalle B (5:1)"). */
+    name: string
     H: V3
     V: V3
     /** Sheet position (mm) of the view origin (projection of the model origin). */
     ox: number
     oy: number
+    /** Scale of the view (detail views are enlarged; the others use the sheet scale). */
+    scale: number
     /** Section view: cutting line in the parent view and the side the material is kept. */
     section?: { label: string; parent: ViewId; profile: [number, number, number, number]; side: 0 | 1 }
+    /** Detail view: circle (centre and radius in parent view coordinates, model mm) around the enlarged feature. */
+    detail?: { label: string; parent: ViewId; center: [number, number]; radius: number }
   }>
   /** Leader texts (hole callouts, diameters) in view coordinates (model mm). */
-  callouts: Array<{ view: ViewId; lines: string[]; anchor: [number, number]; at: [number, number] }>
+  callouts: Array<{ view: SheetViewId; lines: string[]; anchor: [number, number]; at: [number, number] }>
   notes: string[]
   title: Required<Pick<TitleBlock, 'title' | 'number'>> & TitleBlock & { date: string; scaleText: string }
   bom: BomRow[]

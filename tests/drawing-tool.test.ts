@@ -27,6 +27,16 @@ describe('set_drawing tool', () => {
     expect(warnings).toHaveLength(2)
   })
 
+  it('main view orientation and automatic views', () => {
+    const ok = parseDrawingCall({ orientation: 'left', autoViews: false }, DEFAULT_DRAWING_OPTIONS)
+    expect(ok.patch).toEqual({ orientation: 'left', autoViews: false })
+    expect(ok.warnings).toEqual([])
+    expect(parseDrawingCall({ orientation: 'auto' }, DEFAULT_DRAWING_OPTIONS).patch).toEqual({ orientation: 'auto' })
+    const bad = parseDrawingCall({ orientation: 'diagonal' }, DEFAULT_DRAWING_OPTIONS)
+    expect(bad.patch.orientation).toBeUndefined()
+    expect(bad.warnings).toHaveLength(1)
+  })
+
   it('describes only the customised options to the assistant', () => {
     expect(drawingContext(DEFAULT_DRAWING_OPTIONS, DEFAULT_DRAWING_OPTIONS)).toBeNull()
     expect(drawingContext({ ...DEFAULT_DRAWING_OPTIONS, format: 'A2' }, DEFAULT_DRAWING_OPTIONS)).toBe('{"format":"A2"}')
