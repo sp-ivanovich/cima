@@ -137,6 +137,7 @@ function createMock(): CimaApi {
       push: async () => unavailable(),
       createDrawing: async () => unavailable(),
       createAnnotations: async () => unavailable(),
+      readDrawingTemplate: async (template) => ({ ok: false, template, fields: [], tables: [], error: 'Modo navegador: CATIA no disponible.' }),
       cancel: async () => {},
       onEvent: (l) => {
         catiaListeners.add(l)

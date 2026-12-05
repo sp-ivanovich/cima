@@ -24,9 +24,16 @@
  *     inside, larger outside (no extension line crosses a dimension line); overall dimensions outermost.
  *  8. Dimensions outside the views, in the view that shows the feature in true shape with visible lines (no
  *     dimensions to hidden lines); each feature dimensioned once: one overall dimension per axis, one callout per
- *     group of equal holes, hole positions once.
+ *     group of equal holes, hole positions once. No dimension line or value lies over the part: diameters of
+ *     turned parts are dimensioned beside the view from the side their step can be reached without crossing the
+ *     part (else with a leader), never across the view.
  *  9. Hole positions in parallel dimensioning from the same reference edges; chains are not closed (the last
- *     segment of a chain is left out when the overall dimension is given).
+ *     segment of a chain is left out when the overall dimension is given). Steps of the outline along a
+ *     dimensioned direction (faces perpendicular to it, reachable from outside) get a chain that covers every
+ *     segment, on the side where their extension lines do not cross the part.
+ * 13. Rounded ends: when the extreme of the part along a dimensioned direction is an arc (lug, clevis, rounded
+ *     end) seen in true shape, the overall dimension and the chain go to the arc's centre, not to its tangent
+ *     line, and the arc gets its radius (R, leader from outside) or its diameter (Ø, full circles).
  * 10. Symbols before the value: Ø diameter, R radius, SØ / SR sphere, □ square; equal features once with "n× ".
  * 11. Leader lines are oblique, end with an arrow on an outline (holes, arcs) or a dot inside a surface, and carry
  *     their text on a short horizontal shoulder.
@@ -49,6 +56,7 @@ import {
   type DrawingGeometry,
   type DrawingLayout,
   type DrawingOptions,
+  type LayoutDimension,
   type SheetFormat,
   type SheetViewId,
   type ViewGeometry,
@@ -70,13 +78,6 @@ interface LinearItem {
   value: number
   prefix?: string
   level: number
-}
-/** Dimension across a feature inside the view (diameter of a turned part): value kept clear of the axis. */
-interface InlineItem {
-  kind: 'inline'
-  a: P2
-  b: P2
-  text: string
 }
 /** Dimension between two points with extension lines along `normal` (view direction), offset in paper mm. */
 interface AlignedItem {
@@ -118,7 +119,7 @@ interface PitchItem {
   c: P2
   r: number
 }
-type Item = LinearItem | InlineItem | AlignedItem | LeaderItem | RadiusItem | CenterItem | AxisItem | PitchItem
+type Item = LinearItem | AlignedItem | LeaderItem | RadiusItem | CenterItem | AxisItem | PitchItem
 
 interface ViewPlan {
   view: ViewGeometry
@@ -238,12 +239,155 @@ function outlineAt(view: ViewGeometry, i: 0 | 1, c: number, side: Side): P2 {
   const lowSide = side === 'bottom' || side === 'left'
   if (pts.length) {
     const best = pts.reduce((m, p) => (lowSide ? (p[j] < m[j] ? p : m) : p[j] > m[j] ? p : m), pts[0]!)
-    return best
+    // Exactly at c: a nearby point of a curve approximation must not change the measured value.
+    const out: P2 = [0, 0]
+    out[i] = c
+    out[j] = best[j]
+    return out
   }
   const p: P2 = [0, 0]
   p[i] = c
   p[j] = lowSide ? view.min[j] : view.max[j]
   return p
+}
+
+/** Pieces of SVG path data (view coordinates): straight lines, and chords of the curves (not straight). */
+interface PathSeg {
+  a: P2
+  b: P2
+  straight: boolean
+}
+function pathSegments(d: string): PathSeg[] {
+  const out: PathSeg[] = []
+  const re = /([MLHVACQSTZmlhvacqstz])([^MLHVACQSTZmlhvacqstz]*)/g
+  let cur: P2 | null = null
+  let start: P2 | null = null
+  let m: RegExpExecArray | null
+  while ((m = re.exec(d))) {
+    const cmd = m[1]!.toUpperCase()
+    const n = (m[2]!.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number)
+    if (cmd === 'Z') {
+      if (cur && start && Math.hypot(cur[0] - start[0], cur[1] - start[1]) > 1e-9) out.push({ a: cur, b: start, straight: true })
+      cur = start
+      continue
+    }
+    const step = { M: 2, L: 2, H: 1, V: 1, A: 7, C: 6, Q: 4, S: 4, T: 2 }[cmd] ?? 0
+    if (!step) continue
+    for (let i = 0; i + step <= n.length; i += step) {
+      let p: P2
+      if (cmd === 'H') p = [n[i]!, cur ? cur[1] : 0]
+      else if (cmd === 'V') p = [cur ? cur[0] : 0, -n[i]!]
+      else p = [n[i + step - 2]!, -n[i + step - 1]!]
+      if (cmd === 'M' && i === 0) start = p
+      else if (cur) out.push({ a: cur, b: p, straight: cmd === 'L' || cmd === 'H' || cmd === 'V' || cmd === 'M' })
+      cur = p
+    }
+  }
+  return out
+}
+
+const segCache = new WeakMap<ViewGeometry, PathSeg[]>()
+function outlineSegments(view: ViewGeometry): PathSeg[] {
+  let s = segCache.get(view)
+  if (!s) {
+    s = view.visible.flatMap(pathSegments)
+    segCache.set(view, s)
+  }
+  return s
+}
+
+const extTol = (view: ViewGeometry) => Math.max(0.01, 1e-3 * Math.max(view.max[0] - view.min[0], view.max[1] - view.min[1]))
+
+/** True when angle t (radians) lies on the arc from a0 through am to a1. */
+function onArc(a0: number, am: number, a1: number, t: number): boolean {
+  const norm = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
+  const span = (from: number, to: number) => norm(to - from)
+  // Direction of travel: the one that passes through the middle point.
+  const ccw = span(a0, am) <= span(a0, a1)
+  return ccw ? span(a0, t) <= span(a0, a1) + 1e-6 : span(t, a0) <= span(a1, a0) + 1e-6
+}
+
+/**
+ * Rounded end of the view along axis i (0 = u, 1 = v) at its low or high extreme (rule 13): an arc or circle of the
+ * part, seen in true shape, that reaches the extreme with no flat edge there. Its centre and radius (view coords).
+ */
+interface RoundEnd {
+  c: P2
+  r: number
+  /** True for a full circle (its diameter is given by its own leader). */
+  circle: boolean
+}
+function roundEnd(view: ViewGeometry, geom: DrawingGeometry, i: 0 | 1, end: 'lo' | 'hi'): RoundEnd | null {
+  const j = i === 0 ? 1 : 0
+  const ext = end === 'hi' ? view.max[i] : view.min[i]
+  const sign = end === 'hi' ? 1 : -1
+  const tol = extTol(view)
+  // A flat edge at the extreme (straight side of a rounded corner): no rounded end.
+  const at = outline(view).filter((p) => Math.abs(p[i] - ext) <= tol)
+  if (at.length >= 2) {
+    const spread = Math.max(...at.map((p) => p[j])) - Math.min(...at.map((p) => p[j]))
+    if (spread > Math.max(0.05, 0.01 * (view.max[j] - view.min[j]))) return null
+  }
+  const target = Math.atan2(i === 1 ? sign : 0, i === 0 ? sign : 0)
+  const dirView = (d: V3): number => Math.atan2(dot3(d, view.V), dot3(d, view.H))
+  let best: RoundEnd | null = null
+  for (const a of geom.annotations) {
+    if (a.kind !== 'arc' && !(a.kind === 'diameter' && !a.inner)) continue
+    if (!seenEndOn(a.axis, view)) continue
+    const c = toView(a.center, view)
+    const r = a.kind === 'arc' ? a.radius : a.diameter / 2
+    if (Math.abs(c[i] + sign * r - ext) > tol) continue
+    if (a.kind === 'arc' && !onArc(dirView(a.from), dirView(a.mid), dirView(a.to), target)) continue
+    if (!best || r > best.r) best = { c, r, circle: a.kind === 'diameter' }
+  }
+  return best
+}
+
+/**
+ * Steps of the outline along axis i (0 = u, 1 = v) strictly between lo and hi (rule 9): coordinates of straight
+ * visible edges perpendicular to the axis, where the part has a planar face perpendicular to it (`planes`, view
+ * coordinates: not a silhouette, a hole wall or a tangent edge), that can be reached from the given side of the view without crossing the
+ * part (their extension lines stay outside it). The side that reaches more steps wins (the preferred one on a tie).
+ */
+function stepLevels(view: ViewGeometry, i: 0 | 1, lo: number, hi: number, prefer: Side, planes: number[]): { side: Side; levels: number[] } {
+  const j = i === 0 ? 1 : 0
+  const tol = extTol(view)
+  if (!planes.length) return { side: prefer, levels: [] }
+  const segs = outlineSegments(view)
+  const minLen = Math.max(0.3, 0.02 * (view.max[j] - view.min[j]))
+  const cands = segs.filter((s) => s.straight && Math.abs(s.a[i] - s.b[i]) <= tol && Math.abs(s.a[j] - s.b[j]) >= minLen && s.a[i] > lo + tol && s.a[i] < hi - tol && planes.some((c) => Math.abs(c - s.a[i]) <= tol))
+  /** No outline crossed by the ray from p along j toward the side (dir = -1 low side, +1 high side). */
+  const free = (p: P2, dir: number): boolean => {
+    for (const s of segs) {
+      const d0 = s.a[i] - p[i]
+      const d1 = s.b[i] - p[i]
+      if ((d0 > 0 && d1 > 0) || (d0 < 0 && d1 < 0)) continue
+      if (Math.abs(d1 - d0) < 1e-12) continue
+      const t = d0 / (d0 - d1)
+      const x = s.a[j] + t * (s.b[j] - s.a[j])
+      if ((x - p[j]) * dir > 1e-3) return false
+    }
+    return true
+  }
+  const reach = (side: Side): number[] => {
+    const dir = side === 'left' || side === 'bottom' ? -1 : 1
+    const lv: number[] = []
+    for (const s of cands) {
+      const e = (s.a[j] - s.b[j]) * dir > 0 ? s.a : s.b
+      const ok = [tol, -tol].some((off) => {
+        const p: P2 = [0, 0]
+        p[i] = e[i] + off
+        p[j] = e[j] + dir * 1e-3
+        return free(p, dir)
+      })
+      if (ok && !lv.some((x) => Math.abs(x - s.a[i]) <= tol)) lv.push(s.a[i])
+    }
+    return lv.sort((a, b) => a - b)
+  }
+  const other: Side = prefer === 'left' ? 'right' : prefer === 'right' ? 'left' : prefer === 'bottom' ? 'top' : 'bottom'
+  const a = reach(prefer)
+  const b = reach(other)
+  return b.length > a.length ? { side: other, levels: b } : { side: prefer, levels: a }
 }
 
 // ---------------------------------------------------------------------------
@@ -374,6 +518,8 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
     linear(outlineAt(view, i, Math.min(c1, c2), side), outlineAt(view, i, Math.max(c1, c2), side), orient, side)
   }
 
+  /** Rounded ends dimensioned to their centre: their radius is given once. */
+  const radiusLeaders: Array<{ end: RoundEnd; ang: number }> = []
   if (opt.dimensions) {
     for (const axis of [0, 1, 2] as const) {
       const as = assign[axis]
@@ -381,8 +527,37 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
       const lo = geom.bbox[0][axis]
       const hi = geom.bbox[1][axis]
       if (hi - lo < 1e-6) continue
-      if (as.orient === 'h') outlineDim('h', lo * view.H[axis], hi * view.H[axis], 'bottom')
-      else outlineDim('v', lo * view.V[axis], hi * view.V[axis], 'left')
+      const i = as.orient === 'h' ? 0 : 1
+      const D = as.orient === 'h' ? view.H[axis] : view.V[axis]
+      const side: Side = as.orient === 'h' ? 'bottom' : 'left'
+      // Rule 13: a rounded extreme is dimensioned to the centre of its arc.
+      const ends = { lo: roundEnd(view, geom, i, 'lo'), hi: roundEnd(view, geom, i, 'hi') }
+      const c1 = ends.lo ? ends.lo.c[i] : Math.min(lo * D, hi * D)
+      const c2 = ends.hi ? ends.hi.c[i] : Math.max(lo * D, hi * D)
+      if (c2 - c1 < 1e-6) continue
+      /** Measured point at coordinate c, on the outline nearest the dimension side (on the arc for a centre). */
+      const at = (c: number, s: Side): P2 => {
+        const end = ends.lo && Math.abs(c - ends.lo.c[i]) < 1e-9 ? ends.lo : ends.hi && Math.abs(c - ends.hi.c[i]) < 1e-9 ? ends.hi : null
+        if (!end) return outlineAt(view, i, c, s)
+        const p: P2 = [end.c[0], end.c[1]]
+        const k = i === 0 ? 1 : 0
+        p[k] += s === 'left' || s === 'bottom' ? -end.r : end.r
+        return p
+      }
+      // Rule 9: steps along the direction, as an open chain (the last segment is given by the overall dimension).
+      const planes = (geom.planes ?? []).filter((p) => p.axis === axis).map((p) => p.at * D)
+      const steps = stepLevels(view, i, c1, c2, side, planes)
+      if (steps.levels.length && steps.levels.length <= 4) {
+        const pts = [c1, ...steps.levels, c2]
+        for (let k = 0; k + 2 < pts.length; k++) linear(at(pts[k]!, steps.side), at(pts[k + 1]!, steps.side), as.orient, steps.side)
+      }
+      linear(at(c1, side), at(c2, side), as.orient, side)
+      for (const [e, sign] of [
+        [ends.lo, -1],
+        [ends.hi, 1],
+      ] as const) {
+        if (e && !e.circle) radiusLeaders.push({ end: e, ang: i === 0 ? (sign > 0 ? 0 : 180) : sign > 0 ? 90 : 270 })
+      }
     }
   }
 
@@ -484,12 +659,36 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
       ]
       if (opt.centerLines) add({ kind: 'axis', a: toView(at(lo, 0), b), b: toView(at(hi, 0), b) })
       if (!opt.dimensions || dimView !== view.id) continue
-      for (const s of a.steps.slice(0, 6)) {
-        const m = (s.from + s.to) / 2
-        add({ kind: 'inline', a: toView(at(m, s.diameter / 2), b), b: toView(at(m, -s.diameter / 2), b), text: `Ø${fmtDim(s.diameter)}` })
+      const horizontal = Math.abs(dot3(a.axis, view.H)) > 0.999
+      // Diameters beside the view (rule 8): from the side where no larger step is in the way of the extension
+      // lines, measured at the end of the step on that side; else a leader to the step.
+      const sgn = dot3(a.axis, horizontal ? view.H : view.V) >= 0 ? 1 : -1
+      const steps = a.steps.slice(0, 6)
+      for (const s of steps) {
+        const r = s.diameter / 2
+        const lowT = sgn > 0 ? s.from : s.to
+        const highT = sgn > 0 ? s.to : s.from
+        const beyond = (lowSide: boolean) =>
+          a.steps.filter((o) => o !== s && (lowSide ? (sgn > 0 ? o.to <= s.from + 1e-6 : o.from >= s.to - 1e-6) : sgn > 0 ? o.from >= s.to - 1e-6 : o.to <= s.from + 1e-6))
+        const reach = (lowSide: boolean) => beyond(lowSide).every((o) => o.diameter <= s.diameter + 1e-6)
+        const lowOk = reach(true)
+        const highOk = reach(false)
+        if (lowOk || highOk) {
+          const endT = (t: number) => Math.abs(t - (sgn > 0 ? lo : hi))
+          const useLow = lowOk && (!highOk || endT(lowT) <= Math.abs(highT - (sgn > 0 ? hi : lo)))
+          const t = useLow ? lowT : highT
+          const side: Side = horizontal ? (useLow ? 'left' : 'right') : useLow ? 'bottom' : 'top'
+          linear(toView(at(t, r), b), toView(at(t, -r), b), horizontal ? 'v' : 'h', side, 'Ø')
+        } else {
+          const p = toView(at((s.from + s.to) / 2, r), b)
+          const up = toView(at((s.from + s.to) / 2, 0), b)
+          const k = Math.SQRT1_2
+          const out: P2 = [p[0] - up[0], p[1] - up[1]]
+          const dir: P2 = horizontal ? [k, out[1] >= 0 ? k : -k] : [out[0] >= 0 ? k : -k, k]
+          add({ kind: 'leader', anchor: p, dir, lines: [`Ø${fmtDim(s.diameter)}`], end: 'arrow' })
+        }
       }
       // Axial lengths: an open chain plus the overall length (rule 9).
-      const horizontal = Math.abs(dot3(a.axis, view.H)) > 0.999
       const side: Side = horizontal ? 'bottom' : 'right'
       const pts = a.breaks.length >= 2 && a.breaks.length <= 9 ? a.breaks : [lo, hi]
       const coord = (t: number) => toView(at(t, 0), b)[horizontal ? 0 : 1]
@@ -517,6 +716,12 @@ function planView(view: ViewGeometry, geom: DrawingGeometry, opt: DrawingOptions
     }
   }
 
+  // Rule 13: radius of each rounded end, leader from outside with its arrow on the arc, near the extreme.
+  for (const { end, ang } of radiusLeaders) {
+    if (plan.items.some((x) => x.kind === 'leader' && x.radial && Math.hypot(x.radial.c[0] - end.c[0], x.radial.c[1] - end.c[1]) < 1e-6 && Math.abs(x.radial.r - end.r) < 1e-6)) continue
+    const prefer = [ang - 30, ang + 30, ang - 15, ang + 15, ang - 45, ang + 45].map((x) => (x + 360) % 360)
+    add({ kind: 'leader', anchor: end.c, dir: [1, 0], lines: [`R${fmtDim(end.r)}`], end: 'arrow', radial: { c: end.c, r: end.r, prefer } })
+  }
   resolveRadialLeaders(plan.items, holeCircles)
   plan.levels = assignLevels(plan.items)
   // Space needed around the view (paper mm) for the dimension levels and leaders.
@@ -982,11 +1187,12 @@ class SvgSheet {
 
 /**
  * Places a value parallel to a dimension line from p to q (sheet mm), above it (method 1), trying the centre first,
- * then positions along the line and finally beyond its ends (rules 4 to 6). Returns the box used.
+ * then positions along the line and finally beyond its ends (rules 4 to 6). Returns the middle of the value on the
+ * dimension line (sheet mm).
  */
-function placeValue(svg: SvgSheet, p: P2, q: P2, text: string, own: Seg[]): void {
+function placeValue(svg: SvgSheet, p: P2, q: P2, text: string, own: Seg[]): P2 | null {
   const len = Math.hypot(q[0] - p[0], q[1] - p[1])
-  if (len < 1e-9) return
+  if (len < 1e-9) return null
   let d: P2 = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
   // Readable from the bottom or the right: the text direction points right, or up for vertical lines.
   if (d[0] < -1e-9 || (Math.abs(d[0]) <= 1e-9 && d[1] < 0)) d = [-d[0], -d[1]]
@@ -1025,6 +1231,7 @@ function placeValue(svg: SvgSheet, p: P2, q: P2, text: string, own: Seg[]): void
   }
   svg.boxes.push(boxAt(t))
   svg.text(cx, cy, text, TEXT_H, { anchor: 'middle', rotate: -ang })
+  return [a[0] + d[0] * t, a[1] + d[1] * t]
 }
 
 /** Dimension line between two sheet points with arrows inside, or outside when there is no room (rule 6). */
@@ -1050,7 +1257,12 @@ interface PendingValue {
   q: P2
   text: string
   own: Seg[]
+  /** The dimension for the layout (view coordinates), completed with the position of its value. */
+  dim?: Omit<LayoutDimension, 'view' | 'at'>
 }
+
+/** A dimension drawn on the sheet: its layout record, with the middle of its value in sheet mm. */
+type DrawnDim = Omit<LayoutDimension, 'view' | 'at'> & { atSheet: P2 }
 
 /** Lines of a linear dimension (extension lines from the outline, dimension line); the value is placed later. */
 function drawLinear(svg: SvgSheet, it: LinearItem, S: (p: P2) => P2, box: Box): PendingValue {
@@ -1068,7 +1280,7 @@ function drawLinear(svg: SvgSheet, it: LinearItem, S: (p: P2) => P2, box: Box): 
     }
     const [xl, xr] = a[0] <= b[0] ? [a[0], b[0]] : [b[0], a[0]]
     own.push(dimLine(svg, [xl, y], [xr, y]))
-    return { p: [xl, y], q: [xr, y], text, own }
+    return { p: [xl, y], q: [xr, y], text, own, dim: { orient: 'h', a: it.a, b: it.b, value: it.value, prefix: it.prefix, text } }
   }
   const x = it.side === 'left' ? box.x0 - off : box.x1 + off
   const dir = it.side === 'left' ? -1 : 1
@@ -1078,15 +1290,7 @@ function drawLinear(svg: SvgSheet, it: LinearItem, S: (p: P2) => P2, box: Box): 
   }
   const [yb, yt] = a[1] <= b[1] ? [a[1], b[1]] : [b[1], a[1]]
   own.push(dimLine(svg, [x, yb], [x, yt]))
-  return { p: [x, yb], q: [x, yt], text, own }
-}
-
-function drawInline(svg: SvgSheet, it: InlineItem, S: (p: P2) => P2): PendingValue | null {
-  const a = S(it.a)
-  const b = S(it.b)
-  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) return null
-  const seg = dimLine(svg, a, b)
-  return { p: a, q: b, text: it.text, own: [seg] }
+  return { p: [x, yb], q: [x, yt], text, own, dim: { orient: 'v', a: it.a, b: it.b, value: it.value, prefix: it.prefix, text } }
 }
 
 function drawAligned(svg: SvgSheet, it: AlignedItem, S: (p: P2) => P2): PendingValue | null {
@@ -1108,14 +1312,15 @@ function drawAligned(svg: SvgSheet, it: AlignedItem, S: (p: P2) => P2): PendingV
     }
   }
   own.push(dimLine(svg, pa, pb))
-  return { p: pa, q: pb, text: it.text, own }
+  const value = Math.hypot(it.b[0] - it.a[0], it.b[1] - it.a[1])
+  return { p: pa, q: pb, text: it.text, own, dim: { orient: 'a', a: it.a, b: it.b, value, text: it.text } }
 }
 
-function drawRadius(svg: SvgSheet, it: RadiusItem, S: (p: P2) => P2) {
+function drawRadius(svg: SvgSheet, it: RadiusItem, S: (p: P2) => P2): DrawnDim | null {
   const c = S(it.c)
   const p = S(it.p)
   const len = Math.hypot(p[0] - c[0], p[1] - c[1])
-  if (len < 1e-6) return
+  if (len < 1e-6) return null
   const d: P2 = [(p[0] - c[0]) / len, (p[1] - c[1]) / len]
   // The dimension line runs from beyond the centre (where the value sits, parallel to it) to the arc, with its
   // single arrow on the arc (ISO 129: radius dimension).
@@ -1124,7 +1329,9 @@ function drawRadius(svg: SvgSheet, it: RadiusItem, S: (p: P2) => P2) {
   svg.line(start[0], start[1], p[0], p[1], 'thin')
   const own = svg.segs[svg.segs.length - 1]!
   svg.arrow(p, d)
-  placeValue(svg, start, c, it.text, [own])
+  const at = placeValue(svg, start, c, it.text, [own])
+  const value = Math.hypot(it.p[0] - it.c[0], it.p[1] - it.c[1])
+  return at ? { orient: 'r', a: it.c, b: it.p, value, prefix: 'R', text: it.text, atSheet: at } : null
 }
 
 /**
@@ -1286,7 +1493,7 @@ function viewGroup(
 }
 
 /** Draws the items of a view (or detail view) and returns the callouts for the layout. */
-function drawItems(svg: SvgSheet, items: Item[], S: (p: P2) => P2, box: Box, s: number): Array<{ it: LeaderItem; elbow: P2 }> {
+function drawItems(svg: SvgSheet, items: Item[], S: (p: P2) => P2, box: Box, s: number): { callouts: Array<{ it: LeaderItem; elbow: P2 }>; dims: DrawnDim[] } {
   // Centre lines and axes first: values must stay clear of them (rule 5, rule 12).
   for (const it of items) {
     if (it.kind === 'center') {
@@ -1310,10 +1517,7 @@ function drawItems(svg: SvgSheet, items: Item[], S: (p: P2) => P2, box: Box, s: 
   const pending: PendingValue[] = []
   for (const it of items) {
     if (it.kind === 'linear') pending.push(drawLinear(svg, it, S, box))
-    else if (it.kind === 'inline') {
-      const p = drawInline(svg, it, S)
-      if (p) pending.push(p)
-    } else if (it.kind === 'aligned') {
+    else if (it.kind === 'aligned') {
       const p = drawAligned(svg, it, S)
       if (p) pending.push(p)
     }
@@ -1321,9 +1525,17 @@ function drawItems(svg: SvgSheet, items: Item[], S: (p: P2) => P2, box: Box, s: 
   // Leaders before the values: a value moves out of a leader's way more easily than a leader.
   const callouts: Array<{ it: LeaderItem; elbow: P2 }> = []
   for (const it of items) if (it.kind === 'leader') callouts.push({ it, elbow: drawLeader(svg, it, S, box) })
-  for (const p of pending) placeValue(svg, p.p, p.q, p.text, p.own)
-  for (const it of items) if (it.kind === 'radius') drawRadius(svg, it, S)
-  return callouts
+  const dims: DrawnDim[] = []
+  for (const p of pending) {
+    const at = placeValue(svg, p.p, p.q, p.text, p.own)
+    if (at && p.dim) dims.push({ ...p.dim, atSheet: at })
+  }
+  for (const it of items) {
+    if (it.kind !== 'radius') continue
+    const d = drawRadius(svg, it, S)
+    if (d) dims.push(d)
+  }
+  return { callouts, dims }
 }
 
 /** Parent of a section view: a principal view in which the cutting plane is seen edge-on, the main view first. */
@@ -1370,6 +1582,7 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
 
   const layoutViews: DrawingLayout['views'] = []
   const callouts: DrawingLayout['callouts'] = []
+  const dimensions: LayoutDimension[] = []
   const defs: string[] = []
   const boxOf = (v: ViewGeometry, o: P2, k: number): Box => ({ x0: o[0] + k * v.min[0], y0: o[1] + k * v.min[1], x1: o[0] + k * v.max[0], y1: o[1] + k * v.max[1] })
 
@@ -1460,9 +1673,11 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
     const S = (p: P2): P2 => [o[0] + vs * p[0], o[1] + vs * p[1]]
     const box = boxOf(v, o, vs)
     svg.current = v.id
-    for (const c of drawItems(svg, plan.items, S, box, vs)) {
+    const drawn = drawItems(svg, plan.items, S, box, vs)
+    for (const c of drawn.callouts) {
       callouts.push({ view: v.id, lines: c.it.lines, anchor: c.it.anchor, at: [(c.elbow[0] - o[0]) / vs, (c.elbow[1] - o[1]) / vs] })
     }
+    for (const { atSheet, ...d } of drawn.dims) dimensions.push({ ...d, view: v.id, at: [(atSheet[0] - o[0]) / vs, (atSheet[1] - o[1]) / vs] })
     const lv: DrawingLayout['views'][number] = { id: v.id, name: VIEW_NAME[v.id], H: v.H, V: v.V, ox: o[0], oy: o[1], scale: vs }
     if (v.section) lv.name = `Sección ${v.section.label}-${v.section.label}`
     const sec = sectionInfo.get(v.id)
@@ -1515,9 +1730,11 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
     const box: Box = { x0: dc[0] - ds * d.radius, y0: dc[1] - ds * d.radius, x1: dc[0] + ds * d.radius, y1: dc[1] + ds * d.radius }
     const id: SheetViewId = `detail-${d.label}`
     svg.current = id
-    for (const c of drawItems(svg, d.items, S, box, ds)) {
+    const drawn = drawItems(svg, d.items, S, box, ds)
+    for (const c of drawn.callouts) {
       callouts.push({ view: id, lines: c.it.lines, anchor: c.it.anchor, at: [(c.elbow[0] - od[0]) / ds, (c.elbow[1] - od[1]) / ds] })
     }
+    for (const { atSheet, ...dd } of drawn.dims) dimensions.push({ ...dd, view: id, at: [(atSheet[0] - od[0]) / ds, (atSheet[1] - od[1]) / ds] })
     layoutViews.push({
       id,
       name: `Detalle ${d.label} (${scaleText(ds)})`,
@@ -1580,6 +1797,8 @@ export function composeDrawing(geom: DrawingGeometry, opt: DrawingOptions, meta:
     orientation: geom.orientation,
     views: layoutViews,
     callouts,
+    dimensions,
+    hiddenLines: opt.hiddenLines,
     notes,
     title,
     bom: geom.bom,

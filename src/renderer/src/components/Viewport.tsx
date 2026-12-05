@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Viewer, type Projection, type ViewName } from '../viewer/Viewer'
-import { deriveAnnotations, fmtDim } from '@shared/drawing/annotate'
+import { deriveAnnotations } from '@shared/drawing/annotate'
+import { viewerAnnotations } from '@shared/drawing/viewer-annotations'
 import { resolveModelParameters } from '@shared/model/evaluate'
-import type { ViewerAnnotation } from '../viewer/Viewer'
 import { useReference } from '../store/reference'
 import { useModel } from '../store/model'
 import { useSettings } from '../store/settings'
@@ -381,64 +381,4 @@ export function Viewport() {
       )}
     </div>
   )
-}
-
-/** Viewer labels for the automatic annotations: overall sizes along the bottom edges, hole callouts, diameters. */
-function viewerAnnotations(anns: ReturnType<typeof deriveAnnotations>, bb: [[number, number, number], [number, number, number]]): ViewerAnnotation[] {
-  const out: ViewerAnnotation[] = []
-  const [lo, hi] = bb
-  const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1)
-  const off = size * 0.06
-  // Overall sizes already given by a diameter (discs, shafts) are not repeated, as in the drawing.
-  const covered = new Set<number>()
-  const near = (x: number, y: number) => Math.abs(x - y) <= Math.max(0.01, 0.005 * Math.max(x, y))
-  const ext = (i: number) => hi[i]! - lo[i]!
-  for (const a of anns) {
-    let axis: [number, number, number]
-    let d: number
-    if (a.kind === 'diameter' && !a.inner) {
-      axis = a.axis
-      d = a.diameter
-    } else if (a.kind === 'revolved') {
-      axis = a.axis
-      d = Math.max(...a.steps.map((st) => st.diameter))
-    } else continue
-    const k = [0, 1, 2].find((i) => Math.abs(Math.abs(axis[i]!) - 1) < 1e-6)
-    if (k === undefined) continue
-    const others = [0, 1, 2].filter((i) => i !== k)
-    if (others.every((i) => near(ext(i), d))) others.forEach((i) => covered.add(i))
-  }
-  for (const a of anns) {
-    if (a.kind === 'overall' && covered.has(a.axis)) continue
-    if (a.kind === 'overall') {
-      const text = fmtDim(a.max - a.min)
-      if (a.axis === 0) out.push({ kind: 'dim', a: [lo[0], lo[1] - off, lo[2]], b: [hi[0], lo[1] - off, lo[2]], text })
-      else if (a.axis === 1) out.push({ kind: 'dim', a: [hi[0] + off, lo[1], lo[2]], b: [hi[0] + off, hi[1], lo[2]], text })
-      else out.push({ kind: 'dim', a: [lo[0] - off, lo[1] - off, lo[2]], b: [lo[0] - off, lo[1] - off, hi[2]], text })
-    } else if (a.kind === 'hole') {
-      const c = a.centers[0]
-      if (c) out.push({ kind: 'label', anchor: c, lines: a.lines })
-    } else if (a.kind === 'diameter') {
-      // Point on the circle, perpendicular to the axis.
-      const ax = a.axis
-      const ref: [number, number, number] = Math.abs(ax[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]
-      const px = ax[1] * ref[2] - ax[2] * ref[1]
-      const py = ax[2] * ref[0] - ax[0] * ref[2]
-      const pz = ax[0] * ref[1] - ax[1] * ref[0]
-      const l = Math.hypot(px, py, pz) || 1
-      const r = a.diameter / 2
-      out.push({ kind: 'label', anchor: [a.center[0] + (px / l) * r, a.center[1] + (py / l) * r, a.center[2] + (pz / l) * r], lines: [`Ø${fmtDim(a.diameter)}`] })
-    } else if (a.kind === 'revolved') {
-      for (const s of a.steps.slice(0, 4)) {
-        const t = (s.from + s.to) / 2
-        const r = s.diameter / 2
-        out.push({
-          kind: 'label',
-          anchor: [a.origin[0] + a.axis[0] * t + a.radial[0] * r, a.origin[1] + a.axis[1] * t + a.radial[1] * r, a.origin[2] + a.axis[2] * t + a.radial[2] * r],
-          lines: [`Ø${fmtDim(s.diameter)}`],
-        })
-      }
-    }
-  }
-  return out
 }

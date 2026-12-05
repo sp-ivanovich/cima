@@ -493,6 +493,22 @@ export function computeDrawingGeometry(model: CadModel, built: ModelBuildResult,
   const views = shown.map((id) =>
     project(shape!, id, bases.get(id)!, opt, sections.find((s) => s.view === id), annotations, bbox, warnings, isAssembly),
   )
+  // Planar faces perpendicular to the global axes: the steps the dimension chains cover.
+  const planes: Array<{ axis: 0 | 1 | 2; at: number }> = []
+  if (part && !isAssembly) {
+    try {
+      for (const f of shape.faces) {
+        if (f.geomType !== 'PLANE') continue
+        const n = f.normalAt()
+        const k = axisIndex([n.x, n.y, n.z])
+        if (k === null) continue
+        const at = Math.round([f.center.x, f.center.y, f.center.z][k]! * 1e4) / 1e4
+        if (!planes.some((p) => p.axis === k && Math.abs(p.at - at) < 1e-3)) planes.push({ axis: k, at })
+      }
+    } catch {
+      /* no faces: no chains */
+    }
+  }
   const diag = Math.hypot(extent(bbox, 0), extent(bbox, 1), extent(bbox, 2)) + 1
   for (const a of annotations) {
     if (a.kind === 'hole' && a.through && a.centers.length) a.span = holeSpan(shape, a.centers[0]!, a.axis, a.diameter, diag)
@@ -506,6 +522,7 @@ export function computeDrawingGeometry(model: CadModel, built: ModelBuildResult,
     orientation,
     views,
     annotations,
+    planes,
     bom: isAssembly ? bomOf(model) : [],
     warnings,
   }

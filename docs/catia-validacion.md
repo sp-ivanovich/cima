@@ -65,6 +65,19 @@ Pruebas recomendadas:
 3. Carga un angular de chapa fina, elige escala 1:2 y «Perfil en sección A-A»: la sección pasa por un taladro y
    aparece un **DETALLE B (5:1)** del plegado.
 4. Con la escuadra y la brida activas, pulsa **Anotaciones 3D (FTA)** y compara con las etiquetas del visor.
+5. **Cotas de CIMA en CATIA**: con la escuadra (y una pieza con orejeta redondeada, como `tests/fixtures/orejeta.json`,
+   cargada en la pestaña JSON) crea el plano con «Añadir también las cotas propias de CATIA» desactivado. Cada cota
+   del PDF de CIMA debe aparecer como cota de CATIA **en el mismo sitio, fuera de la pieza**, con su valor; la
+   altura de la orejeta llega al centro del redondeo (60), no a su parte superior (80). El registro termina con
+   «Cotas de CIMA: N de N creadas como cotas de CATIA fuera de la pieza».
+6. **Líneas ocultas**: con «Líneas ocultas» activado, alzado, planta y perfil deben mostrar las aristas ocultas en
+   discontinuo (la escuadra: avellanados en el perfil); la isométrica y las secciones, sin ellas. Desactívalo y
+   vuelve a crear el plano: ninguna vista con ocultas.
+7. **Cajetín de la plantilla**: con «Usar modelo de inicio» activado, abre «Cajetín de la plantilla», pulsa
+   **Leer de la plantilla** y comprueba que aparecen los textos, las celdas de las tablas y los textos de los
+   componentes (dittos) del fondo de la hoja, con los campos reconocidos ya rellenos (título, nº de plano, material,
+   escala, fecha, autor, formato…). La plantilla no debe quedar abierta ni modificada. Cambia un campo, crea el plano
+   y comprueba que el cajetín del CATDrawing nuevo lleva esos valores y que el registro lista cada campo escrito.
 
 | Punto | Dónde | Qué comprobar / si falla |
 |---|---|---|
@@ -80,7 +93,16 @@ Pruebas recomendadas:
 | `Texts.Add` + `Leaders.Add` | llamadas de taladros (también en detalles) | texto con línea de referencia apuntando al taladro |
 | `Views.Item(2)` (fondo) + `Factory2D.CreateLine` | marco, cajetín y notas sin plantilla | dibujados en la vista de fondo; con plantilla no se dibuja nada de esto |
 | `Tables.Add` + `SetCellString` | lista de piezas (conjuntos) | tabla encima del cajetín |
-| `DrawingSheet.GenerateDimensions` | «Cotas asociativas de CATIA» | cotas generadas; si CATIA muestra un diálogo y el trabajo se queda esperando, desactiva la opción |
+| `GenerativeBehavior.HiddenLineMode` = 1 (`catHlrModeOn`) en alzado, planta, perfil y detalles; 0 (`catHlrModeOff`) en isométrica y secciones | «Líneas ocultas» | ocultas en discontinuo en las vistas ortogonales. **Confirmar el valor**: la enumeración `CatHiddenLineMode` es `catHlrModeOff = 0`, `catHlrModeOn = 1` (pycatia, R28), pero el ejemplo de la documentación de CATIA dice que `catHLRModeOn` indica que no se dibujan: si salen al revés, invertir los valores en `CimaDrwLines`. Si CATIA rechaza la propiedad, el registro lo avisa |
+| `GenerativeBehavior.FilletRepresentation` = 1 (`catFilletRepBoundary`) | todas las vistas | los redondeos se ven como sus aristas límite, como en el plano de CIMA |
+| `Factory2D.CreatePoint x, y` (coordenadas de la vista, mm de modelo) + `Selection.VisProperties.SetShow 1` | cotas de CIMA | dos puntos de construcción por cota, ocultos; comprobar que la cota sigue visible con sus puntos ocultos |
+| `View.Dimensions.Add(0 = catDimDistance, Array(p1, p2), Array(x1, y1, x2, y2), 1 = catDimHoriz / 2 = catDimVert / 3 = catDimAuto)` | cotas lineales y Ø de ejes | la cota mide la distancia horizontal o vertical entre los puntos (el valor debe coincidir con el de CIMA); si falla se prueba `Dimensions.Add2(0, …, Nothing, 0/90)` y, si tampoco, el valor se escribe como texto en su sitio (aviso en el registro). Confirmar si `Add2` toma el ángulo en grados |
+| `DrawingDimension.MoveValue x, y, 0, 0` (subparte 0 = línea de cota y valor) | posición de cada cota | la línea de cota pasa por el punto dado (coordenadas de la vista) y el valor queda donde lo puso CIMA, **fuera de la pieza**. Si queda en otro sitio, confirmar si `MoveValue` usa coordenadas de la vista o de la hoja |
+| `DrawingDimension.GetValue().SetPSText 1, "Ø", ""` | diámetros de ejes acotados como distancia | el valor lleva el símbolo Ø delante |
+| `Factory2D.CreateClosedCircle cx, cy, r` + `Dimensions.Add(5 = catDimRadius, Array(círculo), Array(x, y), 3)` | radio del plegado en el detalle de chapa | cota de radio con su R; si falla, texto en su sitio |
+| `DrawingSheet.GenerateDimensions` | «Añadir también las cotas propias de CATIA» (desactivado por defecto) | cotas generadas por CATIA, que las coloca sobre la geometría; si CATIA muestra un diálogo y el trabajo se queda esperando, desactiva la opción |
+| Lectura de la plantilla: `Documents.NewFrom(<plantilla>)`, `Sheets.ActiveSheet.Views.Item(2)` (fondo), `Texts.Item(i).Name/.Text/.x/.y`, `Tables.Item(i).NumberOfRows/NumberOfColumns/GetCellString(f, c)`, `Components.Item(i).Name/.x/.y/.CompRef.Texts`, `GetModifiableObject(nombre)`, `Document.Close` | «Leer de la plantilla» (`%TEMP%\cima\cima-template.vbs`) | lista completa de textos, celdas y textos de dittos; la plantilla se cierra sin guardar y sin preguntar (`DisplayFileAlerts = False`) |
+| Escritura del cajetín: `DrawingText.Text = valor` (por nombre, si no por índice), `DrawingTable.SetCellString f, c, valor`, ditto: `GetModifiableObject(nombre).Text = valor` y, si el texto no es modificable en la instancia, el texto de `CompRef` | «Crear plano en CATIA» con plantilla | cada campo cambiado en la pestaña Plano aparece en el cajetín; el registro lista «Cajetin: …» por campo (omitido con motivo si la plantilla no lo tiene). Si un ditto se modifica en su referencia, cambia en todas sus instancias de la hoja |
 | `Part.AnnotationSets` + `AddInAProduct(Product, "ISO")` | FTA | se crea (o reutiliza) el conjunto de anotaciones; error claro si la licencia FTA no está disponible |
 | `TPSViewFactory.CreateView(plano, 1)` + `ActiveView` | FTA | vistas de anotación en XY, YZ y ZX, creadas en el orden de las vistas del plano (vista principal primero) |
 | `UserSurfaces.Generate` / `MakeUserSurfaceNode` | FTA | caras extremas planas buscadas por posición (sin depender del sentido de la normal); cilindros por radio y, si `GetCOG` responde, por el eje del taladro |

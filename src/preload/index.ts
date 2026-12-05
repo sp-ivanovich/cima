@@ -36,6 +36,7 @@ const api: CimaApi = {
     push: (request) => ipcRenderer.invoke(C.catiaPush, request),
     createDrawing: (request) => ipcRenderer.invoke(C.catiaCreateDrawing, request),
     createAnnotations: (request) => ipcRenderer.invoke(C.catiaCreateAnnotations, request),
+    readDrawingTemplate: (template) => ipcRenderer.invoke(C.catiaReadDrawingTemplate, template),
     cancel: (jobId) => ipcRenderer.invoke(C.catiaCancel, jobId),
     onEvent: (listener) => subscribe(C.catiaEvent, listener),
     exportMacro: (request, suggestedName) => ipcRenderer.invoke(C.catiaExportMacro, request, suggestedName),

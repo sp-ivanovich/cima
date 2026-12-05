@@ -244,6 +244,54 @@ function bendAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): voi
   }
 }
 
+const MAX_ARCS = 8
+
+/**
+ * Convex arcs of the outer profile of the pads (rounded ends of lugs and clevises, rounded corners of a plate):
+ * the drawing dimensions a rounded end to its centre and gives the arc its radius. Arcs of a hole of the profile
+ * (inner loops) and the bends of sheet metal (dimensioned in their own detail) are left out.
+ */
+function arcAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): void {
+  if (part.sheetMetal) return
+  let n = 0
+  for (const f of part.features) {
+    if (f.suppressed || f.type !== 'pad') continue
+    let sk
+    try {
+      sk = resolveSketch(f.sketch, ctx, f.id)
+    } catch {
+      continue
+    }
+    const boxOf = (l: Loop): [number, number, number, number] => {
+      const pts = l.kind === 'segments' ? l.segments.flatMap((s) => [s.from, s.to, ...(s.kind === 'arc' ? [s.mid] : [])]) : [[l.center[0] - l.radius, l.center[1] - l.radius] as V2, [l.center[0] + l.radius, l.center[1] + l.radius] as V2]
+      return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]
+    }
+    const boxes = sk.loops.map(boxOf)
+    for (const [li, loop] of sk.loops.entries()) {
+      if (loop.kind !== 'segments') continue
+      // A loop inside another one is a hole of the profile.
+      const b = boxes[li]!
+      if (boxes.some((o, j) => j !== li && o[0] <= b[0] + 1e-9 && o[1] <= b[1] + 1e-9 && o[2] >= b[2] - 1e-9 && o[3] >= b[3] - 1e-9 && (o[2] - o[0]) * (o[3] - o[1]) > (b[2] - b[0]) * (b[3] - b[1]) + 1e-9)) continue
+      // Orientation of the loop (shoelace): a convex arc turns the same way as its loop.
+      let area = 0
+      for (const s of loop.segments) area += s.from[0] * s.to[1] - s.to[0] * s.from[1]
+      const ccwLoop = area > 0
+      for (const s of loop.segments) {
+        if (s.kind !== 'arc' || s.radius < 1e-6) continue
+        if (s.ccw !== ccwLoop) continue
+        const dir = (p: V2): V3 => {
+          const l = Math.hypot(p[0] - s.center[0], p[1] - s.center[1]) || 1
+          return toWorldDir(sk.frame, [(p[0] - s.center[0]) / l, (p[1] - s.center[1]) / l])
+        }
+        const center = toWorld(sk.frame, s.center)
+        if (out.some((a) => a.kind === 'arc' && Math.abs(a.radius - s.radius) < 1e-6 && v3.len(v3.sub(a.center, center)) < 1e-6)) continue
+        out.push({ kind: 'arc', id: `arc_${n++}`, featureId: f.id, center, axis: sk.frame.n, radius: s.radius, from: dir(s.from), mid: dir(s.mid), to: dir(s.to) })
+        if (n >= MAX_ARCS) return
+      }
+    }
+  }
+}
+
 function noteAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): void {
   const radii = new Set<string>()
   const chamfers = new Set<string>()
@@ -316,6 +364,7 @@ export function deriveAnnotations(
     }
   }
   bendAnnotations(part, ctx, out)
+  arcAnnotations(part, ctx, out)
   noteAnnotations(part, ctx, out)
   return out
 }

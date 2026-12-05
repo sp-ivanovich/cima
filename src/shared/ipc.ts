@@ -7,6 +7,7 @@ import type { ChatRequest, ChatStreamEvent } from './ai/types'
 import type { DocumentPart } from './ai/documents'
 import type {
   CatiaAnnotationRequest,
+  TemplateReadResult,
   CatiaDrawingRequest,
   CatiaImportResult,
   ReferenceFile,
@@ -94,6 +95,8 @@ export interface CimaApi {
     createDrawing(request: CatiaDrawingRequest): Promise<CatiaJobResult>
     /** Creates the 3D annotations (FTA) on the active part; progress arrives via onEvent. */
     createAnnotations(request: CatiaAnnotationRequest): Promise<CatiaJobResult>
+    /** Reads the title block (texts, table cells, ditto texts) of a .CATDrawing start model (opened and closed unsaved). */
+    readDrawingTemplate(template: string): Promise<TemplateReadResult>
     cancel(jobId: string): Promise<void>
     onEvent(listener: (event: CatiaJobEvent) => void): () => void
     /** Saves the macro (.catvbs or .vbs according to request.options.flavor). */
@@ -151,6 +154,7 @@ export const IPC_CHANNELS = {
   catiaPush: 'cima:catia:push',
   catiaCreateDrawing: 'cima:catia:createDrawing',
   catiaCreateAnnotations: 'cima:catia:createAnnotations',
+  catiaReadDrawingTemplate: 'cima:catia:readDrawingTemplate',
   catiaCancel: 'cima:catia:cancel',
   catiaEvent: 'cima:catia:event',
   catiaExportMacro: 'cima:catia:exportMacro',

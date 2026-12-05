@@ -86,6 +86,7 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
       if (!sender.isDestroyed()) sender.send(C.catiaEvent, event)
     })
   })
+  ipcMain.handle(C.catiaReadDrawingTemplate, (_e, template: string) => catia.readDrawingTemplate(String(template ?? '')))
   ipcMain.handle(C.catiaCancel, (_e, jobId: string) => catia.cancel(jobId))
   ipcMain.handle(C.catiaExportMacro, async (e, req: CatiaScriptRequest, suggestedName: string): Promise<SaveResult> => {
     const text = catia.generateScript(req)

@@ -17,6 +17,7 @@ import type {
   CatiaSetParametersRequest,
   CatiaStatus,
   CatiaTarget,
+  TemplateReadResult,
 } from '@shared/catia/types'
 import type { AppSettings } from '@shared/settings'
 import { validateModel } from '@shared/model/validate'
@@ -24,7 +25,8 @@ import { applyCatiaValues, joinChunks } from '@shared/catia/roundtrip'
 import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { generateScript } from './generator'
 import { generateAnnotationScript, generateDrawingScript } from './drawing-script'
-import { exportStepScript, inspectScript, setParametersScript, statusScript } from './aux-scripts'
+import { drawingTemplateScript, exportStepScript, inspectScript, setParametersScript, statusScript } from './aux-scripts'
+import { parseTemplateEvents } from '@shared/drawing/template'
 import { parseCatiaCaption } from './caption'
 import { readCatiaWindowTitle } from './session-title'
 import { cscriptPath, runScript, writeScript, type RunningScript } from './runner'
@@ -36,6 +38,8 @@ export interface CatiaService {
   push(request: CatiaPushRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
   createDrawing(request: CatiaDrawingRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
   createAnnotations(request: CatiaAnnotationRequest, emit: (e: CatiaJobEvent) => void): Promise<CatiaJobResult>
+  /** Reads the title block (texts, table cells, ditto texts) of a .CATDrawing start model. */
+  readDrawingTemplate(template: string): Promise<TemplateReadResult>
   cancel(jobId: string): void
   inspect(): Promise<CatiaInspection>
   importModel(): Promise<CatiaImportResult>
@@ -254,10 +258,33 @@ export function createCatiaService(deps: { getSettings(): AppSettings; tempDir: 
         target: req.target,
         layout: req.layout,
         template: req.template,
+        templateFields: req.template ? req.templateFields : undefined,
         generateDimensions: req.generateDimensions,
         source: req.source,
       })
       return runJob('drawing', req.jobId, text, emit, Math.max(60, settings.catia.timeoutSec) * 1000)
+    },
+
+    async readDrawingTemplate(template) {
+      const fail = (error: string): TemplateReadResult => ({ ok: false, template, fields: [], tables: [], error })
+      if (!/\.catdrawing$/i.test(template)) return fail('La plantilla debe ser un fichero .CATDrawing.')
+      try {
+        requireWindows()
+        const r = await runAux('cima-template.vbs', drawingTemplateScript(template), 120_000)
+        const events = r.events as unknown as Array<Record<string, unknown>>
+        const status = events.find((e) => e.t === 'status')
+        if (!events.some((e) => e.t === 'template')) {
+          const msg = String(status?.error ?? (r.stderr.join(' ') || (r.timedOut ? 'Tiempo de espera agotado' : 'CATIA no responde')))
+          appLog('error', 'catia', `readDrawingTemplate: ${msg}`)
+          return fail(msg)
+        }
+        const res = parseTemplateEvents(template, events)
+        appLog('info', 'catia', `readDrawingTemplate: ${template} -> ${res.fields.length} textos (${res.tables.length} tablas, ${res.components ?? 0} componentes)`)
+        return res
+      } catch (e) {
+        appLog('error', 'catia', `readDrawingTemplate: ${(e as Error).message}`)
+        return fail((e as Error).message)
+      }
     },
 
     async createAnnotations(req, emit) {

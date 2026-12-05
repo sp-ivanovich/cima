@@ -91,6 +91,12 @@ export interface DrawingOptions {
   /** e.g. "ISO 2768-mK"; empty = no general tolerance note. */
   generalTolerance: string
   titleBlock: TitleBlock
+  /**
+   * Values typed by the user for the title block of the CATIA drawing start model (template), by field key (see
+   * src/shared/drawing/template.ts). Only the fields the user changed; the others take CIMA's automatic value or
+   * keep the template's own text.
+   */
+  templateFields: Record<string, string>
 }
 
 export const DEFAULT_DRAWING_OPTIONS: DrawingOptions = {
@@ -108,6 +114,14 @@ export const DEFAULT_DRAWING_OPTIONS: DrawingOptions = {
   notes: [],
   generalTolerance: 'ISO 2768-mK',
   titleBlock: {},
+  templateFields: {},
+}
+
+function stringRecord(o: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return out
+  for (const [k, v] of Object.entries(o as Record<string, unknown>)) if (typeof v === 'string') out[k] = v
+  return out
 }
 
 /** Fills missing fields with the defaults (options come from projects, the UI and the assistant). */
@@ -133,6 +147,7 @@ export function normalizeDrawingOptions(o?: Partial<DrawingOptions> | null): Dra
     notes: Array.isArray(src.notes) ? src.notes.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim()) : [],
     generalTolerance: typeof src.generalTolerance === 'string' ? src.generalTolerance : d.generalTolerance,
     titleBlock: { ...(src.titleBlock ?? {}) },
+    templateFields: stringRecord(src.templateFields),
   }
 }
 
@@ -219,6 +234,11 @@ export type Annotation3D =
    * `from` / `to` are the radial unit directions of both ends of the arc (model coordinates).
    */
   | { kind: 'bend'; id: string; featureId: string; center: V3; axis: V3; inner: number; thickness: number; from: V3; to: V3 }
+  /**
+   * Convex arc of the outer profile of a pad (rounded end of a lug or clevis, rounded corner): centre and axis
+   * (model coordinates), radius and the radial unit directions of its start, middle and end points.
+   */
+  | { kind: 'arc'; id: string; featureId: string; center: V3; axis: V3; radius: number; from: V3; mid: V3; to: V3 }
   /** Groove of a revolved part: axial range on the axis (same parameter as the revolved steps) and bottom diameter. */
   | { kind: 'groove'; id: string; featureId: string; origin: V3; axis: V3; radial: V3; from: number; to: number; diameter: number; outer: number }
 
@@ -280,8 +300,34 @@ export interface DrawingGeometry {
   orientation: DrawingOrientation
   views: ViewGeometry[]
   annotations: Annotation3D[]
+  /**
+   * Positions of the planar faces perpendicular to a global axis (single parts): the steps of the outline that the
+   * dimension chains cover (silhouettes and tangent edges of curved faces are not steps).
+   */
+  planes?: Array<{ axis: 0 | 1 | 2; at: number }>
   bom: BomRow[]
   warnings: string[]
+}
+
+/**
+ * A dimension of the sheet in view coordinates (model mm in the view axes, like the callouts):
+ *  - "h" / "v": horizontal / vertical distance between the measured points a and b;
+ *  - "a": distance along the segment a-b (aligned);
+ *  - "r": radius, a = centre and b = point on the arc.
+ * `at` is the middle of the value, on the dimension line: it fixes where the dimension line runs (outside the
+ * part) and where the value sits.
+ */
+export interface LayoutDimension {
+  view: SheetViewId
+  orient: 'h' | 'v' | 'a' | 'r'
+  a: [number, number]
+  b: [number, number]
+  at: [number, number]
+  value: number
+  /** Symbol before the value ("Ø", "R"). */
+  prefix?: string
+  /** Text as written on the sheet ("Ø40", "12,5"). */
+  text: string
 }
 
 /** Result of the composer: the sheet as SVG and the layout that CATIA reproduces. */
@@ -310,6 +356,10 @@ export interface DrawingLayout {
   }>
   /** Leader texts (hole callouts, diameters) in view coordinates (model mm). */
   callouts: Array<{ view: SheetViewId; lines: string[]; anchor: [number, number]; at: [number, number] }>
+  /** Dimensions exactly as placed on the sheet (outside the views), reproduced as CATIA drawing dimensions. */
+  dimensions: LayoutDimension[]
+  /** Hidden lines drawn (dashed) in the principal views (option "Líneas ocultas"). */
+  hiddenLines: boolean
   notes: string[]
   title: Required<Pick<TitleBlock, 'title' | 'number'>> & TitleBlock & { date: string; scaleText: string }
   bom: BomRow[]

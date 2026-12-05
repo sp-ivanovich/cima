@@ -268,6 +268,144 @@ WScript.Quit 0
 `
 }
 
+/**
+ * Reads the title block of a drawing start model (V5): opens a new drawing from the template (Documents.NewFrom,
+ * the template file itself is not touched), reports every text of the background view of its active sheet and
+ * closes it without saving. Events: "template" (ok / error, sheet), "field" per free text (index, name, text,
+ * x, y), per table cell (table, row, col, text) and per ditto text (component index and name, text index and name,
+ * text, position on the sheet, modifiable in the instance), "table" per table (rows, cols), "done" at the end.
+ */
+export function drawingTemplateScript(template: string): string {
+  return `${COMMON}
+Dim app, d, sh, bg, i, j, r, c, cnt, nr, nc, tb, comp, rf, t, m, nm, txt, cn, cx, cy, px, py, modi, ok
+${ATTACH}
+app.DisplayFileAlerts = False
+Set d = Nothing
+Set d = app.Documents.NewFrom(${vs(template)})
+If Err.Number <> 0 Or d Is Nothing Then
+  Emit "{""t"":""template"",""ok"":false,""error"":" & Q("No se pudo abrir la plantilla: " & Err.Description) & "}"
+  app.DisplayFileAlerts = True
+  WScript.Quit 0
+End If
+Err.Clear
+Set sh = Nothing
+Set sh = d.Sheets.ActiveSheet
+If Err.Number <> 0 Or sh Is Nothing Then
+  Err.Clear
+  Set sh = d.Sheets.Item(1)
+End If
+Err.Clear
+' The background view is the second view of a sheet (Views.Item(2)).
+Set bg = Nothing
+Set bg = sh.Views.Item(2)
+If Err.Number <> 0 Or bg Is Nothing Then
+  Emit "{""t"":""template"",""ok"":false,""error"":" & Q("La plantilla no tiene vista de fondo: " & Err.Description) & "}"
+  Err.Clear
+  d.Close
+  app.DisplayFileAlerts = True
+  WScript.Quit 0
+End If
+Err.Clear
+Emit "{""t"":""template"",""ok"":true,""sheet"":" & Q(sh.Name) & "}"
+Err.Clear
+' Free texts.
+cnt = 0
+cnt = bg.Texts.Count
+For i = 1 To cnt
+  Err.Clear
+  Set t = Nothing
+  Set t = bg.Texts.Item(i)
+  nm = ""
+  txt = ""
+  cx = ""
+  cy = ""
+  nm = t.Name
+  txt = t.Text
+  cx = N(t.x)
+  cy = N(t.y)
+  If Err.Number = 0 Or txt <> "" Then Emit "{""t"":""field"",""kind"":""text"",""index"":" & i & ",""name"":" & Q(nm) & ",""text"":" & Q(txt) & ",""x"":" & Q(cx) & ",""y"":" & Q(cy) & "}"
+Next
+Err.Clear
+' Tables: every cell.
+cnt = 0
+cnt = bg.Tables.Count
+For i = 1 To cnt
+  Err.Clear
+  Set tb = Nothing
+  Set tb = bg.Tables.Item(i)
+  nr = 0
+  nc = 0
+  nr = tb.NumberOfRows
+  nc = tb.NumberOfColumns
+  Emit "{""t"":""table"",""index"":" & i & ",""rows"":" & nr & ",""cols"":" & nc & "}"
+  For r = 1 To nr
+    For c = 1 To nc
+      Err.Clear
+      txt = ""
+      txt = tb.GetCellString(r, c)
+      Emit "{""t"":""field"",""kind"":""cell"",""table"":" & i & ",""row"":" & r & ",""col"":" & c & ",""text"":" & Q(txt) & "}"
+    Next
+  Next
+Next
+Err.Clear
+' 2D components (dittos): the texts of their reference, with the instance's value when modifiable there.
+cnt = 0
+cnt = bg.Components.Count
+Emit "{""t"":""components"",""count"":" & cnt & "}"
+For i = 1 To cnt
+  Err.Clear
+  Set comp = Nothing
+  Set comp = bg.Components.Item(i)
+  cn = ""
+  cn = comp.Name
+  cx = 0
+  cy = 0
+  cx = comp.x
+  cy = comp.y
+  Set rf = Nothing
+  Set rf = comp.CompRef
+  Err.Clear
+  ok = False
+  ok = Not (rf Is Nothing)
+  If ok Then
+    nr = 0
+    nr = rf.Texts.Count
+    For j = 1 To nr
+      Err.Clear
+      Set t = Nothing
+      Set t = rf.Texts.Item(j)
+      nm = ""
+      txt = ""
+      nm = t.Name
+      txt = t.Text
+      modi = "false"
+      Set m = Nothing
+      If nm <> "" Then Set m = comp.GetModifiableObject(nm)
+      Err.Clear
+      ok = False
+      ok = Not (m Is Nothing)
+      If ok Then
+        txt = m.Text
+        modi = "true"
+      End If
+      Err.Clear
+      px = ""
+      py = ""
+      px = N(cx + t.x)
+      py = N(cy + t.y)
+      Err.Clear
+      Emit "{""t"":""field"",""kind"":""ditto"",""component"":" & i & ",""componentName"":" & Q(cn) & ",""index"":" & j & ",""name"":" & Q(nm) & ",""text"":" & Q(txt) & ",""x"":" & Q(px) & ",""y"":" & Q(py) & ",""modifiable"":" & modi & "}"
+    Next
+  End If
+Next
+Err.Clear
+d.Close
+app.DisplayFileAlerts = True
+Emit "{""t"":""done""}"
+WScript.Quit 0
+`
+}
+
 export function setParametersScript(values: Array<{ name: string; value: number }>): string {
   const sets = values
     .map(

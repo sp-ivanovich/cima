@@ -16,6 +16,8 @@ import { composeDrawing } from '../src/shared/drawing/compose'
 import { normalizeDrawingOptions, type DrawingOptions } from '../src/shared/drawing/types'
 import { EXAMPLES } from '../src/shared/model/examples'
 import { generateAnnotationScript, generateDrawingScript } from '../src/main/catia/drawing-script'
+import { drawingTemplateScript } from '../src/main/catia/aux-scripts'
+import { autoFill, parseTemplateEvents, templateWrites, titleDataOf } from '../src/shared/drawing/template'
 import { parseLine } from '../src/main/catia/runner'
 import type { CatiaScriptEvent } from '../src/shared/catia/types'
 import type { CadModel } from '../src/shared/model/schema'
@@ -166,6 +168,116 @@ describe.skipIf(!isWin)('CATIA drawing script against the mock', () => {
     expect(vbs).not.toContain('"NOTAS"')
     expect(vbs).not.toContain('PaperSize = 13')
   })
+})
+
+interface DimReport extends Report {
+  dims: number
+  dimMoves: number
+  dimPrefixes: number
+  closed: number
+  hlr: string
+  dimTypes: string
+  tplWrites: string
+}
+
+/** Runs an auxiliary script (no CimaRun / MockReport) against the mock and returns its events. */
+function runAuxWithMock(name: string, vbs: string) {
+  const patched = vbs.replace('Set app = GetObject(, "CATIA.Application")', 'Set app = MockCATIA()')
+  const wsf = `<job id="cima"><script language="JScript">\r\n${mockJs}\r\n</script><script language="VBScript">\r\n${patched}\r\n</script></job>`
+  const file = path.join(tmp, `${name}.wsf`)
+  fs.writeFileSync(file, Buffer.from(wsf.replace(/[^\u0000-ÿ]/g, '?'), 'latin1'))
+  const out = execFileSync('cscript.exe', ['//nologo', file], { windowsHide: true, timeout: 60000 }).toString('latin1')
+  return { out, events: out.split(/\r?\n/).map(parseLine).filter((e) => !!e) as unknown as Array<Record<string, unknown>> }
+}
+
+describe.skipIf(!isWin)('CATIA drawing: CIMA dimensions, hidden lines and the title block of the start model', () => {
+  it('every CIMA dimension becomes a CATIA dimension at its place; hidden lines on in the orthographic views only', () => {
+    const { layout } = layoutOf('bracket')
+    expect(layout.dimensions.length).toBeGreaterThan(5)
+    const vbs = generateDrawingScript({ target: 'v5', layout, generateDimensions: false })
+    expect(vbs).toContain('CimaDrwDim "front"')
+    const r = runWithMock('drw-dims', vbs)
+    const rep = r.report as DimReport
+    expect(rep.problems, r.out).toEqual([])
+    expect(rep.dims, r.out).toBe(layout.dimensions.length)
+    expect(rep.dimMoves, r.out).toBe(layout.dimensions.length)
+    expect(rep.genDims).toBe(0)
+    // Horizontal and vertical distances between two points (catDimDistance with catDimHoriz / catDimVert).
+    expect(rep.dimTypes.split(' ').every((t) => t === '0/1' || t === '0/2'), rep.dimTypes).toBe(true)
+    // front (and top / side, defined as front views): hidden lines on; isometric and section: off; fillets as boundaries.
+    const modes = rep.hlr.split(' ')
+    expect(modes.filter((m) => m.startsWith('front:')).every((m) => m === 'front:1/1'), rep.hlr).toBe(true)
+    expect(modes.filter((m) => m.startsWith('iso:') || m.startsWith('section:')).every((m) => m.endsWith(':0/1')), rep.hlr).toBe(true)
+    expect(modes.some((m) => m.startsWith('section:')), rep.hlr).toBe(true)
+    const feats = featureEvents(r.events).filter((e) => e.feature.startsWith('Cota '))
+    expect(feats.length).toBe(layout.dimensions.length)
+    expect(feats.every((e) => e.status === 'ok'), r.out).toBe(true)
+    expect(logs(r.events, 'info').some((m) => m.startsWith(`Cotas de CIMA: ${layout.dimensions.length} de ${layout.dimensions.length}`)), r.out).toBe(true)
+    expect(logs(r.events, 'info').some((m) => m.startsWith('Lineas ocultas activadas')), r.out).toBe(true)
+    expect(r.events.find((e) => e.t === 'end'), r.out).toMatchObject({ ok: true })
+    // Without hidden lines: every view off.
+    const off = runWithMock('drw-dims-nohlr', generateDrawingScript({ target: 'v5', layout: layoutOf('bracket', { hiddenLines: false }).layout, generateDimensions: false }))
+    expect((off.report as DimReport).hlr.split(' ').every((m) => m.includes(':0/')), (off.report as DimReport).hlr).toBe(true)
+  }, 60_000)
+
+  it('diameters keep their Ø symbol and a detail radius is a radius dimension on a construction circle', () => {
+    const shaft = layoutOf('shaft').layout
+    const r1 = runWithMock('drw-dims-shaft', generateDrawingScript({ target: 'v5', layout: shaft, generateDimensions: false }))
+    expect(r1.report.problems, r1.out).toEqual([])
+    expect((r1.report as DimReport).dimPrefixes).toBe(shaft.dimensions.filter((d) => d.prefix === 'Ø').length)
+    const bend = layoutOf('angulo', { scale: 0.5 }).layout
+    expect(bend.dimensions.some((d) => d.orient === 'r')).toBe(true)
+    const r2 = runWithMock('drw-dims-bend', generateDrawingScript({ target: 'v5', layout: bend, generateDimensions: false }))
+    expect(r2.report.problems, r2.out).toEqual([])
+    expect((r2.report as DimReport).dimTypes.split(' ')).toContain('5/3')
+    expect((r2.report as DimReport).dims).toBe(bend.dimensions.length)
+  }, 60_000)
+
+  it('title block: read from the start model, filled with CIMA data and the user values, each write in the log', () => {
+    const tpl = 'C:\\plantillas\\A3_empresa.CATDrawing'
+    const read = runAuxWithMock('tpl-read', drawingTemplateScript(tpl))
+    const info = parseTemplateEvents(tpl, read.events)
+    expect(info.ok, read.out).toBe(true)
+    expect(read.out).toContain('"t":"done"')
+    // The template is closed without saving.
+    expect(info.tables).toEqual([{ index: 1, rows: 3, cols: 4 }])
+    expect(info.fields.filter((f) => f.kind === 'text').map((f) => f.name)).toEqual(['Text.1', 'TITLE', 'Text.3', 'Text.4', 'Text.5'])
+    expect(info.fields.filter((f) => f.kind === 'cell')).toHaveLength(12)
+    expect(info.fields.find((f) => f.kind === 'ditto')).toMatchObject({ name: 'ORGANIZATION', componentName: 'Cajetin.1', modifiable: true, x: 225, y: 15 })
+
+    const { layout } = layoutOf('bracket')
+    const auto = autoFill(info.fields, titleDataOf(layout, 'ISO 2768-mK'))
+    const writes = templateWrites(info.fields, auto, { 'd:Cajetin.1:ORGANIZATION': 'TALLER', 'c:1:3:4': 'B' })
+    const vbs = generateDrawingScript({ target: 'v5', layout, template: tpl, templateFields: writes, generateDimensions: false })
+    const r = runWithMock('drw-tpl', vbs)
+    const rep = r.report as DimReport
+    expect(rep.problems, r.out).toEqual([])
+    const w = rep.tplWrites.split('|')
+    expect(w).toContain(`t:TITLE=${layout.title.title}`)
+    expect(w).toContain(`t:Text.4=${layout.title.scaleText}`)
+    expect(w).toContain(`t:Text.5=Fecha: ${layout.title.date}`)
+    expect(w).toContain(`c:1:1:4=${layout.title.material}`)
+    expect(w).toContain(`c:1:2:2=${layout.title.number}`)
+    expect(w).toContain('c:1:2:4=A3')
+    expect(w).toContain('c:1:3:4=B')
+    // The ditto's modifiable text is written in the instance, not in its reference.
+    expect(w).toContain('m:ORGANIZATION=TALLER')
+    expect(w.some((x) => x.startsWith('r:'))).toBe(false)
+    const tb = featureEvents(r.events).filter((e) => e.feature.startsWith('Cajetin: '))
+    expect(tb.length).toBe(writes.length)
+    expect(tb.every((e) => e.status === 'ok'), r.out).toBe(true)
+    // A field the template does not have is reported, not an error.
+    const missing = generateDrawingScript({
+      target: 'v5',
+      layout,
+      template: tpl,
+      templateFields: [{ field: { key: 'c:5:1:1', kind: 'cell', table: 5, row: 1, col: 1 }, label: 'Tabla 5 (1, 1)', value: 'x' }],
+      generateDimensions: false,
+    })
+    const r2 = runWithMock('drw-tpl-missing', missing)
+    expect(featureEvents(r2.events).find((e) => e.feature.startsWith('Cajetin: ')), r2.out).toMatchObject({ status: 'skipped' })
+    expect(r2.events.find((e) => e.t === 'end'), r2.out).toMatchObject({ ok: true })
+  }, 60_000)
 })
 
 describe.skipIf(!isWin)('CATIA 3D annotation (FTA) script against the mock', () => {

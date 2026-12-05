@@ -17,8 +17,8 @@
  * Only documented automation calls are used (see docs/catia-validacion.md); every step reports its own result,
  * so a call that a CATIA release does not accept is reported without stopping the rest.
  */
-import type { CatiaSourceHint, CatiaTarget } from '@shared/catia/types'
-import type { Annotation3D, DrawingLayout } from '@shared/drawing/types'
+import type { CatiaSourceHint, CatiaTarget, TemplateWrite } from '@shared/catia/types'
+import type { Annotation3D, DrawingLayout, LayoutDimension } from '@shared/drawing/types'
 import { coveredOverallAxes, fmtDim } from '@shared/drawing/annotate'
 import { vn, vs } from './generator'
 import { vbsRuntime } from './vbs-runtime'
@@ -28,7 +28,9 @@ export interface DrawingScriptRequest {
   layout: DrawingLayout
   /** .CATDrawing start model (V5): it brings frame, title block and notes. Empty = CIMA ones. */
   template?: string
-  /** Run CATIA "Generate dimensions" (associative dimensions from the 3D). */
+  /** Title block values of the start model (only with a template). */
+  templateFields?: TemplateWrite[]
+  /** Also run CATIA "Generate dimensions" (CATIA's own dimensions, on the geometry). */
   generateDimensions: boolean
   source?: CatiaSourceHint
 }
@@ -293,11 +295,116 @@ End Function
 
 const DRAWING_RUNTIME = `
 ' ---------- CIMA drawing helpers ----------
-Dim G_DRW_SHEET, G_DRW_K, G_DRW_VIEWS, G_3DDOC, G_3DOBJ
+Dim G_DRW_SHEET, G_DRW_K, G_DRW_VIEWS, G_3DDOC, G_3DOBJ, G_DRW_SEL, G_DRW_HLR, G_DRW_HLRERR, G_DRW_DIMS(2)
 Set G_DRW_VIEWS = CreateObject("Scripting.Dictionary")
 G_DRW_K = 1
 Set G_3DDOC = Nothing
 Set G_3DOBJ = Nothing
+Set G_DRW_SEL = Nothing
+G_DRW_HLR = True
+G_DRW_HLRERR = ""
+G_DRW_DIMS(0) = 0
+G_DRW_DIMS(1) = 0
+G_DRW_DIMS(2) = 0
+
+Function CimaIf(c, a, b)
+  If c Then CimaIf = a Else CimaIf = b
+End Function
+
+' Hidden lines (CatHiddenLineMode: 0 = catHlrModeOff, 1 = catHlrModeOn) and fillets drawn as their boundaries
+' (CatFilletRepresentation: 1 = catFilletRepBoundary), as in the CIMA sheet. Isometric and section views: no hidden
+' lines (ISO 128-44).
+Sub CimaDrwLines(gb, kind)
+  Dim want
+  On Error Resume Next
+  want = 0
+  If G_DRW_HLR And (kind = "front" Or kind = "detail") Then want = 1
+  Err.Clear
+  gb.HiddenLineMode = want
+  If Err.Number <> 0 Then G_DRW_HLRERR = Err.Description
+  Err.Clear
+  gb.FilletRepresentation = 1
+  Err.Clear
+End Sub
+
+' Hides a construction element of a view (the points CIMA's dimensions are attached to).
+Sub CimaDrwHide(o)
+  On Error Resume Next
+  If G_DRW_SEL Is Nothing Then Exit Sub
+  G_DRW_SEL.Clear
+  G_DRW_SEL.Add o
+  G_DRW_SEL.VisProperties.SetShow 1
+  G_DRW_SEL.Clear
+  Err.Clear
+End Sub
+
+' CIMA dimension of a view as a CATIA drawing dimension, at the position of the CIMA sheet (outside the part).
+' orient: "h" / "v" horizontal / vertical distance, "a" aligned distance between (x1, y1) and (x2, y2); "r" radius
+' (centre x1, y1; point on the arc x2, y2). (px, py): middle of the value on the dimension line. View coordinates.
+' Two construction points (hidden) carry the dimension (CatDimType 0 = catDimDistance, 5 = catDimRadius;
+' CatDimLineRep 1 = catDimHoriz, 2 = catDimVert, 3 = catDimAuto); MoveValue puts its line and value where CIMA
+' placed them. When CATIA refuses the dimension its value is written as a text at the same place.
+Sub CimaDrwDim(viewId, what, orient, x1, y1, x2, y2, px, py, pre, txt)
+  Dim v, f2, p1, p2, c, d, rep, ang, why, t
+  On Error Resume Next
+  If Not G_DRW_VIEWS.Exists(viewId) Then
+    CimaFeature what, "skipped", "La vista " & viewId & " no se creo"
+    Exit Sub
+  End If
+  Set v = G_DRW_VIEWS(viewId)
+  Err.Clear
+  Set f2 = v.Factory2D
+  Set d = Nothing
+  why = ""
+  If orient = "r" Then
+    Set c = f2.CreateClosedCircle(x1, y1, Sqr((x2 - x1) ^ 2 + (y2 - y1) ^ 2))
+    If Err.Number = 0 Then
+      CimaDrwHide c
+      Set d = v.Dimensions.Add(5, Array(c), Array(x2, y2), 3)
+    End If
+  Else
+    Set p1 = f2.CreatePoint(x1, y1)
+    Set p2 = f2.CreatePoint(x2, y2)
+    If Err.Number = 0 Then
+      CimaDrwHide p1
+      CimaDrwHide p2
+      rep = 3
+      If orient = "h" Then rep = 1
+      If orient = "v" Then rep = 2
+      Set d = v.Dimensions.Add(0, Array(p1, p2), Array(x1, y1, x2, y2), rep)
+      If Err.Number <> 0 Or d Is Nothing Then
+        why = Err.Description
+        Err.Clear
+        Set d = Nothing
+        ang = 0
+        If orient = "v" Then ang = 90
+        If orient = "h" Or orient = "v" Then Set d = v.Dimensions.Add2(0, Array(p1, p2), Array(x1, y1, x2, y2), Nothing, ang)
+      End If
+    End If
+  End If
+  If Err.Number <> 0 Or d Is Nothing Then
+    If why = "" Then why = Err.Description
+    Err.Clear
+    Set t = v.Texts.Add(txt, px, py)
+    If Err.Number = 0 Then t.SetFontSize 0, 0, 3.5
+    Err.Clear
+    G_DRW_DIMS(1) = G_DRW_DIMS(1) + 1
+    CimaFeature what, "skipped", "CATIA no acepto la cota (" & why & "): su valor se escribe como texto en su sitio"
+    Exit Sub
+  End If
+  Err.Clear
+  d.MoveValue px, py, 0, 0
+  If Err.Number <> 0 Then
+    CimaLog "warn", what & ": no se pudo colocar fuera de la pieza (MoveValue: " & Err.Description & ")"
+    G_DRW_DIMS(2) = G_DRW_DIMS(2) + 1
+  End If
+  Err.Clear
+  If pre <> "" Then d.GetValue().SetPSText 1, pre, ""
+  If Err.Number <> 0 Then CimaLog "warn", what & ": sin simbolo " & pre & " (" & Err.Description & ")"
+  Err.Clear
+  G_DRW_DIMS(0) = G_DRW_DIMS(0) + 1
+  CimaFeature what, "ok", "Cota " & txt
+End Sub
 
 ' Paper width (which = 0) or height (1) of the sheet, mm. GetPaperWidth is a function or takes an output argument.
 Function CimaPaper(which)
@@ -406,6 +513,7 @@ Sub CimaDrwView(id, name, kind, hx, hy, hz, vx, vy, vz, scl, ox, oy, parentId, p
     CimaFeature id, "error", CIMA_LASTERR
     Exit Sub
   End If
+  CimaDrwLines gb, kind
   v.Scale = scl * G_DRW_K
   If Err.Number <> 0 Then
     Err.Clear
@@ -460,7 +568,169 @@ Sub CimaBgText(bg, txt, x, y, size)
   If Err.Number = 0 Then t.SetFontSize 0, 0, size
   Err.Clear
 End Sub
+
+' ---------- title block of the start model ----------
+' (On Error Resume Next skips a failing statement, and a failing If condition runs its block: every test below is
+' first stored in a variable.)
+' Text of a collection by name (when given), else by index; Nothing when not found.
+Function CimaTplFind(texts, idx, nm)
+  Dim i, n, t, same
+  Set CimaTplFind = Nothing
+  On Error Resume Next
+  n = 0
+  n = texts.Count
+  If nm <> "" Then
+    For i = 1 To n
+      Set t = Nothing
+      Set t = texts.Item(i)
+      same = False
+      same = (CStr(t.Name) = nm)
+      If same Then
+        Set CimaTplFind = t
+        Exit Function
+      End If
+    Next
+  End If
+  Err.Clear
+  If idx >= 1 And idx <= n Then Set CimaTplFind = texts.Item(idx)
+  Err.Clear
+End Function
+
+Sub CimaTplReport(what, val, how, en, ed)
+  If en <> 0 Then
+    CimaFeature "Cajetin: " & what, "skipped", "CATIA no acepto el valor (" & ed & ")"
+  Else
+    CimaFeature "Cajetin: " & what, "ok", Replace(val, vbLf, " ") & how
+  End If
+End Sub
+
+' Free text of the background view.
+Sub CimaTplText(bg, what, idx, nm, val)
+  Dim t, missing
+  On Error Resume Next
+  Set t = CimaTplFind(bg.Texts, idx, nm)
+  missing = True
+  missing = (t Is Nothing)
+  If missing Then
+    CimaFeature "Cajetin: " & what, "skipped", "No esta en el fondo de la hoja de esta plantilla"
+    Exit Sub
+  End If
+  Err.Clear
+  t.Text = val
+  CimaTplReport what, val, "", Err.Number, Err.Description
+  Err.Clear
+End Sub
+
+' Cell of a table of the background view.
+Sub CimaTplCell(bg, what, ti, r, c, val)
+  Dim tb, n, nr, nc, missing
+  On Error Resume Next
+  Set tb = Nothing
+  n = 0
+  n = bg.Tables.Count
+  If ti >= 1 And ti <= n Then Set tb = bg.Tables.Item(ti)
+  Err.Clear
+  missing = True
+  missing = (tb Is Nothing)
+  If missing Then
+    CimaFeature "Cajetin: " & what, "skipped", "La tabla " & ti & " no esta en el fondo de la hoja"
+    Exit Sub
+  End If
+  nr = 0
+  nc = 0
+  nr = tb.NumberOfRows
+  nc = tb.NumberOfColumns
+  Err.Clear
+  If nr > 0 And nc > 0 And (r > nr Or c > nc) Then
+    CimaFeature "Cajetin: " & what, "skipped", "La celda no existe en la tabla " & ti
+    Exit Sub
+  End If
+  tb.SetCellString r, c, val
+  CimaTplReport what, val, "", Err.Number, Err.Description
+  Err.Clear
+End Sub
+
+' Text of a 2D component (ditto): the instance's modifiable text, else the text of its reference.
+Sub CimaTplDitto(bg, what, ci, cname, idx, nm, val)
+  Dim comp, i, n, o, t, rf, same, missing
+  On Error Resume Next
+  Set comp = Nothing
+  n = 0
+  n = bg.Components.Count
+  If cname <> "" Then
+    For i = 1 To n
+      same = False
+      same = (CStr(bg.Components.Item(i).Name) = cname)
+      If same Then
+        Set comp = bg.Components.Item(i)
+        Exit For
+      End If
+    Next
+  End If
+  Err.Clear
+  missing = True
+  missing = (comp Is Nothing)
+  If missing And ci >= 1 And ci <= n Then Set comp = bg.Components.Item(ci)
+  Err.Clear
+  missing = True
+  missing = (comp Is Nothing)
+  If missing Then
+    CimaFeature "Cajetin: " & what, "skipped", "El componente no esta en el fondo de la hoja"
+    Exit Sub
+  End If
+  ' Texts modifiable in the instance (by name, then by looking through them).
+  Set o = Nothing
+  If nm <> "" Then Set o = comp.GetModifiableObject(nm)
+  Err.Clear
+  missing = True
+  missing = (o Is Nothing)
+  If missing And nm <> "" Then
+    n = 0
+    n = comp.GetModifiableObjectsCount
+    For i = 1 To n
+      Set t = Nothing
+      Set t = comp.GetModifiableObject(i)
+      same = False
+      same = (CStr(t.Name) = nm)
+      If same Then
+        Set o = t
+        Exit For
+      End If
+    Next
+  End If
+  Err.Clear
+  missing = True
+  missing = (o Is Nothing)
+  If Not missing Then
+    o.Text = val
+    CimaTplReport what, val, "", Err.Number, Err.Description
+    Err.Clear
+    Exit Sub
+  End If
+  ' Else the text of the component's reference (shared by every instance of that ditto).
+  Set rf = Nothing
+  Set rf = comp.CompRef
+  Set t = Nothing
+  missing = True
+  missing = (rf Is Nothing)
+  If Not missing Then Set t = CimaTplFind(rf.Texts, idx, nm)
+  Err.Clear
+  missing = True
+  missing = (t Is Nothing)
+  If missing Then
+    CimaFeature "Cajetin: " & what, "skipped", "El texto no esta en el componente"
+    Exit Sub
+  End If
+  t.Text = val
+  CimaTplReport what, val, " (texto de la referencia del componente)", Err.Number, Err.Description
+  Err.Clear
+End Sub
 `
+
+/** Name of a dimension in the log: "Cota 80 (Alzado)". */
+function dimLabel(d: LayoutDimension, view: string | undefined): string {
+  return `Cota ${d.text} (${view ?? d.view})`
+}
 
 function drawingBody(req: DrawingScriptRequest): string[] {
   const L = req.layout
@@ -481,6 +751,8 @@ function drawingBody(req: DrawingScriptRequest): string[] {
       '  If Err.Number <> 0 Or edD Is Nothing Then',
       ...fail('"No se pudo crear el Drawing en 3DEXPERIENCE (PLMCreate): " & Err.Description'),
       '  End If',
+      '  Set G_DRW_SEL = edD.Selection',
+      '  Err.Clear',
       '  Set root = edD.ActiveObject',
       '  Set G_DRW_SHEET = root.Sheets.ActiveSheet',
       '  If Err.Number <> 0 Then',
@@ -500,6 +772,8 @@ function drawingBody(req: DrawingScriptRequest): string[] {
       '  If CimaErr("Documento de plano") Then',
       ...fail(req.template ? '"No se pudo abrir el modelo de inicio de plano: " & CIMA_LASTERR' : 'CIMA_LASTERR'),
       '  End If',
+      '  Set G_DRW_SEL = ddoc.Selection',
+      '  Err.Clear',
       '  Set G_DRW_SHEET = ddoc.Sheets.ActiveSheet',
       '  If Err.Number <> 0 Then',
       '    Err.Clear',
@@ -527,6 +801,7 @@ function drawingBody(req: DrawingScriptRequest): string[] {
     '  End If',
     `  If Abs(G_DRW_K - 1) > 0.01 Then CimaLog "warn", "La hoja mide " & Round(aw) & " x " & Round(ah) & " mm (CIMA la preparo en ${L.format}): la composicion se adapta a la hoja."`,
     `  G_PARTID = "plano"`,
+    `  G_DRW_HLR = ${L.hiddenLines === false ? 'False' : 'True'}`,
   )
   // Views: base views first, then sections and details (after their parent).
   const rank = (v: DrawingLayout['views'][number]) => (v.detail ? 2 : v.section ? 1 : 0)
@@ -540,8 +815,30 @@ function drawingBody(req: DrawingScriptRequest): string[] {
       `  CimaDrwView ${vs(v.id)}, ${vs(v.name)}, ${vs(kind)}, ${v.H.map(vn).join(', ')}, ${v.V.map(vn).join(', ')}, ${vn(v.scale)}, ${vn(v.ox)}, ${vn(v.oy)}, ${vs(parent)}, ${prof}, ${v.section?.side ?? 0}, ${det}`,
     )
   }
+  if (L.hiddenLines !== false) {
+    B.push(
+      '  If G_DRW_HLRERR <> "" Then',
+      '    CimaLog "warn", "Lineas ocultas: CATIA no acepto HiddenLineMode (" & G_DRW_HLRERR & "): activalas en las propiedades de las vistas"',
+      '  Else',
+      '    CimaLog "info", "Lineas ocultas activadas (discontinuas) en las vistas ortogonales"',
+      '  End If',
+    )
+  }
   for (const c of L.callouts) {
     B.push(`  CimaDrwCallout ${vs(c.view)}, ${vtext(c.lines)}, ${vn(c.anchor[0])}, ${vn(c.anchor[1])}, ${vn(c.at[0])}, ${vn(c.at[1])}`)
+  }
+  // CIMA's dimensions, where the sheet has them (outside the part, UNE 1-039).
+  const dims = L.dimensions ?? []
+  const viewName = new Map(L.views.map((v) => [v.id, v.name]))
+  for (const d of dims) {
+    B.push(
+      `  CimaDrwDim ${vs(d.view)}, ${vs(dimLabel(d, viewName.get(d.view)))}, ${vs(d.orient)}, ${vn(d.a[0])}, ${vn(d.a[1])}, ${vn(d.b[0])}, ${vn(d.b[1])}, ${vn(d.at[0])}, ${vn(d.at[1])}, ${vs(d.prefix && d.prefix !== 'R' ? d.prefix : '')}, ${vs(d.text)}`,
+    )
+  }
+  if (dims.length) {
+    B.push(
+      `  CimaLog "info", "Cotas de CIMA: " & G_DRW_DIMS(0) & " de ${dims.length} creadas como cotas de CATIA fuera de la pieza" & CimaIf(G_DRW_DIMS(1) > 0, ", " & G_DRW_DIMS(1) & " como texto", "") & CimaIf(G_DRW_DIMS(2) > 0, ", " & G_DRW_DIMS(2) & " sin recolocar", "")`,
+    )
   }
   // Background: parts list and, without a start model, frame, title block and notes (the start model has its own).
   B.push('  Err.Clear', '  Set bg = G_DRW_SHEET.Views.Item(2)', '  bg.Activate', '  Set f2 = bg.Factory2D', '  Err.Clear')
@@ -606,16 +903,26 @@ function drawingBody(req: DrawingScriptRequest): string[] {
       '  Err.Clear',
     )
   }
+  // Title block of the start model: the values edited in the Plano tab, into its texts, cells and ditto texts.
+  if (req.template && req.templateFields?.length) {
+    B.push(`  CimaLog "info", "Cajetin de la plantilla: ${req.templateFields.length} campo${req.templateFields.length === 1 ? '' : 's'} a rellenar"`)
+    for (const w of req.templateFields) {
+      const f = { ...w.field, name: w.field.byIndex ? '' : w.field.name }
+      if (f.kind === 'cell') B.push(`  CimaTplCell bg, ${vs(w.label)}, ${f.table ?? 0}, ${f.row ?? 0}, ${f.col ?? 0}, ${vtext(w.value.split(/\r?\n/))}`)
+      else if (f.kind === 'ditto') B.push(`  CimaTplDitto bg, ${vs(w.label)}, ${f.component ?? 0}, ${vs(f.componentName ?? '')}, ${f.index ?? 0}, ${vs(f.name ?? '')}, ${vtext(w.value.split(/\r?\n/))}`)
+      else B.push(`  CimaTplText bg, ${vs(w.label)}, ${f.index ?? 0}, ${vs(f.name ?? '')}, ${vtext(w.value.split(/\r?\n/))}`)
+    }
+  }
   B.push('  Err.Clear', '  G_DRW_SHEET.Views.Item(1).Activate', '  Err.Clear')
   if (req.generateDimensions) {
     B.push(
-      "  ' Associative dimensions from the 3D (CATIA Generate Dimensions).",
+      "  ' CATIA's own associative dimensions from the 3D (Generate Dimensions): CATIA places them on the geometry.",
       '  G_DRW_SHEET.GenerateDimensions',
       '  If Err.Number <> 0 Then',
       '    CimaFeature "cotas", "error", "Generar cotas: " & Err.Description',
       '    Err.Clear',
       '  Else',
-      '    CimaFeature "cotas", "ok", "Cotas generadas desde el 3D"',
+      '    CimaFeature "cotas", "ok", "Cotas propias de CATIA generadas desde el 3D (sobre la geometria)"',
       '  End If',
     )
   }

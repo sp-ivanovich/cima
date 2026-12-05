@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { MAIN_VIEWS, SHEET_FORMATS, STANDARD_SCALES, scaleText, type DrawingOptions, type MainView, type ViewId } from '@shared/drawing/types'
 import { useModel } from '../store/model'
 import { catiaDocKind, useDrawing } from '../store/drawing'
+import { autoFill, fieldLabel, labelSlot, nameSlot, templateWrites, titleDataOf, TITLE_SLOT_LABEL, type AutoValue, type TemplateField } from '@shared/drawing/template'
 import '../styles/drawing.css'
 import { useCatia } from '../store/catia'
 import { toast, useUi } from '../store/ui'
@@ -159,6 +160,141 @@ function SourceDocument() {
   )
 }
 
+/** One editable field of the template's title block: the user's value, else CIMA's, else the template's text. */
+function TemplateInput({ f, auto, compact }: { f: TemplateField; auto?: AutoValue; compact?: boolean }) {
+  const user = useDrawing((s) => s.options.templateFields[f.key])
+  const setField = useDrawing((s) => s.setTemplateField)
+  const value = user ?? auto?.value ?? f.text
+  const state = user !== undefined ? (user === f.text ? 'kept' : 'edited') : auto ? 'auto' : 'kept'
+  const tip = [
+    f.name ? `Nombre en CATIA: ${f.name}` : '',
+    `Texto de la plantilla: ${f.text || '(vacío)'}`,
+    auto && user === undefined ? `Rellenado por CIMA (${TITLE_SLOT_LABEL[auto.slot]})` : '',
+    state === 'kept' ? 'No se escribe: queda el texto de la plantilla' : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <span className={`tpl-input ${state} ${compact ? 'compact' : ''}`}>
+      <input value={value} placeholder={f.text} title={tip} onChange={(e) => setField(f.key, e.target.value)} aria-label={fieldLabel(f)} />
+      {user !== undefined && (
+        <button className="icon-btn ghost" onClick={() => setField(f.key, null)} data-tip={auto ? 'Volver al valor de CIMA' : 'Volver al texto de la plantilla'} aria-label="Deshacer el cambio">
+          <Icon name="undo" size={11} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/**
+ * Title block of the drawing start model: the texts, table cells and ditto texts of its background view, read from
+ * CATIA, prefilled with CIMA's data where a name or a label matches and editable; "Crear plano en CATIA" writes the
+ * values that differ from the template.
+ */
+function TemplateTitleBlock({ running }: { running: boolean }) {
+  const info = useDrawing((s) => s.templateInfo)
+  const reading = useDrawing((s) => s.readingTemplate)
+  const readTemplate = useDrawing((s) => s.readTemplate)
+  const sheet = useDrawing((s) => s.sheet)
+  const user = useDrawing((s) => s.options.templateFields)
+  const generalTolerance = useDrawing((s) => s.options.generalTolerance)
+  const [labels, setLabels] = useState(false)
+  const auto = useMemo(
+    () => (info?.ok && sheet ? autoFill(info.fields, titleDataOf(sheet.layout, generalTolerance)) : {}),
+    [info, sheet, generalTolerance],
+  )
+  const fields = info?.ok ? info.fields : []
+  // Label texts are hidden unless asked for (a text named after a field, e.g. ORGANIZATION = "EMPRESA", is a value).
+  const isLabel = (f: TemplateField) => labelSlot(f.text) !== null && (f.kind === 'cell' || !nameSlot(f.name)) && !auto[f.key] && user[f.key] === undefined
+  const texts = fields.filter((f) => f.kind === 'text' && (labels || !isLabel(f)))
+  const comps = new Map<string, TemplateField[]>()
+  for (const f of fields) {
+    if (f.kind !== 'ditto' || (!labels && isLabel(f))) continue
+    const k = f.componentName || `Componente ${f.component}`
+    comps.set(k, [...(comps.get(k) ?? []), f])
+  }
+  const autoCount = Object.keys(auto).length
+  const writes = info?.ok ? templateWrites(info.fields, auto, user).length : 0
+  const row = (f: TemplateField) => {
+    const slot = auto[f.key]?.slot ?? nameSlot(f.name)
+    return (
+      <div key={f.key} className="tpl-row">
+        <label title={f.name ?? ''} className="ellipsis">
+          {slot ? TITLE_SLOT_LABEL[slot] : labelSlot(f.text) ? f.text : f.name || `Texto ${f.index ?? ''}`}
+        </label>
+        <TemplateInput f={f} auto={auto[f.key]} />
+      </div>
+    )
+  }
+  return (
+    <Section title="Cajetín de la plantilla" count={fields.length || undefined} defaultOpen={false} className="tpl-section">
+      <div className="tpl-head">
+        <span className="small muted">
+          {info?.ok
+            ? `${fields.length} campo${fields.length === 1 ? '' : 's'} · ${autoCount} rellenado${autoCount === 1 ? '' : 's'} por CIMA · ${writes} se escribirá${writes === 1 ? '' : 'n'}`
+            : 'Lee los textos del cajetín de la plantilla para revisarlos y rellenarlos antes de crear el plano.'}
+        </span>
+        <button
+          className="btn btn-xs pill"
+          onClick={() => void readTemplate()}
+          disabled={!running || reading}
+          data-tip={running ? 'Abre la plantilla en CATIA, lee los textos de su fondo de hoja y la cierra sin guardar' : 'CATIA no está activo'}
+          data-tip-pos="bottom-end"
+        >
+          {reading ? <span className="spinner sm" /> : <Icon name="refresh" size={11} />} Leer de la plantilla
+        </button>
+      </div>
+      {info?.ok && fields.length > 0 && (
+        <div className="tpl-body">
+          {texts.length > 0 && (
+            <div className="tpl-group">
+              <div className="tpl-group-title">Textos</div>
+              {texts.map(row)}
+            </div>
+          )}
+          {info.tables.map((t) => {
+            const cells = fields.filter((f) => f.kind === 'cell' && f.table === t.index)
+            if (!cells.length) return null
+            return (
+              <div key={`t${t.index}`} className="tpl-group">
+                <div className="tpl-group-title">
+                  Tabla {t.index} ({t.rows} × {t.cols})
+                </div>
+                <div className="tpl-grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, t.cols)}, minmax(0, 1fr))` }}>
+                  {cells.map((f) =>
+                    isLabel(f) && !labels ? (
+                      <span key={f.key} className="tpl-cell-label" title={f.text}>
+                        {f.text}
+                      </span>
+                    ) : (
+                      <TemplateInput key={f.key} f={f} auto={auto[f.key]} compact />
+                    ),
+                  )}
+                </div>
+              </div>
+            )
+          })}
+          {[...comps.entries()].map(([name, list]) => (
+            <div key={`c${name}`} className="tpl-group">
+              <div className="tpl-group-title">Componente {name}</div>
+              {list.map(row)}
+            </div>
+          ))}
+          <label className="check small">
+            <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} />
+            Mostrar también las etiquetas
+          </label>
+        </div>
+      )}
+      {info?.ok && info.warnings?.map((w, i) => (
+        <p key={i} className="small muted">
+          {w}
+        </p>
+      ))}
+    </Section>
+  )
+}
+
 function CatiaDrawingActions() {
   const status = useCatia((s) => s.status)
   const jobId = useCatia((s) => s.jobId)
@@ -224,14 +360,18 @@ function CatiaDrawingActions() {
           )}
           <p className="small muted">
             {useTemplate
-              ? `Marco, cajetín y notas los pone la plantilla${templates.length === 1 && chosen ? ` «${chosen.name}»` : ''}.`
+              ? `Marco, cajetín y notas los pone la plantilla${templates.length === 1 && chosen ? ` «${chosen.name}»` : ''}; CIMA rellena su cajetín.`
               : 'CIMA dibuja su propio marco, cajetín y notas.'}
           </p>
+          {useTemplate && <TemplateTitleBlock running={running} />}
         </>
       )}
-      <label className="check">
+      <label
+        className="check"
+        title="Las cotas de CIMA se crean siempre en CATIA, fuera de la pieza (UNE 1-039). Esta opción añade además las cotas que genera CATIA desde el 3D, que CATIA coloca sobre la geometría."
+      >
         <input type="checkbox" checked={dims} onChange={(e) => setDims(e.target.checked)} />
-        Cotas asociativas de CATIA («Generar cotas»)
+        Añadir también las cotas propias de CATIA («Generar cotas», sobre la geometría)
       </label>
       <div className="btn-row">
         <button

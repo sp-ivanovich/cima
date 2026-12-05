@@ -3,8 +3,9 @@
  * composed sheet. Everything else is automatic: the sheet is recomputed from the current model and options.
  */
 import { create } from 'zustand'
-import type { CatiaSourceHint, CatiaStartModel } from '@shared/catia/types'
+import type { CatiaSourceHint, CatiaStartModel, TemplateReadResult } from '@shared/catia/types'
 import { composeDrawing, type ComposedDrawing } from '@shared/drawing/compose'
+import { autoFill, templateWrites, titleDataOf, type AutoValue } from '@shared/drawing/template'
 import {
   DEFAULT_DRAWING_OPTIONS,
   normalizeDrawingOptions,
@@ -60,9 +61,18 @@ interface DrawingState {
   setTemplate(path: string): void
   /** Path of the start model that the next CATIA drawing will use ('' = none: CIMA frame, title block, notes). */
   effectiveTemplate(): string
-  /** Run CATIA "Generate dimensions" when creating the drawing. */
+  /** Also run CATIA "Generate dimensions" (CATIA's own dimensions, on the geometry) when creating the drawing. */
   catiaDimensions: boolean
   setCatiaDimensions(on: boolean): void
+  /** Title block read from the effective start model (kept per template path on this machine). */
+  templateInfo: TemplateReadResult | null
+  readingTemplate: boolean
+  /** Reads the title block of the effective start model in CATIA. */
+  readTemplate(): Promise<void>
+  /** CIMA values for the template fields (by key), from the current sheet. */
+  templateAuto(): Record<string, AutoValue>
+  /** A value typed by the user for a template field (saved with the project); null = back to automatic. */
+  setTemplateField(key: string, value: string | null): void
   /** Creates the native drawing in CATIA (from the active part or product, see CatiaSourceHint). */
   createInCatia(): Promise<void>
   /** Creates the 3D annotations (FTA) on the CATIA part. */
@@ -119,6 +129,25 @@ export function sourceNames(geometry: DrawingGeometry | null): CatiaSourceHint {
   return { names }
 }
 
+/** Title blocks read from the start models, by template path (per machine). */
+const TEMPLATE_KEY = 'cima.drawing.templates'
+function loadTemplateCache(): Record<string, TemplateReadResult> {
+  try {
+    const o = JSON.parse(localStorage.getItem(TEMPLATE_KEY) ?? '{}') as Record<string, TemplateReadResult>
+    return o && typeof o === 'object' ? o : {}
+  } catch {
+    return {}
+  }
+}
+function saveTemplateCache(path: string, r: TemplateReadResult): void {
+  try {
+    localStorage.setItem(TEMPLATE_KEY, JSON.stringify({ ...loadTemplateCache(), [path]: r }))
+  } catch {
+    /* storage not available */
+  }
+}
+const cachedTemplate = (path: string): TemplateReadResult | null => (path ? (loadTemplateCache()[path] ?? null) : null)
+
 const prefs = loadPrefs()
 
 export const useDrawing = create<DrawingState>((set, get) => ({
@@ -146,23 +175,58 @@ export const useDrawing = create<DrawingState>((set, get) => ({
   templates: [],
   setTemplates(list) {
     set({ templates: list })
+    set({ templateInfo: cachedTemplate(get().effectiveTemplate()) })
   },
   useTemplate: prefs.useTemplate,
   setUseTemplate(on) {
     set({ useTemplate: on })
     savePrefs({ useTemplate: on, template: get().template })
+    set({ templateInfo: cachedTemplate(get().effectiveTemplate()) })
   },
   template: prefs.template,
   setTemplate(path) {
     set({ template: path })
     savePrefs({ useTemplate: get().useTemplate, template: path })
+    set({ templateInfo: cachedTemplate(get().effectiveTemplate()) })
+  },
+  templateInfo: null,
+  readingTemplate: false,
+  async readTemplate() {
+    const path = get().effectiveTemplate()
+    if (!path || get().readingTemplate) return
+    set({ readingTemplate: true })
+    try {
+      const r = await cima.catia.readDrawingTemplate(path)
+      if (r.ok) {
+        saveTemplateCache(path, r)
+        set({ templateInfo: r })
+        const n = Object.keys(get().templateAuto()).length
+        toast('success', `Cajetín de la plantilla leído: ${r.fields.length} campo${r.fields.length === 1 ? '' : 's'}, ${n} rellenado${n === 1 ? '' : 's'} por CIMA.`)
+      } else toast('error', `No se pudo leer la plantilla: ${r.error ?? 'error desconocido'}`)
+    } catch (e) {
+      toast('error', `No se pudo leer la plantilla: ${(e as Error).message}`)
+    } finally {
+      set({ readingTemplate: false })
+    }
+  },
+  templateAuto() {
+    const { templateInfo, sheet, options } = get()
+    if (!templateInfo?.ok || !sheet) return {}
+    return autoFill(templateInfo.fields, titleDataOf(sheet.layout, options.generalTolerance))
+  },
+  setTemplateField(key, value) {
+    const cur = { ...get().options.templateFields }
+    if (value === null) delete cur[key]
+    else cur[key] = value
+    set({ options: { ...get().options, templateFields: cur } })
+    useModel.setState({ dirty: true })
   },
   effectiveTemplate() {
     const { useTemplate, templates, template } = get()
     if (!useTemplate || !templates.length) return ''
     return templates.find((t) => t.path === template)?.path ?? templates[0]!.path
   },
-  catiaDimensions: true,
+  catiaDimensions: false,
   setCatiaDimensions(on) {
     set({ catiaDimensions: on })
   },
@@ -179,6 +243,10 @@ export const useDrawing = create<DrawingState>((set, get) => ({
     const catia = useCatia.getState()
     const target = catia.status?.target ?? 'v5'
     const template = target === 'v5' ? get().effectiveTemplate() : ''
+    // Title block of the start model: the user's values, else CIMA's automatic ones (only what changes).
+    const info = get().templateInfo
+    const templateFields =
+      template && info?.ok && info.template === template ? templateWrites(info.fields, get().templateAuto(), get().options.templateFields) : undefined
     await catia.runJob(
       `Creando el plano en CATIA (${sheet.layout.format}, ${sheet.layout.title.scaleText}${template ? ', con modelo de inicio' : ''})…`,
       'Plano creado en CATIA.',
@@ -188,6 +256,7 @@ export const useDrawing = create<DrawingState>((set, get) => ({
           target,
           layout: sheet.layout,
           template: template || undefined,
+          templateFields,
           generateDimensions: get().catiaDimensions,
           source: sourceNames(get().geometry),
         }),

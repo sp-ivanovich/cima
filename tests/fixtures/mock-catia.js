@@ -4,7 +4,8 @@
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
 var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
   views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0,
-  sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0, setsAdded: 0, planesIn: {} };
+  sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0, setsAdded: 0, planesIn: {},
+  dims: 0, dimMoves: 0, dimPrefixes: 0, dimTypes: [], gbs: [], tplWrites: [], closed: 0, watch: [] };
 // FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
 function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
 
@@ -287,11 +288,31 @@ function checkPlaneVectors(name, a) {
   if (Math.abs(dot) > 1e-6 || Math.abs(lu - 1) > 1e-6 || Math.abs(lw - 1) > 1e-6) mockProblem(name + ': vectors not orthonormal');
 }
 
+// Texts collection of a drawing view (Add, Count, Item); items carry Name, Text and position.
+function newTexts(list) {
+  var texts = obj({ Count: list.length });
+  texts.Item = function (i) { if (i < 1 || i > list.length) throw new Error('Texts.Item(' + i + ')'); return list[i - 1]; };
+  texts.Add = function (t, x, y) {
+    if (arguments.length !== 3 || typeof t !== 'string' || typeof x !== 'number' || typeof y !== 'number') mockProblem('Texts.Add(text, x, y)');
+    MOCK.texts++;
+    var tx = obj({ Text: t, Name: 'Text.' + (list.length + 1), x: x, y: y });
+    tx.SetFontSize = function (a, b, c) { if (arguments.length !== 3) mockProblem('SetFontSize expects 3 args'); };
+    var lds = obj({});
+    lds.Add = function (x2, y2) { if (arguments.length !== 2) mockProblem('Leaders.Add expects 2 args'); MOCK.leaders++; return obj({}); };
+    tx.Leaders = lds;
+    list.push(tx);
+    texts.Count = list.length;
+    return tx;
+  };
+  return texts;
+}
+
 function newDrawingView(name) {
   var v = obj({ Name: name, Scale: 1, xAxisData: 0, yAxisData: 0, X: 0, Y: 0 });
-  var gb = obj({ Document: null, defined: false });
-  gb.DefineFrontView = function () { checkPlaneVectors('DefineFrontView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; };
-  gb.DefineIsometricView = function () { checkPlaneVectors('DefineIsometricView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; };
+  var gb = obj({ Document: null, defined: false, HiddenLineMode: -1, FilletRepresentation: -1, kind: '' });
+  MOCK.gbs.push(gb);
+  gb.DefineFrontView = function () { checkPlaneVectors('DefineFrontView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; gb.kind = 'front'; };
+  gb.DefineIsometricView = function () { checkPlaneVectors('DefineIsometricView', arguments); if (!gb.Document) mockProblem('view ' + name + ' without 3D document'); gb.defined = true; gb.kind = 'iso'; };
   gb.DefineSectionView = function (prof, type, profType, side, parent) {
     var p = toArr(prof);
     if (!p || p.length < 4 || p.length % 2) mockProblem('DefineSectionView profile');
@@ -303,6 +324,7 @@ function newDrawingView(name) {
     if (!gb.Document) mockProblem('section view ' + name + ' without 3D document');
     MOCK.sections++;
     gb.defined = true;
+    gb.kind = 'section';
   };
   gb.DefineCircularDetailView = function (cx, cy, r, parent) {
     if (arguments.length !== 4 || typeof cx !== 'number' || typeof cy !== 'number') mockProblem('DefineCircularDetailView(x, y, r, parent)');
@@ -311,44 +333,129 @@ function newDrawingView(name) {
     if (!gb.Document) mockProblem('detail view ' + name + ' without 3D document');
     MOCK.details++;
     gb.defined = true;
+    gb.kind = 'detail';
   };
-  gb.Update = function () { if (!gb.defined) mockProblem('Update of undefined view ' + name); };
+  gb.Update = function () {
+    if (!gb.defined) mockProblem('Update of undefined view ' + name);
+    // CatHiddenLineMode 0/1 and CatFilletRepresentation 0..4 are set on every generative view.
+    if (gb.HiddenLineMode !== 0 && gb.HiddenLineMode !== 1) mockProblem('view ' + name + ': HiddenLineMode not set (' + gb.HiddenLineMode + ')');
+    if (gb.FilletRepresentation < 0 || gb.FilletRepresentation > 4) mockProblem('view ' + name + ': FilletRepresentation ' + gb.FilletRepresentation);
+  };
   v.GenerativeBehavior = gb;
   v.GenerativeLinks = obj({});
   v.GenerativeLinks.CopyLinksTo = function () {};
   v.Activate = function () {};
-  var texts = obj({});
-  texts.Add = function (t, x, y) {
-    if (arguments.length !== 3 || typeof t !== 'string' || typeof x !== 'number' || typeof y !== 'number') mockProblem('Texts.Add(text, x, y)');
-    MOCK.texts++;
-    var tx = obj({ Text: t });
-    tx.SetFontSize = function (a, b, c) { if (arguments.length !== 3) mockProblem('SetFontSize expects 3 args'); };
-    var lds = obj({});
-    lds.Add = function (x2, y2) { if (arguments.length !== 2) mockProblem('Leaders.Add expects 2 args'); MOCK.leaders++; return obj({}); };
-    tx.Leaders = lds;
-    return tx;
-  };
-  v.Texts = texts;
+  v.__texts = [];
+  v.Texts = newTexts(v.__texts);
   var f2 = obj({});
   f2.CreateLine = function (a, b, c, d) { if (arguments.length !== 4) mockProblem('Factory2D.CreateLine expects 4 args'); MOCK.lines2d++; return obj({}); };
+  f2.CreatePoint = function (x, y) { if (arguments.length !== 2 || typeof x !== 'number' || typeof y !== 'number') mockProblem('Factory2D.CreatePoint(x, y)'); return obj({ __pt: true, x: x, y: y }); };
+  f2.CreateClosedCircle = function (x, y, r) { if (arguments.length !== 3 || !(r > 0)) mockProblem('Factory2D.CreateClosedCircle(x, y, r)'); return obj({ __circle: true, x: x, y: y, r: r }); };
   v.Factory2D = f2;
-  var tables = obj({});
+  // DrawingDimensions.Add(CatDimType, geometry array, selection points array, CatDimLineRep).
+  var dims = obj({ Count: 0 });
+  var newDim = function () {
+    MOCK.dims++;
+    dims.Count++;
+    var d = obj({});
+    d.MoveValue = function (x, y, sub, beh) {
+      if (arguments.length !== 4 || typeof x !== 'number' || typeof y !== 'number') mockProblem('MoveValue(x, y, subPart, angleBehavior)');
+      if (sub < -1 || sub > 7) mockProblem('MoveValue subPart ' + sub);
+      MOCK.dimMoves++;
+    };
+    var val = obj({});
+    val.SetPSText = function (i, pre, suf) { if (arguments.length !== 3 || (i !== 1 && i !== 2)) mockProblem('SetPSText(index, prefix, suffix)'); MOCK.dimPrefixes++; };
+    d.GetValue = function () { return val; };
+    return d;
+  };
+  dims.Add = function (type, geoms, pts, rep) {
+    var g = toArr(geoms), p = toArr(pts);
+    if (arguments.length !== 4) mockProblem('Dimensions.Add expects 4 args');
+    if (typeof type !== 'number' || type < 0 || type > 20) mockProblem('Dimensions.Add type ' + type);
+    if (typeof rep !== 'number' || rep < 0 || rep > 7) mockProblem('Dimensions.Add line representation ' + rep);
+    if (!g || !p) { mockProblem('Dimensions.Add arrays'); return null; }
+    for (var k = 0; k < g.length; k++) if (!g[k] || !(g[k].__pt || g[k].__circle)) mockProblem('Dimensions.Add geometry ' + k);
+    if (type === 0 && (g.length !== 2 || p.length !== 4)) mockProblem('distance between two points: 2 elements, 4 coordinates');
+    if (type === 5 && (g.length !== 1 || p.length !== 2 || !g[0].__circle)) mockProblem('radius: 1 circle, 2 coordinates');
+    MOCK.dimTypes.push(type + '/' + rep);
+    return newDim();
+  };
+  dims.Add2 = function () { mockProblem('Dimensions.Add2 should not be needed'); return newDim(); };
+  v.Dimensions = dims;
+  var tables = obj({ Count: 0 });
+  var tlist = [];
   tables.Add = function (x, y, r, c, rh, cw) {
     if (arguments.length !== 6) mockProblem('Tables.Add expects 6 args');
     MOCK.tables++;
-    var t = obj({});
-    t.SetCellString = function (rr, cc, s) { if (arguments.length !== 3 || rr < 1 || cc < 1 || rr > r || cc > c) mockProblem('SetCellString(' + rr + ',' + cc + ')'); };
-    t.SetColumnSize = function (cc, w) { if (arguments.length !== 2) mockProblem('SetColumnSize'); };
+    var t = newTable(r, c, []);
+    tlist.push(t);
+    tables.Count = tlist.length;
     return t;
   };
+  tables.Item = function (i) { if (i < 1 || i > tlist.length) throw new Error('Tables.Item(' + i + ')'); return tlist[i - 1]; };
+  v.__tables = tlist;
   v.Tables = tables;
+  var clist = [];
+  v.__components = clist;
+  v.Components = obj({ Count: 0 });
+  v.Components.Item = function (i) { if (i < 1 || i > clist.length) throw new Error('Components.Item(' + i + ')'); return clist[i - 1]; };
   return v;
 }
 
-function newDrawing() {
+function newTable(r, c, cells) {
+  var t = obj({ NumberOfRows: r, NumberOfColumns: c, x: 0, y: 0, __index: 0 });
+  t.SetCellString = function (rr, cc, s) {
+    if (arguments.length !== 3 || rr < 1 || cc < 1 || rr > r || cc > c) mockProblem('SetCellString(' + rr + ',' + cc + ')');
+    cells[(rr - 1) * c + (cc - 1)] = s;
+    if (t.__index) MOCK.tplWrites.push('c:' + t.__index + ':' + rr + ':' + cc + '=' + s);
+  };
+  t.GetCellString = function (rr, cc) {
+    if (arguments.length !== 2 || rr < 1 || cc < 1 || rr > r || cc > c) mockProblem('GetCellString(' + rr + ',' + cc + ')');
+    return cells[(rr - 1) * c + (cc - 1)] || '';
+  };
+  t.SetColumnSize = function (cc, w) { if (arguments.length !== 2) mockProblem('SetColumnSize'); };
+  return t;
+}
+
+// A title block text whose changes are reported (JScript has no setters: MockReport compares Text with the original).
+function tplText(name, text, x, y, tag) {
+  var t = obj({ Name: name, Text: text, x: x, y: y, __text: text, __tag: tag });
+  MOCK.watch.push(t);
+  return t;
+}
+
+// Background of a drawing start model: free texts (labels and values), a 3x4 table and a ditto (2D component)
+// whose ORGANIZATION text is modifiable in the instance.
+function fillTemplateBackground(bg) {
+  var L = bg.__texts;
+  L.push(tplText('Text.1', 'TITULO', 225, 46, 't'));
+  L.push(tplText('TITLE', 'XXX', 225, 38, 't'));
+  L.push(tplText('Text.3', 'ESCALA', 300, 20, 't'));
+  L.push(tplText('Text.4', '-', 300, 14, 't'));
+  L.push(tplText('Text.5', 'Fecha:', 330, 20, 't'));
+  bg.Texts.Count = L.length;
+  var t = newTable(3, 4, ['DIBUJADO', '', 'MATERIAL', '', 'Nº DE PLANO', '', 'FORMATO', '', 'HOJA', '', 'REV.', 'A']);
+  t.__index = 1;
+  bg.__tables.push(t);
+  bg.Tables.Count = 1;
+  var ref = newDrawingView('Cajetin');
+  MOCK.gbs.pop();
+  ref.__texts.push(tplText('ORGANIZATION', 'EMPRESA', 5, 5, 'r'));
+  ref.Texts.Count = 1;
+  var comp = obj({ Name: 'Cajetin.1', x: 220, y: 10, CompRef: ref });
+  var mod = tplText('ORGANIZATION', 'EMPRESA', 5, 5, 'm');
+  comp.GetModifiableObjectsCount = function () { return 1; };
+  comp.GetModifiableObject = function (k) { if (k === 1 || k === 'ORGANIZATION') return mod; throw new Error('GetModifiableObject(' + k + ')'); };
+  bg.__components.push(comp);
+  bg.Components.Count = 1;
+}
+
+function newDrawing(templatePath) {
   docCount++;
   var d = obj({ Name: 'Drawing' + docCount });
-  var sheet = obj({ PaperSize: 2, w: 1189, h: 841 });
+  d.Selection = newSelection();
+  d.Close = function () { MOCK.closed++; };
+  var sheet = obj({ PaperSize: 2, w: 1189, h: 841, Name: 'Hoja.1' });
   sheet.SetPaperWidth = function (w) { if (sheet.PaperSize !== 13) mockProblem('SetPaperWidth without user paper size'); sheet.w = w; };
   sheet.SetPaperHeight = function (h) { if (sheet.PaperSize !== 13) mockProblem('SetPaperHeight without user paper size'); sheet.h = h; };
   sheet.GetPaperWidth = function () { return sheet.w; };
@@ -356,6 +463,13 @@ function newDrawing() {
   sheet.GenerateDimensions = function () { MOCK.genDims++; };
   sheet.Update = function () {};
   var list = [newDrawingView('Main View'), newDrawingView('Background View')];
+  // The two views of a new sheet are not generative: their behaviour is not checked.
+  MOCK.gbs.splice(MOCK.gbs.length - 2, 2);
+  if (templatePath) {
+    sheet.w = 420;
+    sheet.h = 297;
+    fillTemplateBackground(list[1]);
+  }
   var views = obj({ Count: 2 });
   views.Add = function (name) { var v = newDrawingView(name); list.push(v); views.Count = list.length; MOCK.views.push(name); return v; };
   views.Item = function (i) { return list[i - 1]; };
@@ -404,6 +518,10 @@ function MockCATIA() {
     return newDocument(kind);
   };
   docs.Item = function (i) { return MOCK.docs[i - 1]; };
+  docs.NewFrom = function (path) {
+    if (typeof path !== 'string' || !/\.catdrawing$/i.test(path)) mockProblem('Documents.NewFrom(' + path + ')');
+    return newDrawing(path);
+  };
   app.Documents = docs;
   // In-place rebuild works on the active document: a pre-existing part.
   app.ActiveDocument = newDocument('Part');
@@ -456,6 +574,23 @@ function MockOpenPart(name, prevSession, prevFeatures, workingSet) {
   mockSyncDocs();
 }
 
+// Hidden line mode / fillet representation per generative view kind: "front:1/1 iso:0/1 section:0/1".
+function mockHlr() {
+  var out = [];
+  for (var i = 0; i < MOCK.gbs.length; i++) if (MOCK.gbs[i].kind) out.push(MOCK.gbs[i].kind + ':' + MOCK.gbs[i].HiddenLineMode + '/' + MOCK.gbs[i].FilletRepresentation);
+  return out.join(' ');
+}
+
+// Title block texts whose value changed (t = free text, r = ditto reference, m = modifiable ditto text) and cells.
+function mockTplWrites() {
+  var out = [];
+  for (var i = 0; i < MOCK.watch.length; i++) {
+    var t = MOCK.watch[i];
+    if (t.Text !== t.__text) out.push(t.__tag + ':' + t.Name + '=' + t.Text);
+  }
+  return out.concat(MOCK.tplWrites);
+}
+
 function MockReport() {
   WScript.StdOut.WriteLine('@@MOCK@@' + '{"sketches":' + MOCK.sketches + ',"features":' + MOCK.features.length +
     ',"formulas":' + MOCK.formulas.length + ',"params":' + MOCK.params.length + ',"saved":' + MOCK.saved.length +
@@ -464,6 +599,8 @@ function MockReport() {
     ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims + ',"sections":' + MOCK.sections + ',"details":' + MOCK.details + ',"ftaTexts":' + MOCK.ftaTexts +
     ',"deleted":' + MOCK.deleted + ',"docsAdded":' + MOCK.docsAdded + ',"setsAdded":' + MOCK.setsAdded +
     ',"planesIn":' + (function () { var a = []; for (var k in MOCK.planesIn) a.push('"' + k + '":' + MOCK.planesIn[k]); return '{' + a.join(',') + '}'; })() +
+    ',"dims":' + MOCK.dims + ',"dimMoves":' + MOCK.dimMoves + ',"dimPrefixes":' + MOCK.dimPrefixes + ',"closed":' + MOCK.closed +
+    ',"hlr":"' + mockHlr() + '","dimTypes":"' + MOCK.dimTypes.join(' ') + '","tplWrites":"' + mockTplWrites().join('|').replace(/\\/g, '/').replace(/"/g, "'") + '"' +
     ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
   var strs = [];
   for (var s = 0; s < MOCK.strings.length; s++) {

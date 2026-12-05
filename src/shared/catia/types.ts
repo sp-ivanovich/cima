@@ -8,6 +8,9 @@
 import type { CadModel } from '../model/schema'
 import type { ParamOverrides } from '../model/evaluate'
 import type { Annotation3D, DrawingLayout } from '../drawing/types'
+import type { TemplateWrite } from '../drawing/template'
+
+export type { TemplateField, TemplateReadResult, TemplateWrite } from '../drawing/template'
 
 export type CatiaTarget = 'v5' | '3dx'
 
@@ -90,7 +93,15 @@ export interface CatiaDrawingRequest {
    * Empty = CIMA frame, title block and notes.
    */
   template?: string
-  /** Run CATIA "Generate dimensions" (associative dimensions from the 3D). */
+  /**
+   * Values for the title block of the start model (texts, table cells and ditto texts of its background view), as
+   * edited in the Plano tab. Only with a template.
+   */
+  templateFields?: TemplateWrite[]
+  /**
+   * Also run CATIA "Generate dimensions" (CATIA's own associative dimensions from the 3D, placed by CATIA on the
+   * geometry). CIMA's dimensions (layout.dimensions) are always created, outside the part.
+   */
   generateDimensions: boolean
   source?: CatiaSourceHint
 }

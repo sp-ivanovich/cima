@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "name": "Soporte_orejeta",
+  "description": "Placa base con una orejeta vertical de extremo redondeado y un taladro en el centro del redondeo.",
+  "units": "mm",
+  "kind": "part",
+  "parameters": [],
+  "parts": [
+    {
+      "id": "soporte",
+      "name": "Soporte_orejeta",
+      "material": "Acero S275JR",
+      "color": "#9aa0a6",
+      "parameters": [
+        { "name": "base_l", "value": 100, "unit": "mm", "description": "Longitud de la placa base (X)" },
+        { "name": "base_w", "value": 40, "unit": "mm", "description": "Anchura de la placa base (Y)" },
+        { "name": "base_t", "value": 10, "unit": "mm", "description": "Espesor de la placa base" },
+        { "name": "lug_w", "value": 40, "unit": "mm", "description": "Anchura de la orejeta (X)" },
+        { "name": "lug_h", "value": 60, "unit": "mm", "description": "Altura del centro del redondeo (Z)" },
+        { "name": "lug_t", "value": 12, "unit": "mm", "description": "Espesor de la orejeta (Y)" },
+        { "name": "pin_d", "value": 16, "unit": "mm", "description": "Diámetro del taladro del bulón" }
+      ],
+      "features": [
+        {
+          "id": "base",
+          "name": "Placa base",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "XY" },
+            "profiles": [{ "type": "rectangle", "center": ["base_l/2", "base_w/2"], "width": "base_l", "height": "base_w" }]
+          },
+          "length": "base_t"
+        },
+        {
+          "id": "lug",
+          "name": "Orejeta",
+          "type": "pad",
+          "sketch": {
+            "plane": { "type": "origin", "base": "ZX", "offset": "(base_w - lug_t)/2" },
+            "profiles": [
+              {
+                "type": "path",
+                "start": ["base_t", "base_l/2 - lug_w/2"],
+                "segments": [
+                  { "type": "line", "to": ["lug_h", "base_l/2 - lug_w/2"] },
+                  { "type": "arc", "via": ["lug_h + lug_w/2", "base_l/2"], "to": ["lug_h", "base_l/2 + lug_w/2"] },
+                  { "type": "line", "to": ["base_t", "base_l/2 + lug_w/2"] }
+                ]
+              }
+            ]
+          },
+          "length": "lug_t"
+        },
+        {
+          "id": "pin_hole",
+          "name": "Taladro del bulón",
+          "type": "hole",
+          "plane": { "type": "origin", "base": "ZX", "offset": "base_w" },
+          "positions": [["lug_h", "base_l/2"]],
+          "diameter": "pin_d",
+          "throughAll": true
+        }
+      ]
+    }
+  ]
+}
