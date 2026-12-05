@@ -110,7 +110,7 @@ export const PROMPT_EXAMPLES: PromptExample[] = [
 export const PARAMS_TEXT = [
   'El panel **Parámetros** agrupa los parámetros del modelo y de cada pieza. Los deslizadores cambian la vista 3D al instante sin llamar a la IA; los parámetros derivados (con expresión) se muestran en gris.',
   '**Aplicar como valores por defecto** guarda los valores actuales en una versión nueva. Cuando escribes al chat, CIMA adjunta el modelo con tus valores para que la IA parta de ellos.',
-  'Cada respuesta de la IA, edición del JSON o activación/desactivación de una operación en el **Árbol** crea una versión (v1, v2…). Puedes **restaurar** cualquiera desde su tarjeta en el chat o desde el Árbol.',
+  'Cada respuesta de la IA, edición del JSON, activación/desactivación de una operación o pieza **eliminada** (papelera de cada pieza o instancia) en el **Árbol** crea una versión (v1, v2…). Puedes **restaurar** cualquiera desde su tarjeta en el chat o desde el Árbol.',
   'La pestaña **JSON** muestra el modelo completo: puedes editarlo, validarlo y aplicarlo como versión nueva.',
 ]
 
@@ -176,6 +176,7 @@ export const CATIA_TEXT = {
     'Abre CATIA, ve a la pestaña **CATIA** y pulsa **Enviar a CATIA**. El registro muestra cada operación creada o con error.',
     'Opciones: destino (automático, V5 o 3DEXPERIENCE), crear parámetros, fórmulas, colores, carpeta de guardado y STEP. CIMA siempre trabaja sobre la sesión de CATIA abierta.',
     '**Modelo de inicio**: en lugar de un documento vacío, CIMA puede partir de una plantilla local tuya (`.CATPart` para piezas, `.CATProduct` para ensamblajes) con sus tablas y geometrical sets. El desplegable se rellena con las plantillas del **catálogo automático** del programa (línea `Mmaterial;…` de su `DLNames` de MODLOCAL) filtrando por naturaleza del modelo. Al elegir plantilla puedes poner el **nombre que quieras** al Part/Product resultante (PartNumber y nombre de archivo al guardar). Sin plantilla elegida se crea un documento vacío; sin acceso a MODLOCAL/DLNames o a la carpeta de red no hay plantillas y, si la plantilla no abre al generar, el trabajo falla con un error claro.',
+    'Si el documento tiene un set geométrico **Working_Elements** (lo normal en los modelos de inicio), CIMA pone ahí sus planos auxiliares (nombrados `CIMA_Plano_N`) en lugar de crear su propio set.',
     '**Traer desde CATIA** se adapta al documento activo: si lo creó CIMA, **Importar modelo CIMA** recupera su modelo paramétrico (con los valores cambiados en CATIA) y **Actualizar** aplica tus cambios en ese mismo documento.',
     'Si es una **pieza nativa**, **Traer pieza** la exporta a STEP (%TEMP%\\cima) y CIMA la muestra tal cual. Pide los cambios al asistente («añade un taladro…», «haz un rebaje…»): solo se generan esas operaciones, sobre la geometría exacta, y **Aplicar cambios en CATIA** las añade al final del cuerpo principal de esa pieza, que debe estar abierta. Volver a aplicarlas sustituye las de la misma sesión; al traer otra vez la pieza, sus cambios de CIMA vuelven para seguir editándolos.',
     '**Exportar macro** guarda el script como `.catvbs` (macro VBScript: en CATIA, Herramientas › Macro › Macros › bibliotecas VBScript › `CATMain`) o `.vbs` (se ejecuta con cscript con CATIA abierto).',
@@ -248,7 +249,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Incluye chapa / Aerospace Sheet Metal?',
-    a: 'En parte: si pides una pieza de chapa, CIMA la modela como sólido de espesor constante (espesor y radio de plegado como parámetros) y en CATIA V5 la crea dentro del **modelo de inicio ASD** del programa, que lleva la tabla de chapa. Las operaciones propias de Aerospace Sheet Metal (Web, Flange, Joggle) y el desarrollo plano no tienen API de automatización pública.',
+    a: 'Activa **Chapa** junto al clip del asistente: CIMA lee las tablas `AEROSPACE-SHEETMETAL-TABLE` de tu programa (los estándares ANULADO no se ofrecen) y confirmas el estándar (espesor, radio mínimo y por defecto). Todas las piezas nuevas salen de chapa con esos valores y la auditoría lo comprueba. Hoy se construyen como sólido de espesor constante dentro del **modelo de inicio ASD**; las operaciones propias de Aerospace Sheet Metal (Web, Flange, Joggle) dependen de que vuestra versión de CATIA las exponga por automatización.',
   },
   {
     q: '¿Cómo saco el plano 2D?',

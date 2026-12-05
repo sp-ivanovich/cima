@@ -31,6 +31,10 @@ CIMA_ERRORS = 0
 CIMA_WARNINGS = 0
 CIMA_LOGTEXT = ""
 Dim G_TARGET, G_APP, G_DOC, G_EDITOR, G_PART, G_BODY, G_SEL, G_SPA, G_HSF, G_SF, G_CONSTR, G_PARTID, G_EDGE_KW, G_FACE_KW
+' G_CONSTR_OWN: False when the construction planes go into a geometrical set of the start model (Working_Elements).
+Dim G_CONSTR_OWN, G_PLSEQ
+G_CONSTR_OWN = True
+G_PLSEQ = 0
 G_EDGE_KW = ""
 G_FACE_KW = ""
 
@@ -149,6 +153,10 @@ Function CimaPlaneRef(ox, oy, oz, nx, ny, nz)
   Next
   Set pl = G_HSF.AddNewPlaneEquation(nx, ny, nz, d)
   G_CONSTR.AppendHybridShape pl
+  ' Recognisable name: CIMA's planes can be removed from a shared set without touching the user's elements.
+  G_PLSEQ = G_PLSEQ + 1
+  pl.Name = "CIMA_Plano_" & G_PLSEQ
+  If G_EDIT Then G_EDIT_PLANES = G_EDIT_PLANES & pl.Name & "|"
   G_PART.InWorkObject = pl
   G_PART.UpdateObject pl
   CimaHide pl
@@ -676,7 +684,15 @@ Sub CimaClearPart(doc, editor, part, names)
     sel.Add body.Sketches.Item(i)
   Next
   For i = part.HybridBodies.Count To 1 Step -1
-    If Left(part.HybridBodies.Item(i).Name, 17) = "CIMA_Construccion" Then sel.Add part.HybridBodies.Item(i)
+    If Left(part.HybridBodies.Item(i).Name, 17) = "CIMA_Construccion" Then
+      sel.Add part.HybridBodies.Item(i)
+    Else
+      ' CIMA planes left in a set of the start model (Working_Elements).
+      For k = part.HybridBodies.Item(i).HybridShapes.Count To 1 Step -1
+        If Left(part.HybridBodies.Item(i).HybridShapes.Item(k).Name, 11) = "CIMA_Plano_" Then sel.Add part.HybridBodies.Item(i).HybridShapes.Item(k)
+      Next
+      Err.Clear
+    End If
   Next
   If sel.Count > 0 Then sel.Delete
   sel.Clear
@@ -716,10 +732,11 @@ End Sub
 ' sketch names, the geometrical set with their construction planes and the CIMA model are kept in the
 ' parameter set "CIMA_Cambios", so applying the same session again replaces them, and the part can be
 ' brought back to CIMA with its changes. Changes of earlier sessions stay as ordinary features.
-Dim G_EDIT, G_EDIT_FEATS, G_EDIT_SKETCHES
+Dim G_EDIT, G_EDIT_FEATS, G_EDIT_SKETCHES, G_EDIT_PLANES
 G_EDIT = False
 G_EDIT_FEATS = ""
 G_EDIT_SKETCHES = ""
+G_EDIT_PLANES = ""
 
 Sub CimaTrack(obj, isSketch)
   If Not G_EDIT Then Exit Sub
@@ -814,6 +831,21 @@ Sub CimaEditBegin(session)
       For i = G_PART.HybridBodies.Count To 1 Step -1
         If Len(hb) > 0 And G_PART.HybridBodies.Item(i).Name = hb Then G_SEL.Add G_PART.HybridBodies.Item(i)
       Next
+      ' Planes the session put into a shared set (Working_Elements): only those planes.
+      names = Split(CimaSetString(setObj, "CIMA_PLANES"), "|")
+      For k = 0 To UBound(names)
+        If Len(names(k)) > 0 Then
+          For i = 1 To G_PART.HybridBodies.Count
+            Set obj = Nothing
+            Set obj = G_PART.HybridBodies.Item(i).HybridShapes.Item(names(k))
+            If Err.Number = 0 And Not obj Is Nothing Then
+              G_SEL.Add obj
+              Exit For
+            End If
+            Err.Clear
+          Next
+        End If
+      Next
       If G_SEL.Count > 0 Then G_SEL.Delete
       G_SEL.Clear
       If Err.Number <> 0 Then CimaLog "warn", "No se pudieron quitar los cambios anteriores de esta sesion: " & Err.Description
@@ -829,8 +861,8 @@ Sub CimaEditBegin(session)
     G_SEL.Clear
     Err.Clear
   End If
-  ' Construction planes of this session in their own geometrical set.
-  If Not G_CONSTR Is Nothing Then G_CONSTR.Name = "CIMA_Cambios_" & CStr(G_PART.HybridBodies.Count)
+  ' Construction planes of this session in their own geometrical set (unless the part has Working_Elements).
+  If G_CONSTR_OWN And Not G_CONSTR Is Nothing Then G_CONSTR.Name = "CIMA_Cambios_" & CStr(G_PART.HybridBodies.Count)
   Err.Clear
   G_PART.InWorkObject = G_BODY
   G_PART.Update
@@ -838,6 +870,7 @@ Sub CimaEditBegin(session)
   G_EDIT = True
   G_EDIT_FEATS = ""
   G_EDIT_SKETCHES = ""
+  G_EDIT_PLANES = ""
 End Sub
 
 ' Call at the end of the build: records what this session created, and the CIMA model.
@@ -856,8 +889,9 @@ Sub CimaEditEnd(session)
   dp.CreateString "CIMA_FEATURES", G_EDIT_FEATS
   dp.CreateString "CIMA_SKETCHES", G_EDIT_SKETCHES
   nm = ""
-  If Not G_CONSTR Is Nothing Then nm = G_CONSTR.Name
+  If G_CONSTR_OWN And Not G_CONSTR Is Nothing Then nm = G_CONSTR.Name
   dp.CreateString "CIMA_CONSTR", nm
+  dp.CreateString "CIMA_PLANES", G_EDIT_PLANES
   For i = 0 To UBound(G_CIMA_CHUNKS)
     dp.CreateString "CIMA_MODEL_" & Right("00" & CStr(i + 1), 3), G_CIMA_CHUNKS(i)
   Next
@@ -866,6 +900,21 @@ Sub CimaEditEnd(session)
 End Sub
 
 ' ---------- part context ----------
+' Geometrical set of the document meant for auxiliary geometry (Working_Elements and its spellings), or Nothing.
+Function CimaWorkingSet(part)
+  Dim i, n
+  Set CimaWorkingSet = Nothing
+  On Error Resume Next
+  For i = 1 To part.HybridBodies.Count
+    n = LCase(Replace(Replace(part.HybridBodies.Item(i).Name, " ", "_"), "-", "_"))
+    If n = "working_elements" Or n = "working_element" Or n = "elementos_de_trabajo" Or n = "elementos_trabajo" Then
+      Set CimaWorkingSet = part.HybridBodies.Item(i)
+      Exit Function
+    End If
+  Next
+  Err.Clear
+End Function
+
 Sub CimaUsePart(partId, doc, editor, part)
   G_PARTID = partId
   G_PLCOUNT = 0
@@ -884,9 +933,17 @@ Sub CimaUsePart(partId, doc, editor, part)
     Set G_SPA = doc.GetWorkbench("SPAWorkbench")
   End If
   Err.Clear
-  Set G_CONSTR = part.HybridBodies.Add()
-  G_CONSTR.Name = "CIMA_Construccion"
-  If Err.Number <> 0 Then CimaLog "warn", "No se pudo crear el set geometrico: " & Err.Description
+  ' Start models usually bring a geometrical set for auxiliary elements: use it instead of a new set.
+  Set G_CONSTR = CimaWorkingSet(part)
+  If G_CONSTR Is Nothing Then
+    G_CONSTR_OWN = True
+    Set G_CONSTR = part.HybridBodies.Add()
+    G_CONSTR.Name = "CIMA_Construccion"
+    If Err.Number <> 0 Then CimaLog "warn", "No se pudo crear el set geometrico: " & Err.Description
+  Else
+    G_CONSTR_OWN = False
+    CimaLog "info", "Planos auxiliares en el set geometrico «" & G_CONSTR.Name & "» del documento"
+  End If
   Err.Clear
   G_PART.InWorkObject = G_BODY
   Err.Clear

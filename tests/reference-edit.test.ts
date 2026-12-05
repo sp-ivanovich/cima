@@ -5,9 +5,9 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import path from 'node:path'
 import opencascade from 'replicad-opencascadejs'
-import { measureVolume, setOC, type Shape3D } from 'replicad'
+import { makeBaseBox, makeCompound, measureVolume, setOC, type Shape3D } from 'replicad'
 import { buildModel, modelToStep } from '../src/kernel/builder'
-import { analyzeReference, loadReferenceStep, referenceText } from '../src/kernel/reference'
+import { analyzeReference, loadReferenceStep, referenceSolids, referenceText } from '../src/kernel/reference'
 import { auditModel } from '../src/kernel/audit'
 import { semanticIssues } from '../src/shared/model/validate'
 import { CadModelSchema, type CadModel } from '../src/shared/model/schema'
@@ -85,7 +85,7 @@ const EDIT: CadModel = CadModelSchema.parse({
   parameters: [],
   parts: [
     {
-      id: 'm875',
+      id: 'pieza1',
       name: 'PIEZA_0001',
       base: 'reference',
       parameters: [{ name: 'hole_d', value: 6.5, unit: 'mm', min: 3, max: 12, step: 0.1, description: 'Diámetro del taladro nuevo' }],
@@ -139,7 +139,7 @@ describe('reference summary of a sheet-metal part', () => {
 describe('modifying the existing part (base "reference")', () => {
   it('is valid with a hole as first feature, and only with kind "part"', () => {
     expect(semanticIssues(EDIT).filter((i) => i.severity === 'error')).toEqual([])
-    const asm = { ...EDIT, kind: 'assembly' as const, instances: [{ id: 'i1', part: 'm875', position: [0, 0, 0] }] }
+    const asm = { ...EDIT, kind: 'assembly' as const, instances: [{ id: 'i1', part: 'pieza1', position: [0, 0, 0] }] }
     expect(semanticIssues(asm).some((i) => i.severity === 'error' && i.path === 'parts[0].base')).toBe(true)
   })
 
@@ -172,5 +172,30 @@ describe('modifying the existing part (base "reference")', () => {
     const findings = auditModel(EDIT, built, 'Añade en la pieza un taladro de Ø6,5 en el centro, pieza de 253,5 x 20 x 29', reference)
     expect(findings.filter((f) => f.code === 'reference' || f.code === 'dims' || f.code === 'disconnected')).toEqual([])
     expect(findings.filter((f) => f.code === 'diameter')).toEqual([])
+  })
+
+  it('a STEP with surfaces besides the solid (sheet-metal exports): the change goes to the solid', () => {
+    const face = (makeBaseBox(10, 10, 10).translate(0, 60, 0) as unknown as { faces: Shape3D[] }).faces[0]!
+    const mixed = makeCompound([reference.clone() as Shape3D, face]) as unknown as Shape3D
+    const fill: CadModel = structuredClone(EDIT)
+    fill.parts[0]!.features = [
+      {
+        id: 'relleno',
+        type: 'pad',
+        sketch: { plane: { type: 'origin', base: 'ZX', offset: 0 }, profiles: [{ type: 'circle', center: [-15.5, 112.75], diameter: 6.5 }] },
+        length: 1.6,
+      },
+    ]
+    // The raw compound breaks the boolean...
+    expect(buildModel(fill, {}, { reference: mixed }).parts[0]!.features[0]!.status).toBe('error')
+    // ...its solids do not: the hole is filled.
+    const solid = referenceSolids(mixed)!
+    const built = buildModel(fill, {}, { reference: solid })
+    expect(built.parts[0]!.features[0]!.status).toBe('ok')
+    expect(built.parts[0]!.volume! - measureVolume(reference)).toBeCloseTo(Math.PI * 3.25 ** 2 * 1.6, 1)
+    // Only surfaces: a clear error.
+    const face2 = (makeBaseBox(5, 5, 5).translate(0, 80, 0) as unknown as { faces: Shape3D[] }).faces[0]!
+    const none = buildModel(fill, {}, { reference: makeCompound([face2]) as unknown as Shape3D })
+    expect(none.parts[0]!.error).toMatch(/ningún sólido/)
   })
 })

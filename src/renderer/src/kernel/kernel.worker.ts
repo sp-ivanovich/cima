@@ -5,7 +5,7 @@ import wasmUrl from 'replicad-opencascadejs/wasm?url'
 import { makeCompound, setOC, type Shape3D } from 'replicad'
 import { buildModel, errorMessage, modelToStep, placeShape, type ModelBuildResult } from '@kernel/builder'
 import { auditModel } from '@kernel/audit'
-import { analyzeReference, loadReferenceStep } from '@kernel/reference'
+import { analyzeReference, loadReferenceStep, referenceSolids } from '@kernel/reference'
 import { computeDrawingGeometry } from '@kernel/drawing'
 import type { DrawingGeometry } from '@shared/drawing/types'
 import type { CadModel } from '@shared/model/schema'
@@ -111,7 +111,9 @@ self.onmessage = async (ev: MessageEvent<KernelRequest>) => {
       return reply({ id: req.id, ok: true, type: 'audit', findings: auditModel(req.model, built, req.request, reference) })
     }
     if (req.type === 'loadReference') {
-      const shape = await loadReferenceStep(req.data)
+      // Only the solids: exports of sheet-metal parts also carry surfaces, which break booleans and the summary.
+      const raw = await loadReferenceStep(req.data)
+      const shape = referenceSolids(raw) ?? raw
       const summary = analyzeReference(shape, req.name)
       // Coarser mesh than the model: reference parts can be big.
       const extent = Math.max(...summary.size, 1)

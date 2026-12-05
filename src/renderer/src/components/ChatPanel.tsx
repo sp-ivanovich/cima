@@ -14,6 +14,7 @@ import { uid } from '../lib/labels'
 import { cima } from '../lib/bridge'
 import { fmtReasoning, fmtReasoningLive } from '../lib/reasoning'
 import { Markdown } from './Markdown'
+import { SheetMetalToggle } from './SheetMetalToggle'
 import { Icon } from './Icon'
 import { CimaLogo } from './CimaLogo'
 import '../styles/chat-panel.css'
@@ -618,6 +619,7 @@ function Composer() {
             <Icon name="image" />
           </button>
         </div>
+        <SheetMetalToggle />
         <input ref={docInputRef} type="file" accept={DOC_ACCEPT} multiple hidden onChange={pickFiles} />
         <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={pickFiles} />
         <span className="composer-hint">Intro envía · Mayús+Intro nueva línea</span>

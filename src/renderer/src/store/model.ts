@@ -1,4 +1,5 @@
 /** Model state: current model, slider overrides, version history, kernel build, selection, project. */
+import { removeInstance, removePart } from '@shared/model/remove'
 import { create } from 'zustand'
 import type { CadModel } from '@shared/model/schema'
 import { applyOverridesAsDefaults, type ParamOverrides } from '@shared/model/evaluate'
@@ -54,6 +55,9 @@ interface ModelState {
   applyDefaults(): void
   restoreVersion(id: string): void
   toggleSuppress(partId: string, featureId: string): void
+  /** Removes a part (and its instances) or one assembly instance as a new version; null model when nothing is left. */
+  removePart(partId: string): void
+  removeInstance(instanceId: string): void
   /**
    * Changes display colors (cosmetic: no new version, the current version is updated in place).
    * target 'model' = every part (and clears instance colors); color null = back to the default color.
@@ -133,6 +137,22 @@ export const useModel = create<ModelState>((set, get) => ({
     const v = get().versions.find((x) => x.id === id)
     if (!v) return
     set({ model: structuredClone(v.model), currentVersionId: v.id, overrides: {}, dirty: true, selectedInstance: null })
+  },
+  removePart(partId) {
+    const { model } = get()
+    if (!model) return
+    const name = model.parts.find((p) => p.id === partId)?.name ?? partId
+    const next = removePart(model, partId)
+    if (next) get().addVersion(next, 'user', { keepOverrides: true, note: `Pieza eliminada: ${name}` })
+    else set({ model: null, currentVersionId: null, overrides: {}, dirty: true, selectedInstance: null, build: emptyBuild })
+  },
+  removeInstance(instanceId) {
+    const { model } = get()
+    if (!model) return
+    const inst = model.instances?.find((i) => i.id === instanceId)
+    const next = removeInstance(model, instanceId)
+    if (next) get().addVersion(next, 'user', { keepOverrides: true, note: `Instancia eliminada: ${inst?.name ?? instanceId}` })
+    else set({ model: null, currentVersionId: null, overrides: {}, dirty: true, selectedInstance: null, build: emptyBuild })
   },
   toggleSuppress(partId, featureId) {
     const { model } = get()

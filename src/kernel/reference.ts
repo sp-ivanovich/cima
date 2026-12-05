@@ -5,7 +5,7 @@
  *
  * Environment independent (Web Worker and Node tests); OpenCascade must be initialised with setOC().
  */
-import { importSTEP, measureArea, measureVolume, type AnyShape, type Edge, type Face, type Shape3D, type Wire } from 'replicad'
+import { importSTEP, makeCompound, measureArea, measureVolume, type AnyShape, type Edge, type Face, type Shape3D, type Wire } from 'replicad'
 import { v3, type V3 } from '../shared/model/geometry'
 import { canonicalAxis as canonical, type ReferenceOpening, type ReferencePlane, type ReferenceSummary } from '../shared/reference'
 
@@ -23,6 +23,23 @@ export async function loadReferenceStep(data: ArrayBuffer | Uint8Array): Promise
   const shape = (await importSTEP(new Blob([bytes as BlobPart]))) as AnyShape
   if (!shape || !(shape as Shape3D).faces?.length) throw new Error('El STEP no contiene sólidos ni caras')
   return shape as Shape3D
+}
+
+/**
+ * Solids of a STEP shape. CATIA exports of sheet-metal (ASD) and other parts often carry surfaces too (webs,
+ * working elements): booleans on such a mixed compound fail ("shape is null"), and loose faces would pollute
+ * the summary. Returns the single solid, a compound of the solids, or null when there is no solid at all.
+ */
+export function referenceSolids(shape: Shape3D): Shape3D | null {
+  let solids: Shape3D[] = []
+  try {
+    solids = ((shape as unknown as { solids: Shape3D[] }).solids ?? []).filter(Boolean)
+  } catch {
+    solids = []
+  }
+  if (solids.length === 0) return null
+  if (solids.length === 1) return solids[0]!.clone() as Shape3D
+  return makeCompound(solids.map((s) => s.clone() as Shape3D)) as unknown as Shape3D
 }
 
 /** Circle through three points: centre and radius (null when collinear). */

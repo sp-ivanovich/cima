@@ -13,7 +13,7 @@ import { placeShape, type ModelBuildResult } from './builder'
 
 export interface AuditFinding {
   severity: 'error' | 'warning' | 'info'
-  code: 'dims' | 'holes' | 'diameter' | 'thickness' | 'disconnected' | 'no_effect' | 'interference' | 'floating' | 'skipped' | 'reference'
+  code: 'dims' | 'holes' | 'diameter' | 'thickness' | 'disconnected' | 'no_effect' | 'interference' | 'floating' | 'skipped' | 'reference' | 'sheetmetal'
   /** Spanish message for the user. */
   message: string
   /** English message for the LLM. */

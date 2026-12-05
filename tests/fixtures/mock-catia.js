@@ -4,7 +4,7 @@
 // (fillet, chamfer, shell) are expected to report "no match" errors in this harness.
 var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
   views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0,
-  sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0 };
+  sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0, setsAdded: 0, planesIn: {} };
 // FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
 function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
 
@@ -126,7 +126,7 @@ function newPart(doc) {
   var hsf = obj({});
   hsf.AddNewPlaneEquation = function (a, b, c, d) {
     if (arguments.length !== 4) mockProblem('AddNewPlaneEquation expects 4 args');
-    return obj({ __plane: true });
+    return obj({ __plane: true, Name: 'Plane' });
   };
   var part = obj({
     MainBody: bodyObj, ShapeFactory: sf, HybridShapeFactory: hsf, InWorkObject: null,
@@ -171,8 +171,12 @@ function newPart(doc) {
   var hbList = [];
   hbs.Item = function (i) { return hbList[i - 1] || obj({ Name: 'x' }); };
   hbs.Add = function () {
+    MOCK.setsAdded++;
     var hb = obj({ Name: '' });
-    hb.AppendHybridShape = function () {};
+    var shapes = [];
+    hb.HybridShapes = obj({ Count: 0 });
+    hb.HybridShapes.Item = function (i) { return typeof i === 'number' ? shapes[i - 1] : (function () { for (var k = 0; k < shapes.length; k++) if (shapes[k].Name === i) return shapes[k]; throw new Error('no item'); })(); };
+    hb.AppendHybridShape = function (sh) { shapes.push(sh); hb.HybridShapes.Count = shapes.length; MOCK.planesIn[hb.Name] = (MOCK.planesIn[hb.Name] || 0) + 1; };
     hb.__remove = function () {
       for (var k = 0; k < hbList.length; k++) if (hbList[k] === hb) { hbList.splice(k, 1); break; }
       hbs.Count = hbList.length;
@@ -431,10 +435,11 @@ function MockNoActiveDocument(name) {
 
 // An existing part open in the session (changes from CIMA are applied to it). With prevSession, the part
 // already carries the record of changes applied from CIMA in that session (features in prevFeatures).
-function MockOpenPart(name, prevSession, prevFeatures) {
+function MockOpenPart(name, prevSession, prevFeatures, workingSet) {
   var d = newDocument('Part');
   d.Name = name;
   d.Activate = function () {};
+  if (workingSet) { d.Part.HybridBodies.Add().Name = workingSet; MOCK.setsAdded--; }
   if (prevSession) {
     var set = d.Part.Parameters.RootParameterSet.ParameterSets.CreateSet('CIMA_Cambios');
     set.DirectParameters.CreateString('CIMA_FORMAT', 'cima-edit-v1');
@@ -443,6 +448,7 @@ function MockOpenPart(name, prevSession, prevFeatures) {
     set.DirectParameters.CreateString('CIMA_SKETCHES', 'Sketch.9|');
     set.DirectParameters.CreateString('CIMA_CONSTR', 'CIMA_Cambios_1');
     d.Part.HybridBodies.Add().Name = 'CIMA_Cambios_1';
+    MOCK.setsAdded--;
     // Only what the script under test does is reported.
     MOCK.sets = 0;
     MOCK.strings = [];
@@ -456,7 +462,8 @@ function MockReport() {
     ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
     ',"views":' + MOCK.views.length + ',"texts":' + MOCK.texts + ',"leaders":' + MOCK.leaders + ',"lines2d":' + MOCK.lines2d +
     ',"tables":' + MOCK.tables + ',"genDims":' + MOCK.genDims + ',"annotations":' + MOCK.annotations + ',"ftaDims":' + MOCK.ftaDims + ',"sections":' + MOCK.sections + ',"details":' + MOCK.details + ',"ftaTexts":' + MOCK.ftaTexts +
-    ',"deleted":' + MOCK.deleted + ',"docsAdded":' + MOCK.docsAdded +
+    ',"deleted":' + MOCK.deleted + ',"docsAdded":' + MOCK.docsAdded + ',"setsAdded":' + MOCK.setsAdded +
+    ',"planesIn":' + (function () { var a = []; for (var k in MOCK.planesIn) a.push('"' + k + '":' + MOCK.planesIn[k]); return '{' + a.join(',') + '}'; })() +
     ',"problems":["' + MOCK.problems.join('","').replace(/\\/g, '/') + '"]}');
   var strs = [];
   for (var s = 0; s < MOCK.strings.length; s++) {

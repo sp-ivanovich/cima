@@ -1,0 +1,111 @@
+/* "Chapa" chip and panel in the assistant composer. */
+.sm-toggle {
+  /* The panel is placed against the composer (full width), not the chip: it never overflows the chat panel. */
+  position: static;
+}
+.sm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sm-chip:hover {
+  color: var(--text);
+  border-color: var(--line-3);
+}
+.sm-chip.on {
+  color: var(--accent-3);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.sm-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--bg-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.sm-pop p {
+  margin: 0;
+  line-height: 1.45;
+}
+.sm-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+.sm-switch input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.sm-switch > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sm-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.sm-row select {
+  min-width: 0;
+}
+.sm-list {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.sm-head,
+.sm-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 0.7fr));
+  gap: 6px;
+  padding: 5px 9px;
+  text-align: left;
+}
+.sm-head {
+  position: sticky;
+  top: 0;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+}
+.sm-item {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sm-item:hover {
+  background: var(--bg-3);
+}
+.sm-item.sel {
+  background: var(--accent-soft);
+  color: var(--accent-3);
+}
+.sm-pop .btn {
+  align-self: flex-end;
+}
+.composer {
+  position: relative;
+}

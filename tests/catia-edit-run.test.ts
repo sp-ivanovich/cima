@@ -25,6 +25,8 @@ interface Report {
   saved: number
   deleted: number
   docsAdded: number
+  setsAdded: number
+  planesIn: Record<string, number>
 }
 
 function runWithMock(name: string, vbs: string, before = '') {
@@ -60,7 +62,7 @@ const EDIT = CadModelSchema.parse({
   parameters: [],
   parts: [
     {
-      id: 'm875',
+      id: 'pieza1',
       name: 'PIEZA_0001',
       base: 'reference',
       color: '#b7bfc6',
@@ -146,6 +148,33 @@ describe.skipIf(!isWin)('changes to an existing CATIA part against the mock', ()
     expect(report.deleted, out).toBe(1)
     expect(events.some((e) => e.t === 'log' && /otra sesion/.test(e.msg)), out).toBe(true)
     expect(strings.CIMA_SESSION).toBe('S2')
+  }, 60_000)
+
+  it('puts its construction planes in the Working_Elements set of the part instead of a new set', () => {
+    const model = structuredClone(EDIT)
+    const hole = model.parts[0]!.features[0]!
+    if (hole.type === 'hole') hole.plane = { type: 'origin', base: 'XY', offset: 5 }
+    const vbs = generateScript({ model, overrides: {}, options: opts('S1') })
+    const { events, report, out, strings } = runWithMock('edit-working', vbs, `MockOpenPart "${DOC}", "", "", "Working_Elements"
+`)
+    expect(report.problems, out).toEqual([])
+    expect(report.setsAdded, out).toBe(0)
+    expect(report.planesIn.Working_Elements, out).toBe(1)
+    expect(events.some((e) => e.t === 'log' && /Working_Elements/.test(e.msg)), out).toBe(true)
+    expect(strings.CIMA_CONSTR).toBe('')
+    expect(strings.CIMA_PLANES).toBe('CIMA_Plano_1|')
+  }, 60_000)
+
+  it('without such a set it creates its own construction set', () => {
+    const model = structuredClone(EDIT)
+    const hole = model.parts[0]!.features[0]!
+    if (hole.type === 'hole') hole.plane = { type: 'origin', base: 'XY', offset: 5 }
+    const vbs = generateScript({ model, overrides: {}, options: opts('S1') })
+    const { report, out, strings } = runWithMock('edit-ownset', vbs, `MockOpenPart "${DOC}", "", ""
+`)
+    expect(report.problems, out).toEqual([])
+    expect(report.setsAdded, out).toBe(1)
+    expect(strings.CIMA_CONSTR).toMatch(/^CIMA_Cambios_\d+$/)
   }, 60_000)
 
   it('reports a clear error when the part is not open', () => {

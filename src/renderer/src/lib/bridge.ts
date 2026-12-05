@@ -156,6 +156,7 @@ function createMock(): CimaApi {
       }),
       setParameters: async () => unavailable(),
       listStartModels: async () => ({ models: [] }),
+      listSheetMetalTables: async () => ({ dir: '', tables: [], error: 'Modo navegador: CATIA no disponible.' }),
     },
     files: {
       openProject: async () => null,

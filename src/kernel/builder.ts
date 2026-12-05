@@ -483,6 +483,21 @@ export function buildPart(model: CadModel, part: Part, resolution: ModelParamete
         error: 'No hay geometría de referencia cargada: trae la pieza desde CATIA (pestaña CATIA) para aplicar estos cambios.',
       }
     }
+    let solids = 0
+    try {
+      solids = (opts.reference as unknown as { solids: unknown[] }).solids.length
+    } catch {
+      solids = 0
+    }
+    if (solids === 0) {
+      return {
+        partId: part.id,
+        shape: null,
+        features: part.features.map((f) => ({ id: f.id, type: f.type, name: f.name, status: 'skipped' as const })),
+        volume: null,
+        error: 'La geometría traída de CATIA no contiene ningún sólido (solo superficies): no se puede modificar.',
+      }
+    }
     state.shape = opts.reference.clone() as Shape3D
   }
   part.features.forEach((f, i) => {

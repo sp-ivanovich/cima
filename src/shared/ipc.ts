@@ -2,6 +2,7 @@
  * Typed bridge between the renderer and the main process, exposed as `window.cima` by the preload
  * script. Every method maps 1:1 to an ipcMain.handle channel listed in IPC_CHANNELS.
  */
+import type { SheetMetalTableCatalog } from './sheet-metal-table'
 import type { ChatRequest, ChatStreamEvent } from './ai/types'
 import type { DocumentPart } from './ai/documents'
 import type {
@@ -107,6 +108,8 @@ export interface CimaApi {
     setParameters(request: CatiaSetParametersRequest): Promise<CatiaJobResult>
     /** Start models (Documents.NewFrom) discovered from the program's MODLOCAL DLNames (MMaterial). No fallback. */
     listStartModels(program?: string | null, release?: string | number | null): Promise<StartModelCatalogView>
+    /** Aerospace Sheet Metal tables (AEROSPACE-SHEETMETAL-TABLE*) of the program's settings folder. */
+    listSheetMetalTables(program?: string | null): Promise<SheetMetalTableCatalog>
   }
   files: {
     openProject(): Promise<{ path: string; project: CimaProject } | null>
@@ -156,6 +159,7 @@ export const IPC_CHANNELS = {
   catiaExportReference: 'cima:catia:exportReference',
   catiaSetParameters: 'cima:catia:setParameters',
   catiaListStartModels: 'cima:catia:listStartModels',
+  catiaListSheetMetalTables: 'cima:catia:listSheetMetalTables',
   filesOpenProject: 'cima:files:openProject',
   filesSaveProject: 'cima:files:saveProject',
   filesSaveFile: 'cima:files:saveFile',

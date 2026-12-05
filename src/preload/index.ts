@@ -44,6 +44,7 @@ const api: CimaApi = {
     exportReference: () => ipcRenderer.invoke(C.catiaExportReference),
     setParameters: (request) => ipcRenderer.invoke(C.catiaSetParameters, request),
     listStartModels: (program, release) => ipcRenderer.invoke(C.catiaListStartModels, program, release),
+    listSheetMetalTables: (program) => ipcRenderer.invoke(C.catiaListSheetMetalTables, program),
   },
   files: {
     openProject: () => ipcRenderer.invoke(C.filesOpenProject),

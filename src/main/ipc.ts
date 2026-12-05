@@ -12,6 +12,7 @@ import type { CatiaService } from './catia'
 import { openProject, sanitizeFileName, saveFile, saveProject, openReferenceStep, exportDrawingPdf } from './files'
 import { appLog, logsDir } from './logs'
 import { listStartModels } from './start-models'
+import { listSheetMetalTables } from './sheet-metal-tables'
 import fs from 'node:fs'
 
 export function registerIpc(deps: { settings: SettingsStore; ai: AiService; catia: CatiaService }): void {
@@ -118,6 +119,7 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
   ipcMain.handle(C.catiaListStartModels, (_e, program?: string | null, release?: string | number | null) =>
     listStartModels(program, release),
   )
+  ipcMain.handle(C.catiaListSheetMetalTables, (_e, program?: string | null) => listSheetMetalTables(program))
 
   // --- files -------------------------------------------------------------
   ipcMain.handle(C.filesOpenProject, (e) => openProject(winOf(e)))

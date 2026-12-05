@@ -9,6 +9,7 @@
 import { create } from 'zustand'
 import { DRAWING_TOOL_NAME, drawingContext, parseDrawingCall } from '@shared/drawing/tool'
 import { DEFAULT_DRAWING_OPTIONS } from '@shared/drawing/types'
+import { sheetMetalChoice, sheetMetalFindings } from './sheetMetal'
 import { useDrawing } from './drawing'
 import { useUi } from './ui'
 import { referenceText } from '@shared/reference'
@@ -105,6 +106,8 @@ interface ChatState {
   knownReferenceKey: string | null
   /** Drawing options (non-default part) already shown to the AI. */
   knownDrawingJson: string | null
+  /** Sheet-metal table/standard block already shown to the AI ('' = sheet-metal mode off). */
+  knownSheetMetal: string | null
   send(text: string, images: PendingImage[], documents?: DocumentPart[]): Promise<boolean>
   retry(): Promise<void>
   stop(): void
@@ -149,6 +152,17 @@ function drawingParts(): ChatContentPart[] {
   if (ctx === useChat.getState().knownDrawingJson) return []
   useChat.setState({ knownDrawingJson: ctx })
   return [{ type: 'context', text: ctx ? `<plano_actual>${ctx}</plano_actual>` : '<plano_actual>automatic (all defaults)</plano_actual>' }]
+}
+
+/** Sheet-metal mode for the next user message, when it changed since the AI last saw it. */
+function sheetMetalParts(): ChatContentPart[] {
+  const c = sheetMetalChoice()
+  const now = c ? c.context : ''
+  const known = useChat.getState().knownSheetMetal
+  if (now === (known ?? '')) return []
+  useChat.setState({ knownSheetMetal: now })
+  if (!c) return [{ type: 'context', text: '<chapa>Sheet-metal mode is off: parts are no longer forced to be sheet metal.</chapa>' }]
+  return [{ type: 'context', text: c.context }]
 }
 
 /** Applies a set_drawing call to the drawing options and opens the Plano tab. */
@@ -221,7 +235,7 @@ export const useChat = create<ChatState>((set, get) => {
     if (!useSettings.getState().settings.ai.audit) return done(ok, false)
     let findings: AuditFinding[]
     try {
-      findings = await kernel.audit(model, {}, lastUserRequest(get().messages) || undefined)
+      findings = [...(await kernel.audit(model, {}, lastUserRequest(get().messages) || undefined)), ...sheetMetalFindings(model)]
     } catch {
       return done(ok, false)
     }
@@ -387,6 +401,7 @@ export const useChat = create<ChatState>((set, get) => {
     knownModelJson: null,
     knownReferenceKey: null,
     knownDrawingJson: null,
+    knownSheetMetal: null,
 
     async send(text, images, documents = []) {
       if (get().busy) return false
@@ -426,6 +441,7 @@ export const useChat = create<ChatState>((set, get) => {
         ...documents,
         ...referenceParts(),
         ...drawingParts(),
+        ...sheetMetalParts(),
         { type: 'text', text: full },
       ]
       const msg: UserMessage = toolResults.length ? { role: 'user', content, toolResults } : { role: 'user', content }
@@ -470,6 +486,7 @@ export const useChat = create<ChatState>((set, get) => {
         knownModelJson: null,
         knownReferenceKey: null,
         knownDrawingJson: null,
+        knownSheetMetal: null,
       })
     },
 

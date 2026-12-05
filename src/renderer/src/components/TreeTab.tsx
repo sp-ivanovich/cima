@@ -6,7 +6,7 @@ import { kernel } from '../kernel/client'
 import type { AuditFinding } from '../kernel/protocol'
 import { lastUserRequest } from '../lib/agent'
 import { errorText } from '../lib/labels'
-import { toast } from '../store/ui'
+import { toast, useUi } from '../store/ui'
 import { AuditList } from './Audit'
 import { FEATURE_GLYPHS, PALETTE, featureLabel } from '../lib/labels'
 import { fmtVolume } from '../lib/params'
@@ -32,6 +32,31 @@ const SOURCE_LABEL = { ai: 'IA', user: 'Edición', example: 'Ejemplo', import: '
 export function TreeTab() {
   const model = useModel((s) => s.model)
   const refName = useReference((s) => s.ref?.name ?? null)
+  const confirmRemovePart = async (id: string, name: string) => {
+    const m = useModel.getState().model
+    if (!m) return
+    const n = m.kind === 'assembly' ? (m.instances ?? []).filter((i) => i.part === id).length : 0
+    const last = m.parts.length === 1
+    const ok = await useUi.getState().ask({
+      title: 'Eliminar pieza',
+      message:
+        `Se elimina «${name}»${n ? ` y sus ${n} instancia${n === 1 ? '' : 's'}` : ''}.` +
+        (last ? ' Es la única pieza: el modelo queda vacío.' : '') +
+        ' Puedes recuperarla desde Versiones.',
+      okLabel: 'Eliminar',
+      danger: true,
+    })
+    if (ok) useModel.getState().removePart(id)
+  }
+  const confirmRemoveInstance = async (id: string, name: string) => {
+    const ok = await useUi.getState().ask({
+      title: 'Eliminar instancia',
+      message: `Se elimina la instancia «${name}» del ensamblaje (si era la última de su pieza, también la pieza). Puedes recuperarla desde Versiones.`,
+      okLabel: 'Eliminar',
+      danger: true,
+    })
+    if (ok) useModel.getState().removeInstance(id)
+  }
   const result = useModel((s) => s.build.result)
   const selected = useModel((s) => s.selectedInstance)
   const select = useModel((s) => s.select)
@@ -148,6 +173,15 @@ export function TreeTab() {
                 <button className="icon-btn ghost xs" data-tip="Seleccionar en la vista" data-tip-pos="bottom-end" aria-label="Seleccionar" onClick={() => select(firstInstance ?? null)}>
                   <Icon name="fit" size={12} />
                 </button>
+                <button
+                  className="icon-btn ghost xs danger-hover"
+                  data-tip={model.kind === 'assembly' ? 'Eliminar la pieza y sus instancias' : 'Eliminar la pieza'}
+                  data-tip-pos="bottom-end"
+                  aria-label="Eliminar pieza"
+                  onClick={() => void confirmRemovePart(part.id, part.name)}
+                >
+                  <Icon name="trash" size={12} />
+                </button>
               </>
             }
           >
@@ -222,6 +256,15 @@ export function TreeTab() {
                     <span className="ellipsis">{inst.name ?? inst.id}</span>
                     <span className="muted small">{part?.name ?? inst.part}</span>
                     {inst.fixed && <span className="tag">fija</span>}
+                  </button>
+                  <button
+                    className="icon-btn ghost xs danger-hover"
+                    data-tip="Eliminar esta instancia"
+                    data-tip-pos="bottom-end"
+                    aria-label="Eliminar instancia"
+                    onClick={() => void confirmRemoveInstance(inst.id, inst.name ?? inst.id)}
+                  >
+                    <Icon name="trash" size={12} />
                   </button>
                 </li>
               )
