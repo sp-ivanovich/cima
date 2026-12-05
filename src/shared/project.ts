@@ -3,6 +3,7 @@ import type { ChatMessage } from './ai/types'
 import type { ParamOverrides } from './model/evaluate'
 import type { CadModel } from './model/schema'
 import type { DrawingOptions } from './drawing/types'
+import type { WorkflowData } from './workflow'
 
 export const PROJECT_FORMAT = 'cima-project' as const
 export const PROJECT_VERSION = 1 as const
@@ -33,6 +34,8 @@ export interface CimaProject {
   chat: ChatMessage[]
   /** 2D drawing options chosen by the user or the assistant (absent = automatic defaults). */
   drawing?: Partial<DrawingOptions>
+  /** Workflow stages: DFM validation of the model (absent = nothing validated). */
+  workflow?: WorkflowData
 }
 
 export function isCimaProject(x: unknown): x is CimaProject {

@@ -7,6 +7,9 @@ import { CatiaTab } from './CatiaTab'
 import { DrawingTab } from './DrawingTab'
 import { JsonTab } from './JsonTab'
 import { Icon } from './Icon'
+import { useWorkflow } from '../store/workflow'
+import { DfmPanel } from './workflow/DfmPanel'
+import { FemPanel } from './fem/FemPanel'
 
 // CATIA comes before Plano: the CATIA drawing and annotations are made from the part sent to CATIA.
 const TABS: Array<{ id: RightTab; label: string; icon: string }> = [
@@ -18,11 +21,15 @@ const TABS: Array<{ id: RightTab; label: string; icon: string }> = [
 ]
 
 export function RightPanel() {
+  const stage = useWorkflow((s) => s.stage)
   const tab = useUi((s) => s.rightTab)
   const setTab = useUi((s) => s.setRightTab)
   const nOverrides = useModel((s) => Object.keys(s.overrides).length)
   const hasErrors = useModel((s) => s.build.result?.parts.some((p) => p.features.some((f) => f.status === 'error')) ?? false)
   const jobRunning = useCatia((s) => !!s.jobId)
+  // DFM and FEM stages have their own panel; the tabs belong to the design stage.
+  if (stage === 'dfm') return <div className="right-panel"><div className="tab-body"><DfmPanel /></div></div>
+  if (stage === 'fem') return <div className="right-panel"><div className="tab-body"><FemPanel /></div></div>
   return (
     <div className="right-panel">
       <div className="tabs" data-tour="right-tabs">

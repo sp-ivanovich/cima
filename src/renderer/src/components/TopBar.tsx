@@ -7,6 +7,7 @@ import { exportAs, newProject, openProject, saveProject, type ExportKind } from 
 import { Icon } from './Icon'
 import { CimaLogo } from './CimaLogo'
 import { AjustinLauncher } from './ajustin'
+import { StageBar } from './workflow/StageBar'
 import { AirbusLogo, BRAND_TAGLINE } from '../branding/Brand'
 
 const EXPORTS: Array<{ kind: ExportKind; label: string; ext: string; hint: string }> = [
@@ -97,6 +98,8 @@ export function TopBar() {
         <Icon name="layers" size={14} /> Plantillas
       </button>
       <ExportMenu />
+      <div className="spacer" />
+      <StageBar />
       <div className="spacer" />
       <div className="topbar-brand" title="Airbus Defence & Space · Métodos, Procesos y Herramientas CAD">
         <AirbusLogo height={16} />
