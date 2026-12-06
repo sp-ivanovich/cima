@@ -12,6 +12,8 @@ import { placedBounds } from '../lib/bounds'
 import { fmt } from '../lib/params'
 import { Icon } from './Icon'
 import { ClipHandle } from './ClipHandle'
+import { FemViewportOverlay, useFemViewer } from './fem/FemViewport'
+import '../styles/fem.css'
 
 const VIEWS: Array<{ id: ViewName; label: string; key: string }> = [
   { id: 'iso', label: 'Iso', key: '0' },
@@ -46,6 +48,8 @@ export function Viewport() {
   const [projection, setProjection] = useState<Projection>(loadProjection)
   /** Cut line of the clipping view (fraction of the view width); kept while the view is mounted. */
   const clipX = useRef(0.5)
+  /** FEM stage: the viewer shows the analysed part alone (set-up and results). */
+  const femActive = useFemViewer(viewerRef)
 
   // Create / dispose the three.js viewer.
   useEffect(() => {
@@ -112,7 +116,7 @@ export function Viewport() {
   useEffect(() => {
     const v = viewerRef.current
     if (!v) return
-    if (!showAnno || !model || model.kind !== 'part' || !result) {
+    if (!showAnno || !model || model.kind !== 'part' || !result || femActive) {
       v.setAnnotations(null)
       return
     }
@@ -127,7 +131,7 @@ export function Viewport() {
     } catch {
       v.setAnnotations(null)
     }
-  }, [showAnno, model, overrides, result])
+  }, [showAnno, model, overrides, result, femActive])
 
   // Reference geometry from CATIA (fit the view when a new one is loaded).
   const reference = useReference((s) => s.ref)
@@ -200,7 +204,7 @@ export function Viewport() {
     <div className={`viewport ${lightBg ? 'light' : ''}`} data-tour="viewer">
       <div className="viewport-host" ref={hostRef} />
 
-      {clipOn && clipTarget && (
+      {clipOn && clipTarget && !femActive && (
         <ClipHandle
           initial={clipX.current}
           onChange={(x) => {
@@ -313,7 +317,7 @@ export function Viewport() {
         </div>
       )}
 
-      {bounds && (
+      {bounds && !(femActive && isAssembly) && (
         <div className={`bbox-chip ${viewerSettings.showAxes ? '' : 'no-triad'}`} data-tip="Dimensiones de la caja envolvente" data-tip-pos="top">
           <Icon name="cube" size={13} />
           <span className="mono">
@@ -323,7 +327,9 @@ export function Viewport() {
         </div>
       )}
 
-      {selectedPlacement && (
+      {femActive && <FemViewportOverlay />}
+
+      {selectedPlacement && !femActive && (
         <div className="selection-chip">
           <span className="swatch" style={{ background: selectedPlacement.color ?? selectedPart?.color ?? '#9aa7b8' }} />
           <span>

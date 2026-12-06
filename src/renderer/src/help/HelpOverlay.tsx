@@ -13,6 +13,7 @@ import {
   CATIA_TEXT,
   EXPORTS,
   FAQ,
+  FEM_TEXT,
   HELP_SECTIONS,
   HERO,
   KEYS_NOTE,
@@ -229,6 +230,53 @@ export function HelpOverlay() {
             </section>
 
             <DrawingHelpSection />
+
+            <section id="fem">
+              <h2>Cálculo FEM</h2>
+              <Markdown text={FEM_TEXT.intro} />
+              <div className="two-col">
+                <div className="cap-card">
+                  <Icon name="sliders" size={18} />
+                  <h3>Preparar el estudio</h3>
+                  <ul className="help-list">
+                    {FEM_TEXT.steps.map((t) => (
+                      <li key={t}>
+                        <Markdown text={t} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="cap-card">
+                  <Icon name="sparkle" size={18} />
+                  <h3>Resultados</h3>
+                  <ul className="help-list">
+                    {FEM_TEXT.results.map((t) => (
+                      <li key={t}>
+                        <Markdown text={t} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <div className="two-col">
+                <div className="info-card">
+                  <h3>
+                    <Icon name="cube" size={14} /> Método
+                  </h3>
+                  <Markdown text={FEM_TEXT.method} />
+                </div>
+                <div className="info-card warn">
+                  <h3>
+                    <Icon name="warn" size={14} /> Límites
+                  </h3>
+                  <ul>
+                    {FEM_TEXT.limits.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </section>
 
             <section id="catia">
               <h2>Conector CATIA</h2>

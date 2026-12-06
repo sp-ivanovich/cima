@@ -17,6 +17,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   { id: 'parametros', title: 'Parámetros y versiones' },
   { id: 'plantillas', title: 'Plantillas y auditoría' },
   { id: 'planos', title: 'Planos y anotaciones 3D' },
+  { id: 'fem', title: 'Cálculo FEM' },
   { id: 'catia', title: 'Conector CATIA' },
   { id: 'proveedores', title: 'Proveedores de IA y claves' },
   { id: 'exportar', title: 'Exportar' },
@@ -166,6 +167,30 @@ export const DRAWING_TEXT = {
     'Las cotas del plano de CIMA (PDF/SVG) se recalculan con cada versión del modelo; en el CATDrawing, las vistas son asociativas, las cotas de CIMA se apoyan en puntos de construcción ocultos (no se actualizan si cambia la pieza: vuelve a crear el plano) y las llamadas son textos con línea de referencia. Si CATIA no acepta una cota, su valor se escribe como texto en su sitio y el registro lo indica.',
     'Las anotaciones 3D se crean pieza a pieza (en ensamblajes, elige la pieza en «Dibujar»).',
     'En 3DEXPERIENCE el plano y las anotaciones usan la misma API que V5 y están pendientes de validar en vuestra versión.',
+  ],
+}
+
+/** "Cálculo FEM" section. */
+export const FEM_TEXT = {
+  intro:
+    'La etapa **FEM** calcula cómo trabaja la pieza (tensiones, desplazamientos y coeficiente de seguridad) dentro de CIMA, sin otro programa. Es un **cálculo estático lineal**: material elástico e isótropo, pequeñas deformaciones y cargas que no cambian con el tiempo. Se abre desde la barra de etapas, con el diseño validado en DFM o con «Calcular sin validar».',
+  steps: [
+    '**Material**: se propone según el material de la pieza (por ejemplo «Aluminio 6061-T6»); puedes elegir otro de la biblioteca o escribir E, ν, límite elástico y densidad.',
+    '**Fijaciones**: pulsa **Empotramiento** (la cara no se mueve) o **Deslizante** (la cara puede deslizar sobre su plano, pero no separarse ni penetrar) y pulsa las caras en la vista 3D; vuelve a pulsar una cara para quitarla. **Listo** o **Esc** terminan.',
+    '**Cargas**: **Fuerza** total en N repartida por área (normal a la cara, hacia la pieza, o en una dirección global ±X/±Y/±Z) o **Presión** en MPa; y, si quieres, el **peso propio**.',
+    '**Malla** Gruesa, Media o Fina: el panel muestra el tamaño y el número de elementos. **Calcular** muestra el avance y se puede cancelar.',
+  ],
+  results: [
+    'Mapas de color sobre la pieza: **von Mises** (MPa), **desplazamiento** (mm) y **coeficiente de seguridad** (límite elástico / von Mises), con su leyenda y la **deformada** exagerada (ajustable).',
+    'El resumen da la tensión máxima y dónde está, el desplazamiento máximo, el coeficiente de seguridad mínimo (rojo < 1, ámbar 1–1,5, verde ≥ 1,5), las reacciones (deben igualar la carga aplicada), la malla y el tiempo de cálculo.',
+    'Si cambias el modelo o el estudio, los resultados quedan **desactualizados**: vuelve a calcular. El estudio se guarda con el proyecto y sus caras se vuelven a encontrar aunque el modelo cambie; si una cara ya no existe, su condición se marca en rojo.',
+  ],
+  method:
+    'La pieza se convierte en una malla de **vóxeles** (celdas iguales, ajustadas a sus caras planas principales) con **hexaedros de 8 nodos con modos incompatibles**, que flexionan bien en paredes finas; el sistema se resuelve en tu equipo con **gradiente conjugado** precondicionado. La pared más fina recibe al menos dos elementos en el espesor cuando el tamaño de malla lo permite; si no, el panel avisa.',
+  limits: [
+    'Las superficies curvas e inclinadas quedan escalonadas: las tensiones junto a aristas vivas, redondeos, taladros y apoyos son aproximadas (los picos en esquinas y apoyos crecen al refinar la malla).',
+    'Solo estático lineal: sin plasticidad, contacto, grandes desplazamientos, pandeo, fatiga ni dinámica. Material isótropo (no compuestos).',
+    'Sirve para predimensionar y comparar diseños, no para certificar: el cálculo de certificación se hace con las herramientas y procedimientos aprobados.',
   ],
 }
 

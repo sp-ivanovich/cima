@@ -7,6 +7,9 @@
  * - The background is transparent: the CSS gradient of the container shows through.
  * - Clipping view (setClip): left of a vertical screen line the model is drawn as wireframe (B-rep edges
  *   and their vertices), right of it solid. Local clipping planes recomputed from the camera every frame.
+ * - FEM layer (setFemPart...): one part alone in its own coordinates, with B-rep face picking (hover
+ *   highlight), coloured boundary-condition faces, load arrows, result colour maps (value → 1D colour
+ *   texture, so colours interpolate as values) and the deformed shape. The normal model is hidden meanwhile.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -15,6 +18,7 @@ import type { BuildResponse, PartMesh } from '../kernel/protocol'
 import type { RigidTransform } from '@shared/model/geometry'
 import { niceStep } from '../lib/params'
 import { edgePoints, screenClipPlane } from './clip'
+import { scaleTexels, type ColorScale } from '../fem/colormap'
 
 export type ViewName = 'iso' | 'front' | 'top' | 'right' | 'back' | 'left' | 'bottom'
 export type Projection = 'ortho' | 'persp'
@@ -75,6 +79,56 @@ function wireColors(base: THREE.Color, light: boolean, selected: boolean): { lin
 export type ViewerAnnotation =
   | { kind: 'label'; anchor: [number, number, number]; lines: string[] }
   | { kind: 'dim'; a: [number, number, number]; b: [number, number, number]; text: string }
+
+/** FEM display of one part (see setFemPart). */
+interface FemLayer {
+  mesh: PartMesh
+  group: THREE.Group
+  geo: THREE.BufferGeometry
+  /** Undeformed positions and normals. */
+  base: Float32Array
+  baseNormals: Float32Array
+  surface: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  edges: THREE.LineSegments | null
+  edgeBase: Float32Array | null
+  /** Undeformed edges, faint, while the deformed shape is shown. */
+  ghost: THREE.LineSegments | null
+  /** Face id of every triangle and the triangles of every face. */
+  triFace: Int32Array
+  faceTris: Map<number, number[]>
+  overlays: THREE.Group
+  hover: THREE.Mesh | null
+  hoverFace: number
+  arrows: THREE.Group
+  texture: THREE.DataTexture | null
+  color: THREE.Color
+}
+
+/** Load arrow of the FEM set-up. */
+export interface FemArrow {
+  at: [number, number, number]
+  dir: [number, number, number]
+  /** The arrow ends at `at` (pushes) instead of starting there (pulls). */
+  tipAtPoint: boolean
+  color: string
+}
+
+/** Result map: normalised value per surface vertex, displacements and the deformation scale. */
+export interface FemResultDisplay {
+  values: Float32Array
+  scale: ColorScale
+  /** Displacement per surface vertex and per edge point (xyz), or null. */
+  disp: Float32Array | null
+  edgeDisp: Float32Array | null
+  /** Exaggeration of the displacements (0 = undeformed). */
+  factor: number
+}
+
+export interface FemMarker {
+  at: [number, number, number]
+  text: string
+  tone: 'max' | 'info'
+}
 
 function disposeWire(w: WireLayer): void {
   w.lineMaterial.dispose()
@@ -210,6 +264,16 @@ export class Viewer {
   private wirePoints = new Map<THREE.BufferGeometry, { points: THREE.BufferGeometry; corners: THREE.BufferGeometry }>()
   private refWire: WireLayer | null = null
   private dotTexture: THREE.CanvasTexture | null = null
+  /** Visibility asked for the reference (it is hidden while the FEM layer is shown). */
+  private refVisible = true
+  /** FEM layer (null = normal display). */
+  private fem: FemLayer | null = null
+  private femPicking = false
+  /** Called with the B-rep face id clicked while picking. */
+  onFemPick: ((faceId: number) => void) | null = null
+  private femArrowGeo: { shaft: THREE.CylinderGeometry; head: THREE.ConeGeometry } | null = null
+  private femMarkerLayer: HTMLDivElement | null = null
+  private femMarkers: Array<{ item: FemMarker; el: HTMLDivElement }> = []
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
@@ -321,6 +385,7 @@ export class Viewer {
     }
     r.render(this.scene, this.camera)
     this.updateAnnotations()
+    this.updateFemMarkers()
     if (!withHud) return
     const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target).normalize()
     this.hudCamera.position.copy(dir).multiplyScalar(4)
@@ -518,6 +583,10 @@ export class Viewer {
 
   private modelBox(): THREE.Box3 | null {
     const box = new THREE.Box3()
+    if (this.fem) {
+      this.fem.geo.computeBoundingBox()
+      return this.fem.geo.boundingBox ? box.copy(this.fem.geo.boundingBox) : null
+    }
     for (const iv of this.instances) {
       const b = iv.mesh.geometry.boundingBox
       if (b) box.union(b.clone().applyMatrix4(iv.mesh.matrixWorld))
@@ -586,7 +655,8 @@ export class Viewer {
   }
 
   setReferenceVisible(visible: boolean): void {
-    this.refGroup.visible = visible
+    this.refVisible = visible
+    this.refGroup.visible = visible && !this.fem
     this.requestRender()
   }
 
@@ -694,6 +764,7 @@ export class Viewer {
     this.showAxes = o.axes
     for (const iv of this.instances) if (iv.edges) iv.edges.visible = o.edges
     if (this.refEdges) this.refEdges.visible = o.edges
+    if (this.fem?.edges) this.fem.edges.visible = o.edges
     this.requestRender()
   }
 
@@ -950,9 +1021,19 @@ export class Viewer {
     if (!this.instances.length) return null
     const showGrid = this.showGrid
     this.showGrid = false
-    // Thumbnails always show the whole solid.
+    // Thumbnails always show the whole solid, with the normal look.
     if (this.clipOn) this.applyClip(false)
+    const fem = this.fem
+    if (fem) {
+      fem.group.visible = false
+      this.root.visible = true
+    }
     this.render(false)
+    if (fem) {
+      fem.group.visible = true
+      this.root.visible = false
+      this.updateFemMarkers()
+    }
     if (this.clipOn) this.applyClip(true)
     this.showGrid = showGrid
     const src = this.renderer.domElement
@@ -973,6 +1054,395 @@ export class Viewer {
     }
   }
 
+  // ---------------------------------------------------------------- FEM layer
+
+  /**
+   * Shows one part alone for the FEM study (its own coordinates; the normal model and the reference are
+   * hidden), or the normal display again with null. `fit` frames the part when it is new.
+   */
+  setFemPart(mesh: PartMesh | null, opts: { fit?: boolean; color?: string } = {}): void {
+    if (mesh && this.fem?.mesh === mesh) return
+    const prevBox = this.fem ? this.modelBox() : null
+    if (this.fem) this.disposeFem()
+    if (!mesh || mesh.triangles.length === 0) {
+      this.root.visible = true
+      this.refGroup.visible = this.refVisible
+      this.femPicking = false
+      this.setFemMarkers(null)
+      this.renderer.domElement.style.cursor = ''
+      const box = this.modelBox()
+      this.layoutGrid(box ?? new THREE.Box3(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 20)))
+      this.requestRender()
+      return
+    }
+    const base = Float32Array.from(mesh.vertices)
+    const baseNormals = Float32Array.from(mesh.normals)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(base), 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(baseNormals), 3))
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((base.length / 3) * 2).fill(0.5), 2))
+    geo.setIndex(new THREE.BufferAttribute(mesh.triangles, 1))
+    geo.computeBoundingBox()
+    geo.computeBoundingSphere()
+    const color = new THREE.Color(opts.color ?? '#aab4c2')
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      metalness: 0.15,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    })
+    const surface = new THREE.Mesh(geo, material)
+    const group = new THREE.Group()
+    group.add(surface)
+    // Faces: triangle → face id (kernel face groups are in index units; triangle units are accepted too).
+    const nTri = mesh.triangles.length / 3
+    const total = mesh.faceGroups.reduce((s, g) => s + g.count, 0)
+    const unit = total === nTri && total !== mesh.triangles.length ? 1 : 3
+    const triFace = new Int32Array(nTri).fill(-1)
+    const faceTris = new Map<number, number[]>()
+    for (const g of mesh.faceGroups) {
+      const list = faceTris.get(g.faceId) ?? []
+      for (let t = Math.floor(g.start / unit); t < Math.floor((g.start + g.count) / unit) && t < nTri; t++) {
+        triFace[t] = g.faceId
+        list.push(t)
+      }
+      faceTris.set(g.faceId, list)
+    }
+    let edges: THREE.LineSegments | null = null
+    let ghost: THREE.LineSegments | null = null
+    let edgeBase: Float32Array | null = null
+    if (mesh.edges.length >= 6) {
+      edgeBase = Float32Array.from(mesh.edges)
+      const eg = new THREE.BufferGeometry()
+      eg.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(edgeBase), 3))
+      edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: EDGE_COLOR }))
+      edges.raycast = () => {}
+      edges.visible = this.showEdges
+      group.add(edges)
+      const gg = new THREE.BufferGeometry()
+      gg.setAttribute('position', new THREE.BufferAttribute(edgeBase, 3))
+      ghost = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: '#9aa6b8', transparent: true, opacity: 0.35, depthWrite: false }))
+      ghost.raycast = () => {}
+      ghost.visible = false
+      group.add(ghost)
+    }
+    const overlays = new THREE.Group()
+    const arrows = new THREE.Group()
+    group.add(overlays, arrows)
+    this.fem = { mesh, group, geo, base, baseNormals, surface, edges, edgeBase, ghost, triFace, faceTris, overlays, hover: null, hoverFace: -1, arrows, texture: null, color }
+    this.scene.add(group)
+    this.root.visible = false
+    this.refGroup.visible = false
+    const box = this.modelBox()
+    if (box) this.layoutGrid(box)
+    const moved = !prevBox || !box || prevBox.min.distanceTo(box.min) + prevBox.max.distanceTo(box.max) > 1e-3 * box.getSize(new THREE.Vector3()).length()
+    if (opts.fit && moved) this.fit()
+    this.requestRender()
+  }
+
+  private disposeFem(): void {
+    const f = this.fem
+    if (!f) return
+    this.clearFemOverlays()
+    this.clearFemArrows()
+    if (f.hover) {
+      f.hover.geometry.dispose()
+      ;(f.hover.material as THREE.Material).dispose()
+    }
+    f.geo.dispose()
+    f.surface.material.dispose()
+    f.texture?.dispose()
+    for (const l of [f.edges, f.ghost]) {
+      if (!l) continue
+      l.geometry.dispose()
+      ;(l.material as THREE.Material).dispose()
+    }
+    this.scene.remove(f.group)
+    this.fem = null
+  }
+
+  /** Face picking on/off (hover highlight; clicks call onFemPick). */
+  setFemPicking(on: boolean): void {
+    this.femPicking = on
+    if (!on) this.setFemHover(-1)
+    this.requestRender()
+  }
+
+  /** Face id under a screen point (−1 = none). */
+  private femFaceAt(clientX: number, clientY: number): number {
+    const f = this.fem
+    if (!f) return -1
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const hit = this.raycaster.intersectObject(f.surface, false)[0]
+    if (!hit || hit.faceIndex == null) return -1
+    return f.triFace[hit.faceIndex] ?? -1
+  }
+
+  /** Non-indexed copy of the (undeformed) triangles of some faces. */
+  private femFaceGeometry(faceIds: Iterable<number>): THREE.BufferGeometry | null {
+    const f = this.fem
+    if (!f) return null
+    const T = f.mesh.triangles
+    const pos: number[] = []
+    for (const id of faceIds) {
+      for (const t of f.faceTris.get(id) ?? []) {
+        for (let k = 0; k < 3; k++) {
+          const v = 3 * T[3 * t + k]!
+          pos.push(f.base[v]!, f.base[v + 1]!, f.base[v + 2]!)
+        }
+      }
+    }
+    if (pos.length === 0) return null
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(pos), 3))
+    return g
+  }
+
+  private setFemHover(faceId: number): void {
+    const f = this.fem
+    if (!f || f.hoverFace === faceId) return
+    f.hoverFace = faceId
+    if (f.hover) {
+      f.group.remove(f.hover)
+      f.hover.geometry.dispose()
+      ;(f.hover.material as THREE.Material).dispose()
+      f.hover = null
+    }
+    const g = faceId >= 0 ? this.femFaceGeometry([faceId]) : null
+    if (g) {
+      f.hover = new THREE.Mesh(
+        g,
+        new THREE.MeshBasicMaterial({
+          color: '#ffd54a',
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        }),
+      )
+      f.hover.raycast = () => {}
+      f.hover.renderOrder = 4
+      f.group.add(f.hover)
+    }
+    this.requestRender()
+  }
+
+  private clearFemOverlays(): void {
+    const f = this.fem
+    if (!f) return
+    for (const o of f.overlays.children as THREE.Mesh[]) {
+      o.geometry.dispose()
+      ;(o.material as THREE.Material).dispose()
+    }
+    f.overlays.clear()
+  }
+
+  /** Tinted faces (boundary conditions): one entry per colour. */
+  setFemFaces(sets: Array<{ faceIds: number[]; color: string; opacity?: number }>): void {
+    const f = this.fem
+    if (!f) return
+    this.clearFemOverlays()
+    for (const s of sets) {
+      const g = this.femFaceGeometry(s.faceIds)
+      if (!g) continue
+      const m = new THREE.Mesh(
+        g,
+        new THREE.MeshBasicMaterial({
+          color: s.color,
+          transparent: true,
+          opacity: s.opacity ?? 0.6,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      )
+      m.raycast = () => {}
+      m.renderOrder = 3
+      f.overlays.add(m)
+    }
+    this.requestRender()
+  }
+
+  private clearFemArrows(): void {
+    const f = this.fem
+    if (!f) return
+    const mats = new Set<THREE.Material>()
+    f.arrows.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined
+      if (m) mats.add(m)
+    })
+    mats.forEach((m) => m.dispose())
+    f.arrows.clear()
+  }
+
+  /** Load arrows (`length` = arrow length in mm). */
+  setFemArrows(arrows: FemArrow[], length: number): void {
+    const f = this.fem
+    if (!f) return
+    this.clearFemArrows()
+    if (!this.femArrowGeo) {
+      // Unit arrow along +Y: shaft 0..0.72, head 0.72..1.
+      const shaft = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 12)
+      shaft.translate(0, 0.36, 0)
+      const head = new THREE.ConeGeometry(0.075, 0.28, 18)
+      head.translate(0, 0.86, 0)
+      this.femArrowGeo = { shaft, head }
+    }
+    const materials = new Map<string, THREE.MeshStandardMaterial>()
+    const up = new THREE.Vector3(0, 1, 0)
+    for (const a of arrows) {
+      let mat = materials.get(a.color)
+      if (!mat) {
+        mat = new THREE.MeshStandardMaterial({ color: a.color, emissive: a.color, emissiveIntensity: 0.35, metalness: 0, roughness: 0.5 })
+        materials.set(a.color, mat)
+      }
+      const dir = new THREE.Vector3(...a.dir).normalize()
+      const g = new THREE.Group()
+      const shaft = new THREE.Mesh(this.femArrowGeo.shaft, mat)
+      const head = new THREE.Mesh(this.femArrowGeo.head, mat)
+      shaft.raycast = () => {}
+      head.raycast = () => {}
+      g.add(shaft, head)
+      g.quaternion.setFromUnitVectors(up, dir)
+      g.scale.setScalar(length)
+      const at = new THREE.Vector3(...a.at)
+      g.position.copy(a.tipAtPoint ? at.addScaledVector(dir, -length) : at)
+      f.arrows.add(g)
+    }
+    this.requestRender()
+  }
+
+  /** Result colour map and deformed shape, or the plain part again (null). */
+  setFemResult(r: FemResultDisplay | null): void {
+    const f = this.fem
+    if (!f) return
+    const mat = f.surface.material
+    const pos = f.geo.getAttribute('position') as THREE.BufferAttribute
+    const nrm = f.geo.getAttribute('normal') as THREE.BufferAttribute
+    const nv = f.base.length / 3
+    if (!r || r.values.length !== nv) {
+      if (mat.map) {
+        mat.map = null
+        mat.color.copy(f.color)
+        mat.metalness = 0.15
+        mat.roughness = 0.6
+        mat.needsUpdate = true
+      }
+      ;(pos.array as Float32Array).set(f.base)
+      pos.needsUpdate = true
+      ;(nrm.array as Float32Array).set(f.baseNormals)
+      nrm.needsUpdate = true
+      if (f.edges && f.edgeBase) {
+        const ep = f.edges.geometry.getAttribute('position') as THREE.BufferAttribute
+        ;(ep.array as Float32Array).set(f.edgeBase)
+        ep.needsUpdate = true
+      }
+      if (f.ghost) f.ghost.visible = false
+      f.geo.computeBoundingSphere()
+      this.requestRender()
+      return
+    }
+    const uv = f.geo.getAttribute('uv') as THREE.BufferAttribute
+    const uva = uv.array as Float32Array
+    for (let i = 0; i < nv; i++) {
+      uva[2 * i] = Math.min(1, Math.max(0, r.values[i]!))
+      uva[2 * i + 1] = 0.5
+    }
+    uv.needsUpdate = true
+    const key = `fem-${r.scale}`
+    if (!f.texture || f.texture.name !== key) {
+      f.texture?.dispose()
+      const tex = new THREE.DataTexture(scaleTexels(r.scale), 256, 1, THREE.RGBAFormat)
+      tex.name = key
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.magFilter = THREE.LinearFilter
+      tex.minFilter = THREE.LinearFilter
+      tex.wrapS = THREE.ClampToEdgeWrapping
+      tex.wrapT = THREE.ClampToEdgeWrapping
+      tex.needsUpdate = true
+      f.texture = tex
+    }
+    if (mat.map !== f.texture) {
+      mat.map = f.texture
+      mat.color.set('#ffffff')
+      mat.metalness = 0
+      mat.roughness = 0.85
+      mat.needsUpdate = true
+    }
+    const s = r.disp && r.factor > 0 ? r.factor : 0
+    const pa = pos.array as Float32Array
+    for (let i = 0; i < pa.length; i++) pa[i] = f.base[i]! + (s ? s * r.disp![i]! : 0)
+    pos.needsUpdate = true
+    if (s) f.geo.computeVertexNormals()
+    else {
+      ;(nrm.array as Float32Array).set(f.baseNormals)
+      nrm.needsUpdate = true
+    }
+    f.geo.computeBoundingSphere()
+    if (f.edges && f.edgeBase) {
+      const ep = f.edges.geometry.getAttribute('position') as THREE.BufferAttribute
+      const ea = ep.array as Float32Array
+      const ed = r.edgeDisp && r.edgeDisp.length === ea.length ? r.edgeDisp : null
+      for (let i = 0; i < ea.length; i++) ea[i] = f.edgeBase[i]! + (s && ed ? s * ed[i]! : 0)
+      ep.needsUpdate = true
+      f.edges.geometry.computeBoundingSphere()
+    }
+    if (f.ghost) f.ghost.visible = s > 0
+    this.requestRender()
+  }
+
+  /** Labelled points over the FEM view (maximum stress, maximum displacement...). */
+  setFemMarkers(items: FemMarker[] | null): void {
+    for (const m of this.femMarkers) m.el.remove()
+    this.femMarkers = []
+    if (!items || items.length === 0) {
+      this.femMarkerLayer?.classList.add('hidden')
+      this.requestRender()
+      return
+    }
+    if (!this.femMarkerLayer) {
+      const layer = document.createElement('div')
+      layer.className = 'fem-marker-layer'
+      this.container.appendChild(layer)
+      this.femMarkerLayer = layer
+    }
+    this.femMarkerLayer.classList.remove('hidden')
+    for (const item of items) {
+      const el = document.createElement('div')
+      el.className = `fem-marker ${item.tone}`
+      const dot = document.createElement('span')
+      dot.className = 'fem-marker-dot'
+      const label = document.createElement('span')
+      label.className = 'fem-marker-label'
+      label.textContent = item.text
+      el.append(dot, label)
+      this.femMarkerLayer.appendChild(el)
+      this.femMarkers.push({ item, el })
+    }
+    this.requestRender()
+  }
+
+  private updateFemMarkers(): void {
+    if (!this.femMarkers.length) return
+    const w = this.container.clientWidth
+    const h = this.container.clientHeight
+    const v = new THREE.Vector3()
+    for (const { item, el } of this.femMarkers) {
+      v.set(item.at[0], item.at[1], item.at[2]).project(this.camera)
+      el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`
+    }
+  }
+
   // ---------------------------------------------------------------- picking
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -985,21 +1455,26 @@ export class Viewer {
     if (e.buttons) return
     const hit = this.cubeHit(e.clientX, e.clientY)
     const face = hit?.face ?? null
-    if (face === this.hoveredFace) return
-    if (this.hoveredFace) ((this.hoveredFace as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(0xffffff)
-    if (face) (face.material as THREE.MeshBasicMaterial).color.set(0x9cc0ff)
-    this.hoveredFace = face
-    this.renderer.domElement.style.cursor = face ? 'pointer' : ''
-    this.requestRender()
+    if (face !== this.hoveredFace) {
+      if (this.hoveredFace) ((this.hoveredFace as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(0xffffff)
+      if (face) (face.material as THREE.MeshBasicMaterial).color.set(0x9cc0ff)
+      this.hoveredFace = face
+      this.requestRender()
+    }
+    // Face picking of the FEM set-up: highlight the B-rep face under the cursor.
+    const femFace = this.fem && this.femPicking && !face ? this.femFaceAt(e.clientX, e.clientY) : -1
+    if (this.fem && this.femPicking) this.setFemHover(femFace)
+    this.renderer.domElement.style.cursor = face ? 'pointer' : femFace >= 0 ? 'crosshair' : ''
   }
 
   private onPointerLeave = (): void => {
+    if (this.fem) this.setFemHover(-1)
     if (this.hoveredFace) {
       ;(this.hoveredFace.material as THREE.MeshBasicMaterial).color.set(0xffffff)
       this.hoveredFace = null
-      this.renderer.domElement.style.cursor = ''
       this.requestRender()
     }
+    this.renderer.domElement.style.cursor = ''
   }
 
   private onPointerUp = (e: PointerEvent): void => {
@@ -1009,6 +1484,14 @@ export class Viewer {
     const cube = this.cubeHit(e.clientX, e.clientY)
     if (cube) {
       this.frame3(cube.dir)
+      return
+    }
+    if (this.fem) {
+      // FEM layer: clicks pick faces (only while picking), never instances.
+      if (this.femPicking) {
+        const f = this.femFaceAt(e.clientX, e.clientY)
+        if (f >= 0) this.onFemPick?.(f)
+      }
       return
     }
     const rect = this.renderer.domElement.getBoundingClientRect()
@@ -1033,6 +1516,10 @@ export class Viewer {
     canvas.removeEventListener('pointermove', this.onPointerMove)
     canvas.removeEventListener('pointerleave', this.onPointerLeave)
     this.controls.dispose()
+    this.setFemPart(null)
+    this.femArrowGeo?.shaft.dispose()
+    this.femArrowGeo?.head.dispose()
+    this.femMarkerLayer?.remove()
     this.clearModel()
     this.setReference(null)
     this.setAnnotations(null)

@@ -4,6 +4,7 @@ import type { ParamOverrides } from './model/evaluate'
 import type { CadModel } from './model/schema'
 import type { DrawingOptions } from './drawing/types'
 import type { WorkflowData } from './workflow'
+import type { FemStudySetup } from './fem/types'
 
 export const PROJECT_FORMAT = 'cima-project' as const
 export const PROJECT_VERSION = 1 as const
@@ -36,6 +37,8 @@ export interface CimaProject {
   drawing?: Partial<DrawingOptions>
   /** Workflow stages: DFM validation of the model (absent = nothing validated). */
   workflow?: WorkflowData
+  /** FEM study set-up: material, fixtures and loads (faces by id + geometric signature), mesh (absent = none). */
+  fem?: FemStudySetup
 }
 
 export function isCimaProject(x: unknown): x is CimaProject {

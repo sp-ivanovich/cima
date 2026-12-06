@@ -15,7 +15,7 @@ export function FemPanel() {
 
   if (!model) {
     return (
-      <div className="stage-panel">
+      <div className="stage-panel" data-tour="fem-panel">
         <h3>FEM · Cálculo estructural</h3>
         <p className="small muted">No hay modelo. Diséñalo primero en la etapa Diseño.</p>
       </div>
@@ -23,7 +23,7 @@ export function FemPanel() {
   }
   if (st.fem === 'locked') {
     return (
-      <div className="stage-panel">
+      <div className="stage-panel" data-tour="fem-panel">
         <h3>FEM · Cálculo estructural</h3>
         <div className={`stage-card ${st.dfm}`}>
           <div className="stage-card-head">

@@ -425,7 +425,10 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
 <tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
 <tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor).</td></tr>
-<tr><td>project.ts</td><td>Formato del fichero de proyecto <code>.cima</code> (modelo, versiones, conversación).</td></tr>
+<tr><td>project.ts</td><td>Formato del fichero de proyecto <code>.cima</code> (modelo, versiones, conversación, plano, etapas y estudio FEM).</td></tr>
+<tr><td>fem/types.ts · materials.ts</td><td>Contrato del cálculo FEM (estudio guardado con el proyecto: material, fijaciones, cargas, malla; caras por id + firma geométrica; entrada y resultado del solver) y biblioteca de materiales (E, ν, límite elástico, densidad) con la elección según el texto «material» de la pieza.</td></tr>
+<tr><td>fem/geometry.ts · voxel.ts</td><td>Caras B-rep de la malla (rangos de triángulos, firma centroide/normal/área y reencontrar una cara tras un cambio del modelo); malla de vóxeles: rayos por paridad con triángulos agrupados por columna, pared más fina estimada y tamaño de elemento por eje alineado con las caras planas principales.</td></tr>
+<tr><td>fem/element.ts · system.ts · bc.ts · pcg.ts · post.ts · study.ts</td><td>Solver estático lineal: hexaedro de 8 nodos con modos incompatibles (una matriz 24×24 para toda la malla), operador K·x sin ensamblar con plantillas por máscara de celdas, fijaciones (empotramiento, deslizante por proyección) y cargas por área tributaria, gradiente conjugado con precondicionador de bloques de Jacobi, tensiones promediadas en nodos, reacciones, muestreo en los vértices de la superficie y detección de mecanismos. Funciona en el worker FEM y en las pruebas.</td></tr>
 </table></div>
 
 <div class="folder" id="f-kernel"><h3>src/kernel/</h3><span class="pill p-ker">worker</span><span class="what">motor geométrico (funciona también en Node para las pruebas)</span></div>
@@ -494,7 +497,11 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>components/SettingsModal.tsx</td><td>Ajustes: proveedores (URL, modelos, clave, proxy, CA), opciones de IA, CATIA y visor.</td></tr>
 <tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
 <tr><td>components/Audit.tsx · Markdown.tsx · Modal.tsx · Section.tsx · StatusBar.tsx · Icon.tsx · TooltipLayer.tsx</td><td>Piezas reutilizables: lista de auditoría, texto con formato, diálogos y avisos, secciones plegables, barra de estado, iconos SVG y capa de ayudas emergentes (siempre dentro de la ventana).</td></tr>
-<tr><td>viewer/Viewer.ts · viewer/clip.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, vista de corte (alámbrico a un lado de una línea vertical arrastrable, sólido al otro; planos de recorte recalculados con la cámara), render bajo demanda.</td></tr>
+<tr><td>viewer/Viewer.ts · viewer/clip.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, vista de corte (alámbrico a un lado de una línea vertical arrastrable, sólido al otro; planos de recorte recalculados con la cámara), capa FEM (pieza sola, elección de caras B-rep con resaltado, caras de fijaciones y cargas, flechas, mapas de color con textura 1D y deformada), render bajo demanda.</td></tr>
+<tr><td>fem/fem.worker.ts · client.ts · protocol.ts</td><td>Worker del cálculo FEM (no bloquea la interfaz ni el motor geométrico): planes de malla por preajuste y resolución con avance; cancelar termina el worker.</td></tr>
+<tr><td>fem/colormap.ts · display.ts · arrows.ts · format.ts</td><td>Escalas de color (von Mises/desplazamiento y coeficiente de seguridad), valores por vértice y escala de la deformada, flechas de las cargas y números con coma decimal.</td></tr>
+<tr><td>store/fem.ts</td><td>Estudio FEM: pieza analizada, material, fijaciones y cargas (elección de caras en el visor), resolución, resultados y su vigencia (marca la etapa FEM como hecha mientras siguen al día).</td></tr>
+<tr><td>components/fem/</td><td>Etapa FEM: <code>FemPanel</code> (acceso: diseño validado en DFM o «Calcular sin validar»), <code>FemStudy</code> (preparación y cálculo), <code>FemResults</code> (resumen y opciones de vista), <code>FemViewport</code> (capa FEM del visor, leyenda y avisos) y <code>NumField</code>. Estilos en <code>styles/fem.css</code>.</td></tr>
 <tr><td>kernel/kernel.worker.ts · client.ts · protocol.ts</td><td>El worker de OpenCascade, el cliente con promesas que usa la interfaz y los mensajes entre ambos (<code>build</code>, <code>export</code>, <code>audit</code>).</td></tr>
 <tr><td>lib/agent.ts</td><td>Funciones puras del bucle del agente (formatos de resultado para la IA, detección de reparaciones), fáciles de probar.</td></tr>
 <tr><td>lib/actions.ts</td><td>Acciones de alto nivel: nuevo, abrir, guardar, cargar ejemplo, exportar, opciones de CATIA.</td></tr>
@@ -523,6 +530,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>reference-edit.test.ts · catia-edit-run.test.ts</td><td>Modificar una pieza existente: resumen de chapa (espesor, colisas), cambios sobre el sólido exacto, auditoría y script que los añade a la pieza de CATIA (primera vez, misma sesión, otra sesión, pieza cerrada).</td></tr>
 <tr><td>reference.test.ts</td><td>Lectura de un STEP como referencia (taladros, redondeos descartados), texto para la IA, interferencia en la auditoría y script de exportación.</td></tr>
 <tr><td>documents.test.ts + fixtures/docs/</td><td>Extracción de txt, Word y PDF y su envío a la IA.</td></tr>
+<tr><td>fem-solver.test.ts · fem-mesh.test.ts · fem-kernel.test.ts (+ fem-helpers.ts)</td><td>Cálculo FEM contra la teoría: voladizo 100×10×10 (flecha FL³/3EI y tensión Mc/I), placa de 2 mm a flexión, barra a tracción (F/A, FL/EA) sobre planos deslizantes, presión, peso propio y equilibrio de reacciones, mecanismos y cancelación; vóxeles, pared más fina, tamaño de elemento, firmas de caras, materiales; y la escuadra de ejemplo mallada por OpenCascade.</td></tr>
 <tr><td>local-support.test.ts</td><td>Proxy, certificado, logs, modelos de inicio y título de la ventana de CATIA.</td></tr>
 </table></div>
 
