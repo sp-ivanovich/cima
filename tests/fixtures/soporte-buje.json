@@ -1,0 +1,376 @@
+{
+  "schemaVersion": 1,
+  "name": "Soporte_L_aluminio",
+  "description": "Soporte en L de aluminio mecanizado. Cotas globales de la pieza: 100 x 60 x 107.5 mm. Placa base de 100 mm de largo, 60 mm de ancho y 10 mm de espesor con esquinas redondeadas R8 y cuatro taladros avellanados para tornillos M6. Pared vertical de 80 mm de altura y 10 mm de espesor con cartela triangular central de 8 mm de grosor. Buje horizontal de Ø35 exterior y Ø20 interior, 30 mm de longitud, sobresaliendo hacia el frente en la parte superior de la pared. Chaflanes de 1 mm en los bordes superiores y en el labio del buje.",
+  "units": "mm",
+  "kind": "part",
+  "parameters": [],
+  "parts": [
+    {
+      "id": "soporte_l",
+      "name": "Soporte_L_aluminio",
+      "description": "Soporte en L mecanizado: base con avellanados M6, pared vertical con cartela y buje superior.",
+      "material": "Aluminio 6061-T6 cepillado",
+      "color": "#b8bdc2",
+      "parameters": [
+        {
+          "name": "base_L",
+          "value": 100,
+          "unit": "mm",
+          "min": 60,
+          "max": 200,
+          "step": 5,
+          "description": "Longitud de la placa base"
+        },
+        {
+          "name": "base_W",
+          "value": 60,
+          "unit": "mm",
+          "min": 40,
+          "max": 120,
+          "step": 5,
+          "description": "Ancho de la placa base"
+        },
+        {
+          "name": "base_T",
+          "value": 10,
+          "unit": "mm",
+          "min": 5,
+          "max": 20,
+          "step": 1,
+          "description": "Espesor de la placa base"
+        },
+        {
+          "name": "wall_T",
+          "value": 10,
+          "unit": "mm",
+          "min": 5,
+          "max": 15,
+          "step": 1,
+          "description": "Espesor de la pared vertical"
+        },
+        {
+          "name": "wall_H",
+          "value": 80,
+          "unit": "mm",
+          "min": 30,
+          "max": 150,
+          "step": 5,
+          "description": "Altura de la pared sobre la base"
+        },
+        {
+          "name": "corner_r",
+          "value": 8,
+          "unit": "mm",
+          "min": 2,
+          "max": 10,
+          "step": 0.5,
+          "description": "Radio de las esquinas exteriores de la base"
+        },
+        {
+          "name": "hole_d",
+          "value": 6.6,
+          "unit": "mm",
+          "min": 4,
+          "max": 10,
+          "step": 0.1,
+          "description": "Diámetro de taladro para tornillo M6 (paso 6.6)"
+        },
+        {
+          "name": "csk_d",
+          "value": 12.4,
+          "unit": "mm",
+          "min": 9,
+          "max": 18,
+          "step": 0.2,
+          "description": "Diámetro del avellanado para cabeza M6"
+        },
+        {
+          "name": "csk_angle",
+          "value": 90,
+          "unit": "deg",
+          "min": 60,
+          "max": 120,
+          "step": 5,
+          "description": "Ángulo del avellanado"
+        },
+        {
+          "name": "hole_edge_x",
+          "value": 18,
+          "unit": "mm",
+          "min": 17,
+          "max": 24,
+          "step": 0.5,
+          "description": "Distancia del eje del taladro al borde en X"
+        },
+        {
+          "name": "hole_edge_y",
+          "value": 14,
+          "unit": "mm",
+          "min": 12,
+          "max": 18,
+          "step": 0.5,
+          "description": "Distancia del eje del taladro al borde en Y"
+        },
+        {
+          "name": "gusset_T",
+          "value": 8,
+          "unit": "mm",
+          "min": 4,
+          "max": 15,
+          "step": 0.5,
+          "description": "Grosor de la cartela"
+        },
+        {
+          "name": "gusset_H",
+          "value": 40,
+          "unit": "mm",
+          "min": 15,
+          "max": 45,
+          "step": 1,
+          "description": "Altura de la cartela sobre la base"
+        },
+        {
+          "name": "gusset_L",
+          "value": 45,
+          "unit": "mm",
+          "min": 15,
+          "max": 50,
+          "step": 1,
+          "description": "Longitud del pie de la cartela sobre la base"
+        },
+        {
+          "name": "bush_od",
+          "value": 35,
+          "unit": "mm",
+          "min": 30,
+          "max": 55,
+          "step": 1,
+          "description": "Diámetro exterior del buje"
+        },
+        {
+          "name": "bush_id",
+          "value": 20,
+          "unit": "mm",
+          "min": 8,
+          "max": 26,
+          "step": 1,
+          "description": "Diámetro interior del buje"
+        },
+        {
+          "name": "bush_len",
+          "value": 30,
+          "unit": "mm",
+          "min": 25,
+          "max": 60,
+          "step": 1,
+          "description": "Longitud total del buje"
+        },
+        {
+          "name": "top_z",
+          "value": 90,
+          "unit": "mm",
+          "description": "Cota superior de la pared (derivada)",
+          "expression": "base_T + wall_H"
+        },
+        {
+          "name": "bush_protrusion",
+          "value": 20,
+          "unit": "mm",
+          "description": "Saliente del buje hacia el frente (derivado)",
+          "expression": "bush_len - wall_T"
+        }
+      ],
+      "features": [
+        {
+          "id": "base_pad",
+          "name": "Placa base",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "XY"
+            },
+            "profiles": [
+              {
+                "type": "rectangle",
+                "center": [
+                  0,
+                  0
+                ],
+                "width": "base_L",
+                "height": "base_W",
+                "cornerRadius": "corner_r"
+              }
+            ]
+          },
+          "length": "base_T"
+        },
+        {
+          "id": "wall_pad",
+          "name": "Pared vertical",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "rectangle",
+                "center": [
+                  "top_z/2",
+                  "-base_L/2 + wall_T/2"
+                ],
+                "width": "top_z",
+                "height": "wall_T"
+              }
+            ]
+          },
+          "length": "base_W",
+          "direction": "symmetric"
+        },
+        {
+          "id": "gusset_pad",
+          "name": "Cartela (nervio)",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "ZX"
+            },
+            "profiles": [
+              {
+                "type": "polygon",
+                "points": [
+                  [
+                    "base_T",
+                    "-base_L/2 + wall_T"
+                  ],
+                  [
+                    "base_T + gusset_H",
+                    "-base_L/2 + wall_T"
+                  ],
+                  [
+                    "base_T",
+                    "-base_L/2 + wall_T + gusset_L"
+                  ]
+                ]
+              }
+            ]
+          },
+          "length": "gusset_T",
+          "direction": "symmetric"
+        },
+        {
+          "id": "csk_holes",
+          "name": "Taladros avellanados M6",
+          "type": "hole",
+          "plane": {
+            "type": "origin",
+            "base": "XY",
+            "offset": "base_T"
+          },
+          "positions": [
+            [
+              "-base_L/2 + hole_edge_x",
+              "-base_W/2 + hole_edge_y"
+            ]
+          ],
+          "repeat": {
+            "type": "linear",
+            "count": 2,
+            "step": [
+              "base_L - 2*hole_edge_x",
+              0
+            ],
+            "count2": 2,
+            "step2": [
+              0,
+              "base_W - 2*hole_edge_y"
+            ]
+          },
+          "diameter": "hole_d",
+          "throughAll": true,
+          "kind": "countersunk",
+          "headDiameter": "csk_d",
+          "headAngle": "csk_angle"
+        },
+        {
+          "id": "chamfer_wall_top",
+          "name": "Chaflán 1 mm bordes superiores pared",
+          "type": "chamfer",
+          "edges": {
+            "curve": "line",
+            "onPlane": {
+              "axis": "Z",
+              "at": "top_z"
+            }
+          },
+          "distance": 1
+        },
+        {
+          "id": "bush_pad",
+          "name": "Buje",
+          "type": "pad",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "YZ",
+              "offset": "-base_L/2"
+            },
+            "profiles": [
+              {
+                "type": "circle",
+                "center": [
+                  0,
+                  "top_z"
+                ],
+                "diameter": "bush_od"
+              }
+            ]
+          },
+          "length": "bush_len",
+          "direction": "normal"
+        },
+        {
+          "id": "bush_bore",
+          "name": "Taladro pasante del buje",
+          "type": "pocket",
+          "sketch": {
+            "plane": {
+              "type": "origin",
+              "base": "YZ",
+              "offset": "-base_L/2"
+            },
+            "profiles": [
+              {
+                "type": "circle",
+                "center": [
+                  0,
+                  "top_z"
+                ],
+                "diameter": "bush_id"
+              }
+            ]
+          },
+          "throughAll": true,
+          "direction": "normal"
+        },
+        {
+          "id": "chamfer_bush_end",
+          "name": "Chaflán 1 mm labio del buje",
+          "type": "chamfer",
+          "edges": {
+            "curve": "circle",
+            "onPlane": {
+              "axis": "X",
+              "at": "-base_L/2 + bush_len"
+            }
+          },
+          "distance": 1
+        }
+      ]
+    }
+  ]
+}

@@ -322,6 +322,25 @@ function roundEnd(view: ViewGeometry, geom: DrawingGeometry, i: 0 | 1, end: 'lo'
   const ext = end === 'hi' ? view.max[i] : view.min[i]
   const sign = end === 'hi' ? 1 : -1
   const tol = extTol(view)
+  // A cylinder seen side-on (its axis in the view plane, across the dimensioned direction: a bush or boss on top
+  // of a wall) reaches the extreme with its straight silhouette: still a rounded end, dimensioned to its axis.
+  // Its diameter is given in the view where it is seen as a circle.
+  const across = j === 0 ? view.H : view.V
+  let sideOn: RoundEnd | null = null
+  for (const a of geom.annotations) {
+    if (a.kind !== 'arc' && !(a.kind === 'diameter' && !a.inner)) continue
+    if (Math.abs(Math.abs(dot3(a.axis, across)) - 1) > 1e-6) continue
+    // Only real rounded ends (half a turn or more): the quarter arcs of a plate's rounded corners keep the overall.
+    if (a.kind === 'arc') {
+      const ang = (p: V3, q: V3) => Math.acos(Math.max(-1, Math.min(1, dot3(p, q))))
+      if (ang(a.from, a.mid) + ang(a.mid, a.to) < (170 * Math.PI) / 180) continue
+    }
+    const c = toView(a.center, view)
+    const r = a.kind === 'arc' ? a.radius : a.diameter / 2
+    if (Math.abs(c[i] + sign * r - ext) > tol) continue
+    if (!sideOn || r > sideOn.r) sideOn = { c, r, circle: true }
+  }
+  if (sideOn) return sideOn
   // A flat edge at the extreme (straight side of a rounded corner): no rounded end.
   const at = outline(view).filter((p) => Math.abs(p[i] - ext) <= tol)
   if (at.length >= 2) {
