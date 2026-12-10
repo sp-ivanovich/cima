@@ -8,7 +8,7 @@
  *  - 'openai-strict' same + every property required, optional ones nullable (`anyOf: [S, {type:"null"}]`),
  *                    `const` -> single-value `enum`. The renderer runs stripNulls() before validation.
  *  - 'openai'        non-strict OpenAI function schema (optional properties stay optional), with $defs.
- *  - 'compat'        Gemini / Ollama / custom OpenAI-compatible servers: fully inlined (no $ref), no
+ *  - 'compat'        OpenAI-compatible servers (Gemini endpoint, local servers...): fully inlined (no $ref), no
  *                    additionalProperties, `const` -> `enum`. The most widely understood subset.
  */
 import { z } from 'zod'

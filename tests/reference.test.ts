@@ -103,7 +103,7 @@ describe('reference geometry reaches the AI and CATIA export script', () => {
     const { toOpenAIMessages } = await import('../src/main/ai/openai')
     const out = toOpenAIMessages(
       [{ role: 'user', content: [{ type: 'reference', name: 'Soporte', text: '<geometria_referencia nombre="Soporte">x</geometria_referencia>' }, { type: 'text', text: 'Hazme una tapa' }] }],
-      { kind: 'gemini', model: 'gemini-flash-latest', tools: true },
+      { model: 'gemini-flash-latest', tools: true },
     )
     expect((out[1] as { content: string }).content).toBe('<geometria_referencia nombre="Soporte">x</geometria_referencia>\n\nHazme una tapa')
   })

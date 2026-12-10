@@ -322,7 +322,7 @@ export function HelpOverlay() {
             </section>
 
             <section id="proveedores">
-              <h2>Proveedores de IA y claves</h2>
+              <h2>Modelos de IA y claves</h2>
               <div className="cap-grid two">
                 {PROVIDERS.map((p) => (
                   <div key={p.name} className="cap-card">

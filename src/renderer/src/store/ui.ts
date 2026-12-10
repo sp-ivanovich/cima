@@ -36,7 +36,9 @@ interface UiState {
   toast(kind: ToastKind, text: string, action?: Toast['action']): void
   dismissToast(id: string): void
   setRightTab(t: RightTab): void
-  setSettingsOpen(open: boolean): void
+  /** Section shown when the settings open (null = keep the last one). */
+  settingsSection: string | null
+  setSettingsOpen(open: boolean, section?: string): void
   setHelpOpen(open: boolean): void
   setTemplatesOpen(open: boolean): void
   setDraft(text: string): void
@@ -77,8 +79,9 @@ export const useUi = create<UiState>((set, get) => ({
   setRightTab(rightTab) {
     set({ rightTab })
   },
-  setSettingsOpen(settingsOpen) {
-    set({ settingsOpen })
+  settingsSection: null,
+  setSettingsOpen(settingsOpen, section) {
+    set({ settingsOpen, settingsSection: settingsOpen ? (section ?? null) : null })
   },
   setHelpOpen(helpOpen) {
     set({ helpOpen })

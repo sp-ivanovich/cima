@@ -30,6 +30,8 @@ const CSP = [
   "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  // Previews of the video attachments of the chat (data URLs, like the images).
+  "media-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' data: blob:",
   "object-src 'none'",

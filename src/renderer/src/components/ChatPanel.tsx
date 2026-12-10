@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
-import type { AssistantMessage, ImageMediaType, ToolCall, ToolResult, UserMessage } from '@shared/ai/types'
+import type { AssistantMessage, ImageMediaType, MediaInput, ToolCall, ToolResult, UserMessage, VideoMediaType } from '@shared/ai/types'
 import { DOC_ACCEPT, isDocumentName, type DocumentPart } from '@shared/ai/documents'
+import { capableModels, mediaList, missingInputs, modelLabel } from '@shared/ai/models'
 import { EXAMPLES } from '@shared/model/examples'
-import { useChat, type Notice, type PendingImage } from '../store/chat'
+import { useChat, type Notice, type PendingMedia } from '../store/chat'
 import { useModel, type UiVersion } from '../store/model'
-import { activeProvider, providerReady, useSettings } from '../store/settings'
+import { activeModel, activeProvider, providerReady, useSettings } from '../store/settings'
 import { toast, useUi } from '../store/ui'
 import { isAuditRepair, isModelTool, isNudgeMessage, isRepairMessage, resultKind, splitUserText, userText } from '../lib/agent'
 import { AuditBadge, AuditList, problemCount } from './Audit'
@@ -17,11 +18,39 @@ import { Markdown } from './Markdown'
 import { SheetMetalToggle } from './SheetMetalToggle'
 import { Icon } from './Icon'
 import { CimaLogo } from './CimaLogo'
+import { HScroll } from './HScroll'
+import { ModelPicker } from './models/ModelPicker'
 import '../styles/chat-panel.css'
+import '../styles/models.css'
 
+/** Per-file limits (there is no limit on the number of attachments). */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_VIDEO_BYTES = 20 * 1024 * 1024
+const MAX_IMAGE_LABEL = '5 MB'
+const MAX_VIDEO_LABEL = '20 MB'
 const IMAGE_TYPES: ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp']
 const IMAGE_ACCEPT = IMAGE_TYPES.join(',')
+const VIDEO_TYPES: VideoMediaType[] = ['video/mp4', 'video/webm', 'video/quicktime']
+const VIDEO_EXT: Record<string, VideoMediaType> = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }
+const VIDEO_ACCEPT = [...VIDEO_TYPES, '.mp4', '.m4v', '.webm', '.mov'].join(',')
+
+/** Video type of a file (by MIME type, or by extension when the system reports none). */
+function videoType(file: File): VideoMediaType | null {
+  if (VIDEO_TYPES.includes(file.type as VideoMediaType)) return file.type as VideoMediaType
+  const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase() ?? ''
+  return VIDEO_EXT[ext] ?? null
+}
+
+/** "3 imágenes · 1 vídeo · 4,2 MB" */
+function attachSummary(media: ReadonlyArray<PendingMedia>): string {
+  const imgs = media.filter((m) => m.kind === 'image').length
+  const vids = media.length - imgs
+  const parts: string[] = []
+  if (imgs) parts.push(`${imgs} imagen${imgs === 1 ? '' : 'es'}`)
+  if (vids) parts.push(`${vids} vídeo${vids === 1 ? '' : 's'}`)
+  parts.push(fmtBytes(media.reduce((n, m) => n + m.size, 0)))
+  return parts.join(' · ')
+}
 
 /** Quick edit suggestions shown above the composer once a model exists. */
 const EDIT_SUGGESTIONS = ['Aumenta el espesor un 20 %', 'Redondea las aristas exteriores', 'Añade un taladro pasante centrado']
@@ -60,19 +89,72 @@ function DocChip({ d, onRemove }: { d: DocumentPart; onRemove?: () => void }) {
   )
 }
 
-function readImage(file: File): Promise<PendingImage> {
+function readBase64(file: File, what: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!IMAGE_TYPES.includes(file.type as ImageMediaType)) return reject(new Error(`Formato no admitido (${file.type || 'desconocido'}). Usa PNG, JPEG o WebP.`))
-    if (file.size > MAX_IMAGE_BYTES) return reject(new Error(`La imagen supera 5 MB (${fmtBytes(file.size)}).`))
     const r = new FileReader()
-    r.onerror = () => reject(new Error('No se pudo leer la imagen.'))
+    r.onerror = () => reject(new Error(`No se pudo leer ${what} ${file.name}.`))
     r.onload = () => {
       const url = String(r.result)
-      const comma = url.indexOf(',')
-      resolve({ id: uid('img'), mediaType: file.type as ImageMediaType, data: url.slice(comma + 1), name: file.name || 'imagen', size: file.size })
+      resolve(url.slice(url.indexOf(',') + 1))
     }
     r.readAsDataURL(file)
   })
+}
+
+/** Reads an image or video file for the composer (format and per-file size are checked). */
+async function readMedia(file: File): Promise<PendingMedia> {
+  const video = videoType(file)
+  if (video) {
+    if (file.size > MAX_VIDEO_BYTES) throw new Error(`${file.name}: el vídeo supera ${MAX_VIDEO_LABEL} (${fmtBytes(file.size)}).`)
+    return { id: uid('vid'), kind: 'video', mediaType: video, data: await readBase64(file, 'el vídeo'), name: file.name || 'vídeo', size: file.size }
+  }
+  if (!IMAGE_TYPES.includes(file.type as ImageMediaType)) {
+    throw new Error(`${file.name || 'Archivo'}: formato no admitido (${file.type || 'desconocido'}). Usa PNG, JPEG o WebP para imágenes y MP4, WebM o MOV para vídeo.`)
+  }
+  if (file.size > MAX_IMAGE_BYTES) throw new Error(`${file.name}: la imagen supera ${MAX_IMAGE_LABEL} (${fmtBytes(file.size)}).`)
+  return { id: uid('img'), kind: 'image', mediaType: file.type as ImageMediaType, data: await readBase64(file, 'la imagen'), name: file.name || 'imagen', size: file.size }
+}
+
+/** Thumbnail of an attached image or video (composer strip and sent messages). */
+function MediaThumb({
+  kind,
+  mediaType,
+  data,
+  name,
+  meta,
+  blocked,
+  onRemove,
+}: {
+  kind: 'image' | 'video'
+  mediaType: string
+  data: string
+  name?: string
+  meta?: string
+  blocked?: boolean
+  onRemove?: () => void
+}) {
+  const src = `data:${mediaType};base64,${data}`
+  const title = [name, meta, blocked ? 'el modelo elegido no lo admite' : ''].filter(Boolean).join(' · ')
+  return (
+    <div className={`media-thumb ${kind}${blocked ? ' blocked' : ''}`} title={title}>
+      {kind === 'image' ? <img src={src} alt={name ?? 'imagen'} draggable={false} /> : <video src={src} muted preload="metadata" aria-label={name ?? 'vídeo'} />}
+      {kind === 'video' && (
+        <span className="media-kind" aria-hidden>
+          <Icon name="video" size={11} />
+        </span>
+      )}
+      {blocked && (
+        <span className="media-blocked" aria-hidden>
+          <Icon name="warn" size={11} />
+        </span>
+      )}
+      {onRemove && (
+        <button className="thumb-remove" onClick={onRemove} aria-label={`Quitar ${name ?? (kind === 'image' ? 'imagen' : 'vídeo')}`}>
+          <Icon name="close" size={10} />
+        </button>
+      )}
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -96,7 +178,7 @@ function NoticeRow({ n }: { n: Notice }) {
               </button>
             )}
             {n.openSettings && (
-              <button className="btn btn-sm pill" onClick={() => openSettings(true)}>
+              <button className="btn btn-sm pill" onClick={() => openSettings(true, 'models')}>
                 <Icon name="gear" size={13} /> Abrir ajustes
               </button>
             )}
@@ -112,7 +194,9 @@ function NoticeRow({ n }: { n: Notice }) {
 
 function UserBubble({ msg }: { msg: UserMessage }) {
   const { text, hasModel } = splitUserText(userText(msg))
-  const images = msg.content.filter((p) => p.type === 'image')
+  const media = msg.content.filter(
+    (p): p is Extract<UserMessage['content'][number], { type: 'image' | 'video' }> => p.type === 'image' || p.type === 'video',
+  )
   const docs = msg.content.filter((p): p is DocumentPart => p.type === 'document')
   const refs = msg.content.filter((p): p is Extract<UserMessage['content'][number], { type: 'reference' }> => p.type === 'reference' && !!p.name)
   return (
@@ -125,12 +209,12 @@ function UserBubble({ msg }: { msg: UserMessage }) {
             ))}
           </div>
         )}
-        {images.length > 0 && (
-          <div className="thumbs">
-            {images.map((im, i) =>
-              im.type === 'image' ? <img key={i} src={`data:${im.mediaType};base64,${im.data}`} alt={im.name ?? 'imagen'} title={im.name} /> : null,
-            )}
-          </div>
+        {media.length > 0 && (
+          <HScroll className="msg-media" label={`${media.length} adjunto${media.length === 1 ? '' : 's'} del mensaje`}>
+            {media.map((m, i) => (
+              <MediaThumb key={i} kind={m.type} mediaType={m.mediaType} data={m.data} name={m.name} />
+            ))}
+          </HScroll>
         )}
         {text && <div className="user-text">{text}</div>}
         {refs.map((r, i) => (
@@ -293,6 +377,19 @@ function AssistantBlock({
   const time = msg.reasoningMs !== undefined ? `Razonó ${fmtReasoning(msg.reasoningMs)}` : null
   return (
     <AssistantShell>
+      {msg.servedModel && (
+        <div
+          className="served-note"
+          role="note"
+          data-tip="El servidor indica que esta respuesta la generó otro modelo (alias, enrutado o fallback del servidor). CIMA siempre pide el modelo elegido; si se repite, revisa el modelo en Ajustes › Modelos de IA o en tu servidor."
+          data-tip-pos="bottom"
+        >
+          <Icon name="warn" size={12} />
+          <span>
+            Respondió <strong className="mono">{msg.servedModel}</strong> en lugar de <strong className="mono">{msg.requestedModel ?? 'el modelo pedido'}</strong>
+          </span>
+        </div>
+      )}
       {showThinking && msg.thinking ? <Thinking text={msg.thinking} label={time ?? 'Razonamiento'} /> : time && <ReasonLine>{time}</ReasonLine>}
       {msg.text.trim() && <Markdown text={msg.text} />}
       {msg.toolCalls?.map((tc) => {
@@ -371,9 +468,15 @@ function EmptyState() {
         <div className="demo-banner">
           <Icon name="info" size={14} />
           <span>
-            Sin clave API para <strong>{provider?.label ?? 'el proveedor'}</strong>. Carga un ejemplo para probar el visor y CATIA.
+            {provider ? (
+              <>
+                Sin clave API para <strong>{provider.label}</strong>. Carga un ejemplo para probar el visor y CATIA.
+              </>
+            ) : (
+              <>Aún no hay ningún modelo de IA configurado. Carga un ejemplo para probar el visor y CATIA.</>
+            )}
           </span>
-          <button className="btn btn-xs pill" onClick={() => openSettings(true)}>
+          <button className="btn btn-xs pill" onClick={() => openSettings(true, 'models')}>
             Configurar
           </button>
         </div>
@@ -404,42 +507,50 @@ function EmptyState() {
   )
 }
 
-function ModelSelect() {
+/**
+ * Shown above the composer text while the attached media do not fit the chosen model: nothing is sent until a
+ * capable model is chosen or the media are removed.
+ */
+function MediaBlock({ missing, onRemove }: { missing: MediaInput[]; onRemove: () => void }) {
   const settings = useSettings((s) => s.settings)
-  const update = useSettings((s) => s.update)
-  const provider = activeProvider(settings)
-  const value = provider ? `${provider.id}::${provider.model}` : ''
+  const selectModel = useSettings((s) => s.selectModel)
+  const openSettings = useUi((s) => s.setSettingsOpen)
+  const { model, provider } = activeModel(settings)
+  const options = capableModels(settings.providers, missing, provider?.id)
+    .sort((a, b) => Number(b.ready) - Number(a.ready))
+    .slice(0, 2)
+  const what = mediaList(missing)
   return (
-    <label
-      className="model-select"
-      data-tip={provider ? `${provider.label} · ${provider.model}` : 'Proveedor de IA'}
-      data-tip-pos="top"
-      data-tour="model-picker"
-    >
-      <Icon name="brain" size={13} />
-      <span className="model-select-text">{provider?.model || 'Elegir modelo'}</span>
-      <Icon name="chevronDown" size={11} />
-      <select
-        value={value}
-        onChange={(e) => {
-          const [id, model] = e.target.value.split('::')
-          if (!id) return
-          void update({ activeProviderId: id, providers: model ? [{ id, model }] : undefined })
-        }}
-      >
-        {settings.providers
-          .filter((p) => p.enabled)
-          .map((p) => (
-            <optgroup key={p.id} label={`${p.label}${p.requiresApiKey && !p.hasApiKey ? ' (sin clave)' : ''}`}>
-              {[...new Set([p.model, ...p.models].filter(Boolean))].map((m) => (
-                <option key={m} value={`${p.id}::${m}`}>
-                  {m}
-                </option>
-              ))}
-            </optgroup>
+    <div className="media-block" role="alert">
+      <Icon name="warn" size={14} />
+      <div className="media-block-body">
+        <div>
+          <strong>{model ? modelLabel(model) : 'El modelo elegido'}</strong> no admite {what}. No se enviará nada hasta que elijas un modelo
+          compatible o quites {missing.length > 1 ? 'esos adjuntos' : missing[0] === 'images' ? 'las imágenes' : 'el vídeo'}.
+        </div>
+        <div className="media-block-actions">
+          {options.map(({ provider: p, model: m, ready }) => (
+            <button
+              key={`${p.id}/${m.id}`}
+              className="btn btn-xs pill primary-soft"
+              onClick={() => void selectModel(p.id, m.id)}
+              data-tip={`${p.label} · ${m.id}${ready ? '' : ' · falta la clave API'}`}
+              data-tip-pos="top"
+            >
+              <Icon name="brain" size={12} /> Usar {modelLabel(m)}
+            </button>
           ))}
-      </select>
-    </label>
+          {options.length === 0 && (
+            <button className="btn btn-xs pill" onClick={() => openSettings(true, 'models')}>
+              <Icon name="gear" size={12} /> Marcar un modelo compatible
+            </button>
+          )}
+          <button className="btn btn-xs ghost" onClick={onRemove}>
+            <Icon name="trash" size={12} /> Quitar {missing.length > 1 ? 'adjuntos' : missing[0] === 'images' ? 'imágenes' : 'vídeo'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -450,13 +561,25 @@ function Composer() {
   const draft = useUi((s) => s.draft)
   const setDraft = useUi((s) => s.setDraft)
   const focusTick = useUi((s) => s.focusTick)
-  const [images, setImages] = useState<PendingImage[]>([])
+  const settings = useSettings((s) => s.settings)
+  const { model, capabilities } = activeModel(settings)
+  const [media, setMedia] = useState<PendingMedia[]>([])
   const [docs, setDocs] = useState<PendingDocument[]>([])
   const [reading, setReading] = useState(0)
   const [dragOver, setDragOver] = useState(false)
   const docInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const needs = useMemo(() => {
+    const n: MediaInput[] = []
+    if (media.some((m) => m.kind === 'image')) n.push('images')
+    if (media.some((m) => m.kind === 'video')) n.push('video')
+    return n
+  }, [media])
+  const missing = missingInputs(capabilities, needs)
+  const blocked = missing.length > 0
+  const modelName = model ? modelLabel(model) : 'El modelo elegido'
 
   useLayoutEffect(() => {
     const ta = taRef.current
@@ -502,33 +625,46 @@ function Composer() {
         continue
       }
       try {
-        const img = await readImage(f)
-        setImages((cur) => (cur.length >= 6 ? cur : [...cur, img]))
+        const m = await readMedia(f)
+        setMedia((cur) => [...cur, m])
       } catch (e) {
         toast('error', /[.]doc$/i.test(f.name) ? `${f.name}: formato Word antiguo (.doc). Guárdalo como .docx o PDF.` : (e as Error).message)
       }
     }
   }
 
+  const empty = !draft.trim() && !media.length && !docs.length
   const submit = async () => {
-    if (busy || reading > 0 || (!draft.trim() && !images.length && !docs.length)) return
+    if (busy || reading > 0 || empty || blocked) return
     const text = draft
-    const imgs = images
+    const ms = media
     const ds = docs
     setDraft('')
-    setImages([])
+    setMedia([])
     setDocs([])
     const ok = await send(
       text,
-      imgs,
+      ms,
       ds.map(({ id: _id, ...d }) => d),
     )
     if (!ok) {
       setDraft(text)
-      setImages(imgs)
+      setMedia(ms)
       setDocs(ds)
       taRef.current?.focus()
     }
+  }
+
+  /** Attach button of an optional input: marked (not hidden) when the chosen model does not accept it. */
+  const attachMedia = (input: MediaInput) => {
+    if (!capabilities[input]) {
+      toast(
+        'warning',
+        `${modelName} no admite ${input === 'images' ? 'imágenes' : 'vídeo'}. Elige un modelo compatible en el selector de modelo o márcalo como compatible en Ajustes › Modelos de IA.`,
+      )
+      return
+    }
+    ;(input === 'images' ? imageInputRef : videoInputRef).current?.click()
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -539,7 +675,7 @@ function Composer() {
   }
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || isDocumentName(f.name))
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || !!videoType(f) || isDocumentName(f.name))
     if (files.length) {
       e.preventDefault()
       void addFiles(files)
@@ -577,17 +713,35 @@ function Composer() {
           {reading > 0 && <div className="doc-chip reading">Leyendo documento…</div>}
         </div>
       )}
-      {images.length > 0 && (
-        <div className="composer-images">
-          {images.map((im) => (
-            <div key={im.id} className="composer-thumb" title={`${im.name} · ${fmtBytes(im.size)}`}>
-              <img src={`data:${im.mediaType};base64,${im.data}`} alt={im.name} />
-              <button className="thumb-remove" onClick={() => setImages(images.filter((x) => x.id !== im.id))} aria-label="Quitar">
-                <Icon name="close" size={10} />
-              </button>
-            </div>
-          ))}
+      {media.length > 0 && (
+        <div className="composer-media">
+          <HScroll followEnd className="composer-strip" label={`${media.length} adjunto${media.length === 1 ? '' : 's'} pendiente${media.length === 1 ? '' : 's'}`}>
+            {media.map((m) => (
+              <MediaThumb
+                key={m.id}
+                kind={m.kind}
+                mediaType={m.mediaType}
+                data={m.data}
+                name={m.name}
+                meta={fmtBytes(m.size)}
+                blocked={!capabilities[m.kind === 'image' ? 'images' : 'video']}
+                onRemove={() => setMedia((cur) => cur.filter((x) => x.id !== m.id))}
+              />
+            ))}
+          </HScroll>
+          <div className="composer-media-meta">
+            <span>{attachSummary(media)}</span>
+            <button className="link-btn" onClick={() => setMedia([])}>
+              Quitar todo
+            </button>
+          </div>
         </div>
+      )}
+      {blocked && (
+        <MediaBlock
+          missing={missing}
+          onRemove={() => setMedia((cur) => cur.filter((m) => capabilities[m.kind === 'image' ? 'images' : 'video']))}
+        />
       )}
       <textarea
         ref={taRef}
@@ -610,21 +764,41 @@ function Composer() {
             <Icon name="paperclip" />
           </button>
           <button
-            className="icon-btn ghost"
-            data-tip="Adjuntar imagen: croquis, plano o foto (PNG, JPEG o WebP, hasta 5 MB). También puedes arrastrarla o pegarla aquí."
+            className={`icon-btn ghost${capabilities.images ? '' : ' unsupported'}`}
+            data-tip={
+              capabilities.images
+                ? `Adjuntar imágenes: croquis, planos o fotos (PNG, JPEG o WebP, hasta ${MAX_IMAGE_LABEL} cada una). También puedes arrastrarlas o pegarlas aquí.`
+                : `${modelName} no admite imágenes. Elige otro modelo en el selector o márcalo como compatible en Ajustes › Modelos de IA.`
+            }
             data-tip-pos="top"
-            aria-label="Adjuntar imagen"
-            onClick={() => imageInputRef.current?.click()}
+            aria-label={capabilities.images ? 'Adjuntar imagen' : `Adjuntar imagen (no disponible: ${modelName} no admite imágenes)`}
+            aria-disabled={!capabilities.images}
+            onClick={() => attachMedia('images')}
           >
             <Icon name="image" />
+          </button>
+          <button
+            className={`icon-btn ghost${capabilities.video ? '' : ' unsupported'}`}
+            data-tip={
+              capabilities.video
+                ? `Adjuntar vídeo (MP4, WebM o MOV, hasta ${MAX_VIDEO_LABEL}). También puedes arrastrarlo aquí.`
+                : `${modelName} no admite vídeo. Elige otro modelo en el selector o márcalo como compatible en Ajustes › Modelos de IA.`
+            }
+            data-tip-pos="top"
+            aria-label={capabilities.video ? 'Adjuntar vídeo' : `Adjuntar vídeo (no disponible: ${modelName} no admite vídeo)`}
+            aria-disabled={!capabilities.video}
+            onClick={() => attachMedia('video')}
+          >
+            <Icon name="video" />
           </button>
         </div>
         <SheetMetalToggle />
         <input ref={docInputRef} type="file" accept={DOC_ACCEPT} multiple hidden onChange={pickFiles} />
         <input ref={imageInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={pickFiles} />
+        <input ref={videoInputRef} type="file" accept={VIDEO_ACCEPT} multiple hidden onChange={pickFiles} />
         <span className="composer-hint">Intro envía · Mayús+Intro nueva línea</span>
         <div className="spacer" />
-        <ModelSelect />
+        <ModelPicker needs={needs} />
         {busy ? (
           <button className="send-btn stop" onClick={stop} data-tip="Detener" data-tip-pos="top" aria-label="Detener">
             <Icon name="stop" size={13} />
@@ -632,9 +806,9 @@ function Composer() {
         ) : (
           <button
             className="send-btn"
-            disabled={reading > 0 || (!draft.trim() && !images.length && !docs.length)}
+            disabled={reading > 0 || empty || blocked}
             onClick={() => void submit()}
-            data-tip="Enviar (Intro)"
+            data-tip={blocked ? `${modelName} no admite ${mediaList(missing)}` : 'Enviar (Intro)'}
             data-tip-pos="top"
             aria-label="Enviar"
           >

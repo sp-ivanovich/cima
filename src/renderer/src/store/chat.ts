@@ -25,7 +25,9 @@ import type {
   ToolResult,
   UserMessage,
   AssistantMessage,
+  VideoMediaType,
 } from '@shared/ai/types'
+import { mediaList, mediaNeeds, missingInputs, modelLabel } from '@shared/ai/models'
 import { TOOL_NUDGE_TEXT } from '@shared/ai/types'
 import { validateModel } from '@shared/model/validate'
 import { TEMPLATE_TOOL_NAME, findTemplate, instantiateTemplate } from '@shared/templates'
@@ -57,14 +59,23 @@ import { withReasoningTime } from '../lib/reasoning'
 import { kernel } from '../kernel/client'
 import type { AuditFinding } from '../kernel/protocol'
 import { effectiveModel, useModel } from './model'
-import { activeProvider, providerReady, useSettings } from './settings'
+import { activeModel, activeProvider, providerReady, useSettings } from './settings'
 
-export interface PendingImage {
+/** Image or video attached in the composer, not sent yet. */
+export type PendingMedia = {
   id: string
-  mediaType: ImageMediaType
   data: string
   name: string
   size: number
+} & ({ kind: 'image'; mediaType: ImageMediaType } | { kind: 'video'; mediaType: VideoMediaType })
+
+/** Content parts of the attached media, in the order they were attached. */
+export function mediaParts(media: ReadonlyArray<PendingMedia>): ChatContentPart[] {
+  return media.map((m) =>
+    m.kind === 'image'
+      ? { type: 'image' as const, mediaType: m.mediaType, data: m.data, name: m.name }
+      : { type: 'video' as const, mediaType: m.mediaType, data: m.data, name: m.name },
+  )
 }
 
 export interface Notice {
@@ -108,7 +119,11 @@ interface ChatState {
   knownDrawingJson: string | null
   /** Sheet-metal table/standard block already shown to the AI ('' = sheet-metal mode off). */
   knownSheetMetal: string | null
-  send(text: string, images: PendingImage[], documents?: DocumentPart[]): Promise<boolean>
+  /**
+   * Sends a user message. Refuses (false, with a notice) when the chosen model does not accept the attached
+   * images / video: media are never dropped silently.
+   */
+  send(text: string, media: PendingMedia[], documents?: DocumentPart[]): Promise<boolean>
   retry(): Promise<void>
   stop(): void
   reset(messages?: ChatMessage[]): void
@@ -357,6 +372,25 @@ export const useChat = create<ChatState>((set, get) => {
       })
       return
     }
+    if (!provider.model) {
+      set({ busy: false, stream: null, repairing: 0 })
+      notice({ kind: 'missing_key', text: `${provider.label} no tiene ningún modelo configurado. Añádelo en Ajustes › Modelos de IA.`, openSettings: true, retry: true })
+      return
+    }
+    // The newest user message (e.g. on Reintentar after switching models) must fit the chosen model.
+    const last = get().messages[get().messages.length - 1]
+    const { model, capabilities } = activeModel(settings)
+    const missing = last?.role === 'user' ? missingInputs(capabilities, mediaNeeds(last.content)) : []
+    if (missing.length) {
+      set({ busy: false, stream: null, repairing: 0 })
+      notice({
+        kind: 'warning',
+        text: `${model ? modelLabel(model) : provider.model} no admite ${mediaList(missing)} y el último mensaje los lleva. Elige un modelo compatible y pulsa Reintentar.`,
+        retry: true,
+        openSettings: true,
+      })
+      return
+    }
     const requestId = uid('r')
     set({
       busy: true,
@@ -364,7 +398,7 @@ export const useChat = create<ChatState>((set, get) => {
     })
     const terminal = new Promise<Terminal>((resolve) => resolvers.set(requestId, resolve))
     cima.ai
-      .chat({ requestId, providerId: provider.id, model: provider.model || undefined, messages: get().messages })
+      .chat({ requestId, providerId: provider.id, model: provider.model, messages: get().messages })
       .then(() =>
         setTimeout(
           () => finish(requestId, { type: 'error', error: { message: 'La respuesta del proveedor terminó sin completarse.', retryable: true } }),
@@ -403,7 +437,7 @@ export const useChat = create<ChatState>((set, get) => {
     knownDrawingJson: null,
     knownSheetMetal: null,
 
-    async send(text, images, documents = []) {
+    async send(text, media, documents = []) {
       if (get().busy) return false
       const settings = useSettings.getState().settings
       const provider = activeProvider(settings)
@@ -412,23 +446,41 @@ export const useChat = create<ChatState>((set, get) => {
           kind: 'missing_key',
           text: provider
             ? `Configura la clave API de ${provider.label} para chatear con la IA. Mientras tanto puedes cargar un ejemplo.`
-            : 'No hay ningún proveedor de IA activo.',
+            : 'No hay ningún proveedor de IA configurado. Añade uno en Ajustes › Modelos de IA; mientras tanto puedes cargar un ejemplo.',
+          openSettings: true,
+        })
+        return false
+      }
+      const { model, capabilities } = activeModel(settings)
+      if (!model) {
+        notice({ kind: 'missing_key', text: `${provider.label} no tiene ningún modelo configurado. Añádelo en Ajustes › Modelos de IA.`, openSettings: true })
+        return false
+      }
+      const parts = mediaParts(media)
+      const missing = missingInputs(capabilities, mediaNeeds(parts))
+      if (missing.length) {
+        notice({
+          kind: 'warning',
+          text: `${modelLabel(model)} no admite ${mediaList(missing)}: no se ha enviado el mensaje. Elige un modelo compatible o quita los adjuntos.`,
           openSettings: true,
         })
         return false
       }
       const typed = text.trim()
+      const hasVideo = media.some((m) => m.kind === 'video')
       let full =
         typed ||
         (documents.length
           ? 'Ten en cuenta los requisitos del documento adjunto.'
-          : images.length
-            ? 'Usa la imagen adjunta como referencia para el modelo.'
-            : '')
+          : hasVideo
+            ? 'Usa el vídeo adjunto como referencia para el modelo.'
+            : media.length
+              ? 'Usa la imagen adjunta como referencia para el modelo.'
+              : '')
       if (!full) return false
-      const { model, overrides } = useModel.getState()
-      if (model) {
-        const eff = effectiveModel(model, overrides)
+      const { model: cad, overrides } = useModel.getState()
+      if (cad) {
+        const eff = effectiveModel(cad, overrides)
         const compact = JSON.stringify(eff)
         if (compact !== get().knownModelJson) {
           full = withCurrentModel(full, JSON.stringify(eff, null, 2))
@@ -437,7 +489,7 @@ export const useChat = create<ChatState>((set, get) => {
       }
       const toolResults = completeToolResults(get().messages, get().pendingToolResults)
       const content: ChatContentPart[] = [
-        ...images.map((im) => ({ type: 'image' as const, mediaType: im.mediaType, data: im.data, name: im.name })),
+        ...parts,
         ...documents,
         ...referenceParts(),
         ...drawingParts(),

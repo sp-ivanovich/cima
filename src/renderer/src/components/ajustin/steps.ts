@@ -20,7 +20,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'model-picker',
     title: 'Elige el motor de IA',
-    text: 'Aquí escoges el proveedor y el modelo que generan tus piezas. Las claves se guardan en Ajustes.',
+    text: 'Aquí escoges el modelo que genera tus piezas; sus iconos indican si acepta texto, imágenes y vídeo. Los modelos y las claves se configuran en Ajustes › Modelos de IA.',
     target: ['model-picker'],
     sides: ['right', 'bottom', 'top'],
   },

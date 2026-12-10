@@ -19,7 +19,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   { id: 'planos', title: 'Planos y anotaciones 3D' },
   { id: 'fem', title: 'Cálculo FEM' },
   { id: 'catia', title: 'Conector CATIA' },
-  { id: 'proveedores', title: 'Proveedores de IA y claves' },
+  { id: 'proveedores', title: 'Modelos de IA y claves' },
   { id: 'exportar', title: 'Exportar' },
   { id: 'atajos', title: 'Atajos de teclado' },
   { id: 'faq', title: 'Preguntas frecuentes' },
@@ -59,7 +59,11 @@ export const CAPABILITIES = [
   { icon: 'layers', title: 'Árbol de operaciones', text: 'Extrusión, cajera, revolución, ranura, taladro, redondeo, chaflán, vaciado, simetría y patrones.' },
   { icon: 'sliders', title: 'Parámetros vivos', text: 'Parámetros con unidades, rangos y expresiones derivadas, como en las fórmulas de CATIA.' },
   { icon: 'refresh', title: 'Reparación automática', text: 'Si el modelo no es válido o no se construye, la IA recibe los errores y lo corrige sola.' },
-  { icon: 'image', title: 'Imágenes de referencia', text: 'Adjunta croquis, planos o fotos (PNG, JPEG o WebP de hasta 5 MB).' },
+  {
+    icon: 'image',
+    title: 'Imágenes y vídeo de referencia',
+    text: 'Adjunta croquis, planos o fotos (PNG, JPEG o WebP de hasta 5 MB cada una, sin límite de número) o vídeos (MP4, WebM o MOV de hasta 20 MB) si el modelo elegido los admite.',
+  },
   {
     icon: 'layers',
     title: 'Piezas existentes de CATIA',
@@ -230,15 +234,28 @@ export const CATIA_TEXT = {
 
 export const PROVIDERS = [
   {
-    name: 'Google Gemini',
-    badge: 'Recomendado · nivel gratuito',
-    text: 'Crea una clave gratuita en Google AI Studio (empieza por `AIza`) y usa un modelo como `gemini-flash-latest`. En el nivel gratuito Google puede usar los datos para mejorar sus modelos.',
+    name: 'Proveedores compatibles con OpenAI',
+    badge: 'Único tipo de proveedor',
+    text: 'CIMA trabaja con cualquier servidor que implemente la API de *Chat Completions* de OpenAI: OpenAI, una pasarela corporativa o un servidor local (Ollama, LM Studio, vLLM…). Añádelo en **Ajustes › Modelos de IA** con su URL base (p. ej. `https://api.openai.com/v1`), su clave API y, si tu red lo necesita, proxy y certificado CA. **Probar conexión** lo comprueba.',
   },
-  { name: 'Ollama (local)', badge: 'Gratis y local', text: 'Modelos en tu equipo, sin enviar datos. Requiere una GPU potente y aumentar `num_ctx` (contexto) para modelos grandes.' },
-  { name: 'Compatibles con OpenAI', badge: '', text: 'Cualquier servicio con API compatible con OpenAI (OpenRouter, Groq, tus proxies internos…) añadiendo su URL base en Ajustes. En cada proveedor puedes **definir la lista de modelos disponibles** que quieras: todos comparten el mismo endpoint, proxy y clave, y aparecen en el selector de modelo del chat.' },
+  {
+    name: 'Modelos y lo que aceptan',
+    badge: 'Texto · Imágenes · Vídeo',
+    text: 'En cada proveedor añade sus modelos por el **nombre exacto** que usa el servidor (o elígelos con **Consultar modelos del servidor**) y marca si, además de texto, aceptan **imágenes** y **vídeo**. CIMA solo les envía lo que tienen marcado. Cada modelo puede tener un nombre visible, notas y la opción de enviar el esfuerzo de razonamiento, y se puede probar (también con una imagen de prueba). La estrella elige el modelo del chat.',
+  },
+  {
+    name: 'En el chat',
+    badge: '',
+    text: 'El selector de modelo muestra los iconos de texto, imagen y vídeo de cada modelo. Si el modelo elegido no admite un adjunto, el botón aparece tachado y, si ya lo has adjuntado, **el mensaje no se envía**: CIMA te ofrece cambiar a un modelo compatible o quitar el adjunto.',
+  },
+  {
+    name: 'Modelo que responde',
+    badge: '',
+    text: 'CIMA siempre pide el modelo elegido. Si el servidor contesta con otro (alias, enrutado o *fallback* del servidor), la respuesta lo indica: «Respondió *X* en lugar de *Y*», y queda en el registro.',
+  },
 ]
 
-export const KEYS_NOTE = 'Las claves API se guardan cifradas en este equipo y nunca se muestran de nuevo. Configúralas en **Ajustes › Proveedores de IA**.'
+export const KEYS_NOTE = 'Las claves API se guardan cifradas en este equipo y nunca se muestran de nuevo. Configúralas en **Ajustes › Modelos de IA**, pestaña **Conexión** de cada proveedor.'
 
 export const EXPORTS = [
   { format: 'STEP (.step)', text: 'Sólido exacto para cualquier CAD. No necesita CATIA.' },
@@ -298,7 +315,15 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Mis datos salen del equipo?',
-    a: 'Solo los mensajes (y las imágenes y el texto de los documentos adjuntos) que envías al proveedor de IA elegido. Los proyectos, el modelo y CATIA se quedan en tu equipo. Con Ollama todo es 100 % local.',
+    a: 'Solo los mensajes (y las imágenes, los vídeos y el texto de los documentos adjuntos) que envías al proveedor de IA elegido. Los proyectos, el modelo y CATIA se quedan en tu equipo. Con un servidor local (p. ej. Ollama o LM Studio) todo se queda en tu equipo.',
+  },
+  {
+    q: '¿Por qué no se envía mi imagen o mi vídeo?',
+    a: 'Porque el modelo elegido no está marcado como compatible. Cada modelo tiene en **Ajustes › Modelos de IA** las casillas **Imágenes** y **Vídeo**: CIMA nunca envía (ni descarta en silencio) un adjunto que el modelo no admite. Elige otro modelo en el selector del chat o, si el modelo sí lo admite, márcalo y pruébalo con el botón de imagen de prueba. No hay límite de imágenes por mensaje (5 MB cada una; vídeos MP4, WebM o MOV de hasta 20 MB); si no caben, la tira se desplaza en horizontal.',
+  },
+  {
+    q: '¿Qué significa «Respondió X en lugar de Y»?',
+    a: 'Que el servidor dice que la respuesta la generó un modelo distinto del que CIMA pidió: un alias que apunta a otra versión, un enrutado de tu pasarela o un *fallback* del servidor cuando el modelo pedido no está disponible. CIMA no cambia de modelo por su cuenta. Si se repite, revisa el nombre del modelo en Ajustes o la configuración del servidor.',
   },
   {
     q: '¿Qué hace la auditoría?',

@@ -1,7 +1,7 @@
 /** Registers every ipcMain handler of the window.cima bridge. */
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { extractDocument } from './documents'
-import { IPC_CHANNELS as C, type AppInfo, type SaveResult } from '@shared/ipc'
+import { IPC_CHANNELS as C, type AppInfo, type ModelTestKind, type SaveResult } from '@shared/ipc'
 import type { ChatRequest } from '@shared/ai/types'
 import type { CatiaAnnotationRequest, CatiaDrawingRequest, CatiaPushRequest, CatiaScriptRequest, CatiaSetParametersRequest } from '@shared/catia/types'
 import type { SettingsPatch } from '@shared/settings'
@@ -64,6 +64,10 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
   })
   ipcMain.handle(C.aiCancel, (_e, requestId: string) => ai.cancel(requestId))
   ipcMain.handle(C.aiTestProvider, (_e, providerId: string) => ai.testProvider(providerId))
+  ipcMain.handle(C.aiTestModel, (_e, providerId: string, modelId: string, kind: ModelTestKind) =>
+    ai.testModel(providerId, String(modelId ?? ''), kind === 'image' ? 'image' : 'text'),
+  )
+  ipcMain.handle(C.aiListModels, (_e, providerId: string) => ai.listModels(providerId))
 
   // --- catia -------------------------------------------------------------
   ipcMain.handle(C.catiaStatus, () => catia.status())

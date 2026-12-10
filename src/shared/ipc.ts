@@ -48,6 +48,18 @@ export interface ProviderTestResult {
   ok: boolean
   message: string
   latencyMs?: number
+  /** Model the server says answered, when it is not the requested one. */
+  servedModel?: string
+}
+
+/** What a model test checks: a plain text reply, or that a small attached image reaches the model. */
+export type ModelTestKind = 'text' | 'image'
+
+export interface ModelListResult {
+  ok: boolean
+  /** Model ids offered by the server (GET /models), sorted. */
+  models: string[]
+  message: string
 }
 
 export interface StartModelCatalogView {
@@ -83,7 +95,12 @@ export interface CimaApi {
     chat(request: ChatRequest): Promise<void>
     cancel(requestId: string): Promise<void>
     onEvent(listener: (event: ChatStreamEvent) => void): () => void
+    /** Connection test of a provider (a short request to its default model, or the model list when it has none). */
     testProvider(providerId: string): Promise<ProviderTestResult>
+    /** Short request to one model of a provider ('image' also attaches a small test image). */
+    testModel(providerId: string, modelId: string, kind: ModelTestKind): Promise<ProviderTestResult>
+    /** Models offered by the provider's server. */
+    listModels(providerId: string): Promise<ModelListResult>
   }
   catia: {
     status(): Promise<CatiaStatus>
@@ -149,6 +166,8 @@ export const IPC_CHANNELS = {
   aiCancel: 'cima:ai:cancel',
   aiEvent: 'cima:ai:event',
   aiTestProvider: 'cima:ai:testProvider',
+  aiTestModel: 'cima:ai:testModel',
+  aiListModels: 'cima:ai:listModels',
   catiaStatus: 'cima:catia:status',
   catiaGenerateScript: 'cima:catia:generateScript',
   catiaPush: 'cima:catia:push',

@@ -3,11 +3,11 @@
  * development) a small in-memory mock is used instead so the UI can be previewed: the AI replies
  * with one of the example models, CATIA reports "not available" and files are downloaded.
  */
-import type { CimaApi, ProviderTestResult, SaveResult } from '@shared/ipc'
-import type { ChatRequest, ChatStreamEvent, UserMessage } from '@shared/ai/types'
+import type { CimaApi, ModelListResult, ProviderTestResult, SaveResult } from '@shared/ipc'
+import type { ChatRequest, ChatStreamEvent, ProviderConfig, UserMessage } from '@shared/ai/types'
 import { CAD_TOOL_NAME } from '@shared/ai/types'
 import type { CatiaJobEvent, CatiaStatus } from '@shared/catia/types'
-import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '@shared/settings'
+import { DEFAULT_SETTINGS, applySettingsPatch, type AppSettings, type SettingsPatch } from '@shared/settings'
 import { EXAMPLES } from '@shared/model/examples'
 
 export const isMock = typeof window === 'undefined' || !(window as { cima?: CimaApi }).cima
@@ -23,36 +23,34 @@ function download(name: string, data: string | Uint8Array, type = 'application/o
   return { ok: true, path: name }
 }
 
-function applyPatch(s: AppSettings, patch: SettingsPatch): AppSettings {
-  const next = structuredClone(s)
-  if (patch.language) next.language = patch.language
-  if (patch.activeProviderId) next.activeProviderId = patch.activeProviderId
-  if (patch.ai) Object.assign(next.ai, patch.ai)
-  if (patch.catia) Object.assign(next.catia, patch.catia)
-  if (patch.viewer) Object.assign(next.viewer, patch.viewer)
-  for (const p of patch.providers ?? []) {
-    const cur = next.providers.find((x) => x.id === p.id)
-    if (cur) Object.assign(cur, p)
-    else
-      next.providers.push({
-        kind: 'openai-compatible',
-        label: p.label ?? p.id,
-        model: p.model ?? '',
-        models: p.models ?? [],
-        hasApiKey: false,
-        requiresApiKey: p.requiresApiKey ?? true,
-        enabled: p.enabled ?? true,
-        ...p,
-      })
-  }
-  if (patch.removeProviders) next.providers = next.providers.filter((p) => !patch.removeProviders!.includes(p.id))
-  if (!next.providers.some((p) => p.id === next.activeProviderId)) next.activeProviderId = next.providers[0]?.id ?? ''
-  return next
+/** Same validation as the main process; API keys only exist as the hasApiKey flag here. */
+function applyPatch(s: AppSettings, patch: SettingsPatch, keys: Set<string>): AppSettings {
+  const { settings, removed } = applySettingsPatch(s, patch)
+  for (const id of removed) keys.delete(id)
+  for (const p of settings.providers) p.hasApiKey = keys.has(p.id)
+  return settings
+}
+
+/** Browser mode: one simulated provider so that the model panel and the composer can be previewed. */
+const MOCK_PROVIDER: ProviderConfig = {
+  id: 'custom-demo',
+  kind: 'openai-compatible',
+  label: 'Servidor simulado',
+  baseURL: 'http://localhost:8000/v1',
+  model: 'demo-vision',
+  models: [
+    { id: 'demo-vision', label: 'Demo visión', capabilities: { text: true, images: true, video: false } },
+    { id: 'demo-text', capabilities: { text: true, images: false, video: false } },
+    { id: 'demo-video', label: 'Demo vídeo', capabilities: { text: true, images: true, video: true }, reasoning: true },
+  ],
+  hasApiKey: true,
+  requiresApiKey: true,
+  enabled: true,
 }
 
 function createMock(): CimaApi {
-  let settings: AppSettings = structuredClone(DEFAULT_SETTINGS)
-  settings.providers = settings.providers.map((p) => (p.id === 'gemini' ? { ...p, hasApiKey: true } : p))
+  const keys = new Set<string>([MOCK_PROVIDER.id])
+  let settings: AppSettings = { ...structuredClone(DEFAULT_SETTINGS), activeProviderId: MOCK_PROVIDER.id, providers: [structuredClone(MOCK_PROVIDER)] }
   const aiListeners = new Set<(e: ChatStreamEvent) => void>()
   const catiaListeners = new Set<(e: CatiaJobEvent) => void>()
   const cancelled = new Set<string>()
@@ -61,7 +59,8 @@ function createMock(): CimaApi {
 
   async function chat(req: ChatRequest): Promise<void> {
     const id = req.requestId
-    emit({ requestId: id, type: 'start', model: 'simulado' })
+    const requested = req.model ?? 'simulado'
+    emit({ requestId: id, type: 'start', model: requested })
     const last = [...req.messages].reverse().find((m): m is UserMessage => m.role === 'user')
     const text = (last?.content.find((p) => p.type === 'text') as { text?: string } | undefined)?.text?.toLowerCase() ?? ''
     const ex =
@@ -89,6 +88,9 @@ function createMock(): CimaApi {
       message: {
         role: 'assistant',
         text: reply,
+        requestedModel: requested,
+        // "fallback" in the prompt shows the notice of a server answering with another model.
+        ...(text.includes('fallback') ? { servedModel: 'demo-fallback' } : {}),
         // "plantilla" in the prompt exercises the template tool path of the agent loop.
         toolCalls: text.includes('plantilla')
           ? [{ id: `call_${id}`, name: 'use_cad_template', input: { template: 'flange', name: 'Brida_plantilla', params: [{ name: 'bolt_count', value: 8 }] } }]
@@ -111,9 +113,12 @@ function createMock(): CimaApi {
   },
     settings: {
       get: async () => structuredClone(settings),
-      update: async (patch) => (settings = applyPatch(settings, patch)),
-      setApiKey: async (providerId, key) =>
-        (settings = applyPatch(settings, { providers: [{ id: providerId, hasApiKey: !!key }] })),
+      update: async (patch) => (settings = applyPatch(settings, patch, keys)),
+      setApiKey: async (providerId, key) => {
+        if (key?.trim()) keys.add(providerId)
+        else keys.delete(providerId)
+        return (settings = applyPatch(settings, {}, keys))
+      },
       chooseDirectory: async () => 'C:\\CIMA\\salida',
     },
     ai: {
@@ -124,6 +129,16 @@ function createMock(): CimaApi {
         return () => aiListeners.delete(l)
       },
       testProvider: async (): Promise<ProviderTestResult> => ({ ok: true, message: 'Simulado (modo navegador)', latencyMs: 42 }),
+      testModel: async (_p, modelId, kind): Promise<ProviderTestResult> => ({
+        ok: true,
+        message: kind === 'image' ? `Simulado: la imagen de prueba llegó a ${modelId}.` : `Simulado: ${modelId} respondió «OK».`,
+        latencyMs: 42,
+      }),
+      listModels: async (): Promise<ModelListResult> => ({
+        ok: true,
+        models: ['demo-text', 'demo-video', 'demo-vision', 'demo-xl'],
+        message: '4 modelos en el servidor (simulado).',
+      }),
     },
     catia: {
       status: async (): Promise<CatiaStatus> => ({

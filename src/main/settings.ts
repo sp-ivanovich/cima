@@ -1,12 +1,15 @@
 /**
  * Persistent settings (userData/settings.json) and API keys encrypted with Electron safeStorage
  * (userData/keys.json). Keys never leave the main process.
+ *
+ * Settings of older versions (Gemini / Ollama provider kinds, plain lists of model names) are migrated when read
+ * (migrateSettings) and written back in the current format. API keys are stored by provider id, which the
+ * migration keeps, so they still apply.
  */
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ProviderConfig } from '@shared/ai/types'
-import { DEFAULT_PROVIDERS, DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '@shared/settings'
+import { applySettingsPatch, isLegacySettings, migrateSettings, type AppSettings, type SettingsPatch } from '@shared/settings'
 
 type StoredKeys = Record<string, { enc: boolean; value: string }>
 
@@ -21,8 +24,20 @@ export class SettingsStore {
     this.settingsPath = path.join(dir, 'settings.json')
     this.keysPath = path.join(dir, 'keys.json')
     this.keys = readJson<StoredKeys>(this.keysPath) ?? {}
-    this.settings = mergeSettings(readJson<Partial<AppSettings>>(this.settingsPath))
+    const stored = readJson<unknown>(this.settingsPath)
+    this.settings = migrateSettings(stored)
     this.refreshKeyFlags()
+    // Keep a copy of a file in the old format, then write the migrated / normalised format back (a missing or
+    // unreadable file stays untouched).
+    if (stored && isLegacySettings(stored)) {
+      const backup = path.join(dir, 'settings.before-models.json')
+      try {
+        if (!fs.existsSync(backup)) fs.copyFileSync(this.settingsPath, backup)
+      } catch {
+        /* best effort */
+      }
+    }
+    if (stored) this.persist()
   }
 
   get(): AppSettings {
@@ -30,38 +45,12 @@ export class SettingsStore {
   }
 
   update(patch: SettingsPatch): AppSettings {
-    const s = this.settings
-    if (patch.language) s.language = patch.language
-    if (patch.ai) s.ai = { ...s.ai, ...patch.ai }
-    if (patch.catia) s.catia = { ...s.catia, ...patch.catia }
-    if (patch.viewer) s.viewer = { ...s.viewer, ...patch.viewer }
-    if (patch.removeProviders?.length) {
-      const removable = new Set(patch.removeProviders.filter((id) => id.startsWith('custom-')))
-      s.providers = s.providers.filter((p) => !removable.has(p.id))
-      for (const id of removable) delete this.keys[id]
+    const { settings, removed } = applySettingsPatch(this.settings, patch)
+    this.settings = settings
+    if (removed.length) {
+      for (const id of removed) delete this.keys[id]
+      writeJson(this.keysPath, this.keys)
     }
-    for (const p of patch.providers ?? []) {
-      const existing = s.providers.find((x) => x.id === p.id)
-      if (existing) {
-        Object.assign(existing, sanitizeProviderPatch(p))
-      } else if (p.id.startsWith('custom-')) {
-        s.providers.push({
-          id: p.id,
-          kind: 'openai-compatible',
-          label: p.label ?? 'Personalizado',
-          baseURL: p.baseURL ?? 'http://localhost:1234/v1',
-          model: p.model ?? '',
-          models: p.models ?? [],
-          hasApiKey: false,
-          requiresApiKey: p.requiresApiKey ?? false,
-          enabled: p.enabled ?? true,
-        })
-      }
-    }
-    if (patch.activeProviderId && s.providers.some((p) => p.id === patch.activeProviderId)) {
-      s.activeProviderId = patch.activeProviderId
-    }
-    if (!s.providers.some((p) => p.id === s.activeProviderId)) s.activeProviderId = s.providers[0]?.id ?? 'gemini'
     this.refreshKeyFlags()
     this.persist()
     return this.get()
@@ -101,48 +90,6 @@ export class SettingsStore {
 
   private persist(): void {
     writeJson(this.settingsPath, this.settings)
-  }
-}
-
-function sanitizeProviderPatch(p: Partial<ProviderConfig>): Partial<ProviderConfig> {
-  const out: Partial<ProviderConfig> = {}
-  if (typeof p.label === 'string') out.label = p.label
-  if (typeof p.model === 'string') out.model = p.model.trim()
-  if (typeof p.baseURL === 'string') out.baseURL = p.baseURL.trim()
-  if (typeof p.proxy === 'string') out.proxy = p.proxy.trim()
-  if (typeof p.caCertificate === 'string') out.caCertificate = p.caCertificate.trim()
-  if (typeof p.enabled === 'boolean') out.enabled = p.enabled
-  if (Array.isArray(p.models)) out.models = p.models.filter((m) => typeof m === 'string')
-  if (typeof p.requiresApiKey === 'boolean') out.requiresApiKey = p.requiresApiKey
-  return out
-}
-
-function mergeSettings(stored: Partial<AppSettings> | null): AppSettings {
-  const base = structuredClone(DEFAULT_SETTINGS)
-  if (!stored) return base
-  const providers: ProviderConfig[] = DEFAULT_PROVIDERS.map((def) => {
-    const s = stored.providers?.find((p) => p.id === def.id)
-    // Keep the user's choices, including an edited model list; refresh nothing from the defaults.
-    return s
-      ? {
-          ...def,
-          model: s.model || def.model,
-          ...(Array.isArray(s.models) && s.models.length ? { models: s.models.map((m) => String(m)) } : {}),
-          baseURL: s.baseURL ?? def.baseURL,
-          proxy: s.proxy ?? def.proxy,
-          caCertificate: s.caCertificate ?? def.caCertificate,
-          enabled: s.enabled ?? true,
-        }
-      : { ...def }
-  })
-  for (const p of stored.providers ?? []) if (p.id.startsWith('custom-')) providers.push({ ...p })
-  return {
-    language: stored.language ?? base.language,
-    activeProviderId: stored.activeProviderId ?? base.activeProviderId,
-    providers,
-    ai: { ...base.ai, ...(stored.ai ?? {}) },
-    catia: { ...base.catia, ...(stored.catia ?? {}) },
-    viewer: { ...base.viewer, ...(stored.viewer ?? {}) },
   }
 }
 

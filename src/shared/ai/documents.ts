@@ -2,7 +2,7 @@
  * Requirement documents attached in the assistant (txt / Word / PDF).
  *
  * The text is extracted locally (main process) and travels inside the user message as a
- * <documento_requisitos> block, so every provider (Gemini, Ollama, OpenAI-compatible) receives it as text.
+ * <documento_requisitos> block, so every OpenAI-compatible server receives it as text.
  */
 import type { ChatContentPart } from './types'
 

@@ -29,6 +29,8 @@ const api: CimaApi = {
     cancel: (requestId) => ipcRenderer.invoke(C.aiCancel, requestId),
     onEvent: (listener) => subscribe(C.aiEvent, listener),
     testProvider: (providerId) => ipcRenderer.invoke(C.aiTestProvider, providerId),
+    testModel: (providerId, modelId, kind) => ipcRenderer.invoke(C.aiTestModel, providerId, modelId, kind),
+    listModels: (providerId) => ipcRenderer.invoke(C.aiListModels, providerId),
   },
   catia: {
     status: () => ipcRenderer.invoke(C.catiaStatus),

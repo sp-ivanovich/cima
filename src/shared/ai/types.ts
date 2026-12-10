@@ -3,39 +3,72 @@
  * main process (provider adapters). API keys never leave the main process.
  */
 
-/** Supported providers: Google Gemini (OpenAI-compatible endpoint), local Ollama and any OpenAI-compatible server. */
-export type ProviderKind = 'gemini' | 'ollama' | 'openai-compatible'
+/**
+ * The only provider kind: any server exposing the OpenAI Chat Completions API (OpenAI, corporate gateways,
+ * Gemini's OpenAI endpoint, Ollama, LM Studio, vLLM...). Older settings with 'gemini' / 'ollama' providers are
+ * migrated to this kind (see migrateSettings in ../settings).
+ */
+export type ProviderKind = 'openai-compatible'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
+/** Inputs a model accepts besides text. Configured by the user per model (never guessed at request time). */
+export interface ModelCapabilities {
+  /** Every chat model accepts text. */
+  text: true
+  /** Accepts images (sent as image_url parts). */
+  images: boolean
+  /** Accepts video (sent as video_url parts). */
+  video: boolean
+}
+
+/** Optional inputs of a model. */
+export type MediaInput = 'images' | 'video'
+
+/** A model of a provider, as configured by the user. */
+export interface ModelConfig {
+  /** Model name sent to the API (the request's "model" field). Unique within its provider. */
+  id: string
+  /** Optional display name (falls back to the id). */
+  label?: string
+  capabilities: ModelCapabilities
+  /** Send the reasoning effort of Ajustes (reasoning_effort) with every request to this model. */
+  reasoning?: boolean
+  /** Free notes (context window, cost, intended use...). Display only. */
+  notes?: string
+}
+
 /** Public view of a provider configuration (no secrets). */
 export interface ProviderConfig {
-  /** Stable id: "gemini", "ollama" or "custom-<n>". */
+  /** Stable id ("custom-<n>"; migrated providers keep their old id, e.g. "gemini"). The API key is stored under it. */
   id: string
   kind: ProviderKind
   label: string
-  /** Endpoint override (required for ollama / openai-compatible). */
+  /** Endpoint: OpenAI-compatible base URL, e.g. https://api.openai.com/v1. */
   baseURL?: string
-  /** HTTP proxy for this provider: http(s)://[user:pass@]host:port (OpenAI-compatible only). */
+  /** HTTP proxy for this provider: http(s)://[user:pass@]host:port. */
   proxy?: string
-  /** CA certificate to trust this endpoint's TLS chain: PEM content or a path to a .pem/.crt file (OpenAI-compatible only). */
+  /** CA certificate to trust this endpoint's TLS chain: PEM content or a path to a .pem/.crt file. */
   caCertificate?: string
-  /** Default model id for this provider. */
+  /** Default model: id of one of `models` ('' when there are none). The chat uses the active provider's default. */
   model: string
-  /** Suggested model ids shown in the UI (free text is also allowed). */
-  models: string[]
+  /** Models configured for this provider, with their capabilities. */
+  models: ModelConfig[]
   /** True when an API key is stored (encrypted) in the main process. */
   hasApiKey: boolean
-  /** Whether the provider needs an API key at all (ollama does not). */
+  /** Whether the provider needs an API key at all (local servers usually do not). */
   requiresApiKey: boolean
   enabled: boolean
 }
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+export type VideoMediaType = 'video/mp4' | 'video/webm' | 'video/quicktime'
 
 export type ChatContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; /** base64 without data: prefix */ data: string; name?: string }
+  /** Video clip; only sent to models whose capabilities include video. */
+  | { type: 'video'; mediaType: VideoMediaType; /** base64 without data: prefix */ data: string; name?: string }
   /** Context for the assistant only (e.g. current drawing options); not shown in the chat. */
   | { type: 'context'; text: string }
   /** Reference geometry summary (existing part from CATIA), sent as text. */
@@ -66,12 +99,13 @@ export interface ToolResult {
 }
 
 /**
- * Provider-native content of an assistant turn. Replayed verbatim when the next request goes to the
- * same provider kind + model family, so that provider-specific blocks (e.g. signed reasoning /
- * fallback blocks, which must be passed back unchanged) survive the round trip.
+ * Provider-native content of an assistant turn (a Chat Completions assistant message). Replayed verbatim when
+ * the next request goes to the same model, so that provider-specific extras (e.g. Gemini thought signatures on
+ * tool calls, which must be passed back unchanged) survive the round trip.
  */
 export interface ProviderRaw {
-  providerKind: ProviderKind
+  /** Provider kind that produced it; older conversations carry 'gemini' or 'ollama'. Informative only. */
+  providerKind: string
   model: string
   content: unknown
 }
@@ -95,6 +129,13 @@ export interface AssistantMessage {
    * by the renderer. Display only (never sent to the provider); absent in older conversations.
    */
   reasoningMs?: number
+  /** Model requested for this turn. Display only (never sent to the provider). */
+  requestedModel?: string
+  /**
+   * Model the server says answered (the stream's "model" field) when it is not the requested one: a
+   * server-side fallback or re-routing. Absent when they match. Display only.
+   */
+  servedModel?: string
 }
 
 export type ChatMessage = UserMessage | AssistantMessage

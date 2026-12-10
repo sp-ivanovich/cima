@@ -25,7 +25,7 @@ describe('tool nudge when the model answers without emitting the CAD model', () 
     expect(isToolNudge(base)).toBe(false)
     expect(isToolNudge(nudged)).toBe(true)
     expect(isNudgeMessage(nudged[2]!)).toBe(true)
-    const opts = { kind: 'gemini' as const, model: 'gemini-flash-latest', ai: DEFAULT_SETTINGS.ai, strict: false, tools: true, reasoning: false, streamUsage: true }
+    const opts = { model: 'gemini-flash-latest', ai: DEFAULT_SETTINGS.ai, tools: true, reasoning: false, streamUsage: true }
     expect(buildOpenAIParams({ ...opts, messages: nudged }).tool_choice).toBe('required')
     expect(buildOpenAIParams({ ...opts, messages: [...base, { role: 'user', content: [{ type: 'text', text: 'otra' }] }] }).tool_choice).toBeUndefined()
     expect(buildOpenAIParams({ ...opts, messages: nudged, forceTool: false }).tool_choice).toBeUndefined()

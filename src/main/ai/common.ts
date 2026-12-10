@@ -90,6 +90,11 @@ export function looksLikeReasoningRejection(text: string): boolean {
   return /reasoning[_ .]?effort|reasoning is not supported|unsupported.*reasoning/i.test(text)
 }
 
+/** HTTP 400 that complains about image / video input (model without vision, unsupported content part). */
+export function looksLikeMediaRejection(text: string): boolean {
+  return /image_url|video_url|image input|video input|images? (are|is) not supported|\bvision\b|multimodal|multi-modal|content part|unsupported (content|media)|invalid (image|video)/i.test(text)
+}
+
 export function looksLikeStreamOptionsRejection(text: string): boolean {
   return /stream_options|include_usage/i.test(text)
 }
@@ -124,7 +129,7 @@ export function messageForStatus(status: number | undefined, providerLabel: stri
     case 529:
       return {
         code: 'overloaded',
-        message: `${providerLabel} está sobrecargado en este momento (${status}); CIMA ya lo ha reintentado varias veces. Pulsa Reintentar en unos segundos o elige otro modelo en Ajustes (p. ej. uno «flash-lite» o «2.5-flash» en Gemini).`,
+        message: `${providerLabel} está sobrecargado en este momento (${status}); CIMA ya lo ha reintentado varias veces. Pulsa Reintentar en unos segundos o elige otro modelo en el selector del chat.`,
         retryable: true,
       }
     default:

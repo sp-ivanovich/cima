@@ -1,6 +1,7 @@
 /** Settings mirror of the main process (public view, no secrets). */
 import { create } from 'zustand'
-import type { ProviderConfig } from '@shared/ai/types'
+import type { ModelCapabilities, ModelConfig, ProviderConfig } from '@shared/ai/types'
+import { TEXT_ONLY, findModel, providerReady } from '@shared/ai/models'
 import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '@shared/settings'
 import { cima } from '../lib/bridge'
 import { errorText } from '../lib/labels'
@@ -12,9 +13,11 @@ interface SettingsState {
   load(): Promise<void>
   update(patch: SettingsPatch): Promise<AppSettings | null>
   setApiKey(providerId: string, key: string | null): Promise<boolean>
+  /** Makes a provider's model the one the chat uses (active provider + its default model). */
+  selectModel(providerId: string, modelId: string): Promise<boolean>
 }
 
-export const useSettings = create<SettingsState>((set) => ({
+export const useSettings = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   loaded: false,
   async load() {
@@ -44,12 +47,20 @@ export const useSettings = create<SettingsState>((set) => ({
       return false
     }
   },
+  async selectModel(providerId, modelId) {
+    return !!(await get().update({ activeProviderId: providerId, providers: [{ id: providerId, model: modelId }] }))
+  },
 }))
+
+export { providerReady }
 
 export function activeProvider(s: AppSettings): ProviderConfig | undefined {
   return s.providers.find((p) => p.id === s.activeProviderId) ?? s.providers.find((p) => p.enabled)
 }
 
-export function providerReady(p: ProviderConfig | undefined): boolean {
-  return !!p && p.enabled && (!p.requiresApiKey || p.hasApiKey)
+/** Model the chat uses: the active provider's default model (undefined when it has none). */
+export function activeModel(s: AppSettings): { provider?: ProviderConfig; model?: ModelConfig; capabilities: ModelCapabilities } {
+  const provider = activeProvider(s)
+  const model = findModel(provider, provider?.model)
+  return { provider, model, capabilities: model?.capabilities ?? TEXT_ONLY }
 }

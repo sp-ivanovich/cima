@@ -209,7 +209,7 @@ npm run dist
 |---|---|
 | `npm run dev` | Electron + Vite con recarga en caliente |
 | `npm run build` | compila main, preload y renderer en `out/` |
-| `npm test` | 320 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
+| `npm test` | 342 pruebas: modelo, motor geométrico, generador CATIA + simulador, proveedores de IA, documentos, lógica de la interfaz |
 | `npm run typecheck` | TypeScript estricto |
 | `npm run smoke` | abre la app compilada con Playwright, captura pantalla y falla si hay errores de consola |
 | `npm run dist` | instalador NSIS + ejecutable portable en `release/` |

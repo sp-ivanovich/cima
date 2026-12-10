@@ -15,7 +15,36 @@ import { CAD_TOOL_NAME, TOOL_NUDGE_TEXT, type ChatMessage, type ChatStreamEvent,
 import { EXAMPLE_ASSEMBLY, EXAMPLE_FLANGE } from '../src/shared/model/examples'
 import { DEFAULT_SETTINGS, type AppSettings } from '../src/shared/settings'
 
-const provider = (id: string) => DEFAULT_SETTINGS.providers.find((p) => p.id === id)!
+/** Two OpenAI-compatible providers (a remote one that needs a key and a local keyless one). */
+const PROVIDERS: ProviderConfig[] = [
+  {
+    id: 'gemini',
+    kind: 'openai-compatible',
+    label: 'Google Gemini',
+    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    model: 'gemini-flash-latest',
+    models: [
+      { id: 'gemini-flash-latest', capabilities: { text: true, images: true, video: false } },
+      { id: 'gemini-2.5-pro', capabilities: { text: true, images: true, video: false }, reasoning: true },
+    ],
+    hasApiKey: false,
+    requiresApiKey: true,
+    enabled: true,
+  },
+  {
+    id: 'ollama',
+    kind: 'openai-compatible',
+    label: 'Ollama (local)',
+    baseURL: 'http://localhost:11434/v1',
+    model: 'qwen3:32b',
+    models: [{ id: 'qwen3:32b', capabilities: { text: true, images: false, video: false } }],
+    hasApiKey: false,
+    requiresApiKey: false,
+    enabled: true,
+  },
+]
+
+const provider = (id: string) => PROVIDERS.find((p) => p.id === id)!
 
 function chunk(delta: ChatCompletionChunk.Choice.Delta, finish: ChatCompletionChunk.Choice['finish_reason'] = null, extra: Partial<ChatCompletionChunk> = {}): ChatCompletionChunk {
   return { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'gpt-5.1', choices: [{ index: 0, delta, finish_reason: finish }], ...extra }
@@ -58,7 +87,7 @@ function fakeTransports(script: (params: ChatCompletionCreateParamsStreaming) =>
 }
 
 function settingsFor(): AppSettings {
-  return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, providers: DEFAULT_SETTINGS.providers.map((p) => ({ ...p, hasApiKey: true })) }
+  return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, providers: PROVIDERS.map((p) => ({ ...p, hasApiKey: true })) }
 }
 
 async function runChat(transports: AiTransports, providerId: string, opts: { messages?: ChatMessage[]; cancelAfterMs?: number; key?: string | null } = {}) {
@@ -83,7 +112,7 @@ const doneOf = (events: ChatStreamEvent[]) => {
 // ---------------------------------------------------------------------------
 
 describe('toOpenAIMessages', () => {
-  const opts = { kind: 'gemini' as const, model: 'gpt-5.1', tools: true }
+  const opts = { model: 'gpt-5.1', tools: true }
 
   it('adds the system prompt, image data URLs before text, tool messages before the user turn', () => {
     const out = toOpenAIMessages(
@@ -111,7 +140,7 @@ describe('toOpenAIMessages', () => {
     expect(out[4]).toEqual({ role: 'user', content: 'Ahora más alto' })
   })
 
-  it('replays raw content (provider extras) only for the same kind and model', () => {
+  it('replays raw content (provider extras) only for the same model, whatever kind recorded it', () => {
     const raw = {
       role: 'assistant',
       content: null,
@@ -122,11 +151,12 @@ describe('toOpenAIMessages', () => {
       { role: 'assistant', text: '', toolCalls: [{ id: 'gem_1', name: CAD_TOOL_NAME, input: {} }], raw: { providerKind: 'gemini', model, content: raw } },
       { role: 'user', content: [], toolResults: [{ toolCallId: 'gem_1', content: 'INVALID: x', isError: true }] },
     ]
-    const same = toOpenAIMessages(history('gemini-2.5-pro'), { kind: 'gemini', model: 'gemini-2.5-pro', tools: true })
+    // Conversations saved before the migration carry providerKind 'gemini': still replayed for the same model.
+    const same = toOpenAIMessages(history('gemini-2.5-pro'), { model: 'gemini-2.5-pro', tools: true })
     expect(same[2]).toBe(raw)
     expect(same[3]).toEqual({ role: 'tool', tool_call_id: 'gem_1', content: 'INVALID: x' })
     expect(same).toHaveLength(4) // tool results only: no empty user message
-    const other = toOpenAIMessages(history('gemini-2.5-flash'), { kind: 'gemini', model: 'gemini-2.5-pro', tools: true })
+    const other = toOpenAIMessages(history('gemini-2.5-flash'), { model: 'gemini-2.5-pro', tools: true })
     expect(other[2]).toEqual({ role: 'assistant', content: null, tool_calls: [{ id: 'gem_1', type: 'function', function: { name: CAD_TOOL_NAME, arguments: '{}' } }] })
   })
 
@@ -150,7 +180,7 @@ describe('toOpenAIMessages', () => {
         { role: 'assistant', text: 'Modelo:', toolCalls: [{ id: 'c1', name: CAD_TOOL_NAME, input: { schemaVersion: 1 } }] },
         { role: 'user', content: [], toolResults: [{ toolCallId: 'c1', content: 'BUILD_ERRORS: fillet', isError: true }] },
       ],
-      { kind: 'ollama', model: 'llama', tools: false },
+      { model: 'llama', tools: false },
     )
     expect(out[1]).toEqual({ role: 'system', content: NO_TOOLS_ADDENDUM })
     expect(out[3]).toEqual({ role: 'assistant', content: 'Modelo:\n\n```json\n{"schemaVersion":1}\n```' })
@@ -162,19 +192,20 @@ describe('toOpenAIMessages', () => {
 describe('buildOpenAIParams', () => {
   const base = { messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] as ChatMessage[], ai: { ...DEFAULT_SETTINGS.ai, templates: false, audit: false }, tools: true, reasoning: true, streamUsage: true }
 
-  it('Gemini / Ollama: non-strict compat schema, no reasoning params', () => {
-    for (const kind of ['gemini', 'ollama', 'openai-compatible'] as const) {
-      const p = buildOpenAIParams({ ...base, kind, model: 'm', strict: true })
-      const fn = (p.tools![0] as { function: { strict?: boolean; parameters: unknown } }).function
-      expect(fn.strict).toBeUndefined()
-      expect(fn.parameters).toBe(cadToolSchema('compat'))
-      expect(p.reasoning_effort).toBeUndefined()
-      expect(p.parallel_tool_calls).toBeUndefined()
-    }
+  it('non-strict compat schema; reasoning_effort only when the model is configured for it', () => {
+    const p = buildOpenAIParams({ ...base, model: 'm', reasoning: false })
+    const fn = (p.tools![0] as { function: { strict?: boolean; parameters: unknown } }).function
+    expect(fn.strict).toBeUndefined()
+    expect(fn.parameters).toBe(cadToolSchema('compat'))
+    expect(p.reasoning_effort).toBeUndefined()
+    expect(p.parallel_tool_calls).toBeUndefined()
+    expect(buildOpenAIParams({ ...base, model: 'm', reasoning: true }).reasoning_effort).toBe('high')
+    expect(buildOpenAIParams({ ...base, model: 'm', reasoning: true, ai: { ...base.ai, effort: 'low' } }).reasoning_effort).toBe('low')
   })
 
-  it('client config: placeholder key for keyless servers and default Ollama URL', () => {
-    expect(clientConfig({ ...provider('ollama'), baseURL: undefined }, null)).toEqual({ apiKey: 'not-needed', baseURL: 'http://localhost:11434/v1' })
+  it('client config: placeholder key for keyless servers, base URL as configured', () => {
+    expect(clientConfig({ ...provider('ollama'), baseURL: undefined }, null)).toEqual({ apiKey: 'not-needed', baseURL: undefined })
+    expect(clientConfig(provider('ollama'), null)).toEqual({ apiKey: 'not-needed', baseURL: 'http://localhost:11434/v1' })
     expect(clientConfig(provider('gemini'), 'g-key')).toEqual({ apiKey: 'g-key', baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/' })
   })
 })
@@ -219,8 +250,11 @@ describe('OpenAI-compatible streaming chat', () => {
     expect(done.message.text).toBe('Diseño la brida.')
     expect(done.message.toolCalls).toEqual([{ id: 'call_1', name: CAD_TOOL_NAME, input: EXAMPLE_FLANGE }])
     expect(done.usage).toEqual({ inputTokens: 9000, outputTokens: 800, cacheReadTokens: 8000 })
-    expect(done.message.raw).toMatchObject({ providerKind: 'gemini', model: 'gemini-flash-latest', content: { role: 'assistant', tool_calls: [{ id: 'call_1', function: { arguments: args } }] } })
+    expect(done.message.raw).toMatchObject({ providerKind: 'openai-compatible', model: 'gemini-flash-latest', content: { role: 'assistant', tool_calls: [{ id: 'call_1', function: { arguments: args } }] } })
     expect(calls[0]!.model).toBe('gemini-flash-latest')
+    // The chunks say "gpt-5.1": the server answered with another model.
+    expect(done.message.requestedModel).toBe('gemini-flash-latest')
+    expect(done.message.servedModel).toBe('gpt-5.1')
   })
 
   it('handles Gemini-style tool calls (no index, finish "stop", extras kept for replay) and reasoning deltas', async () => {
@@ -245,7 +279,7 @@ describe('OpenAI-compatible streaming chat', () => {
     const calls: ChatCompletionCreateParamsStreaming[] = []
     const events = await runChat(fakeTransports(() => ({ chunks }), calls, configs), 'ollama', { key: null })
     expect(configs[0]).toEqual({ apiKey: 'not-needed', baseURL: 'http://localhost:11434/v1' })
-    expect(calls[0]!.stream_options).toEqual({ include_usage: true })
+    expect(calls[0]!.stream_options).toBeUndefined()
     const done = doneOf(events)
     expect(done.stopReason).toBe('tool_use')
     expect(done.message.text).toBe('Te propongo esta brida.')
@@ -316,7 +350,6 @@ describe('OpenAI-compatible streaming chat', () => {
     expect(raw.tool_calls).toBeUndefined()
     expect(raw.content).toContain('```json')
     const replay = toOpenAIMessages([...messages, done.message, { role: 'user', content: [{ type: 'text', text: 'más alta' }], toolResults: [{ toolCallId: done.message.toolCalls![0]!.id, content: 'OK', isError: false }] }], {
-      kind: 'gemini',
       model: 'other-model',
       tools: true,
     })
@@ -331,7 +364,7 @@ describe('OpenAI-compatible streaming chat', () => {
 
     const conn = await runChat(fakeTransports(() => ({ chunks: [], throwFirst: APIError.generate(undefined, undefined, 'Connection error.', undefined) }), []), 'ollama', { key: null })
     expect((terminal(conn)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error).toMatchObject({ code: 'network', retryable: true })
-    expect((terminal(conn)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error.message).toMatch(/Ollama/)
+    expect((terminal(conn)[0] as Extract<ChatStreamEvent, { type: 'error' }>).error.message).toMatch(/servidor local/)
 
     const filtered = doneOf(await runChat(fakeTransports(() => ({ chunks: [chunk({ content: 'x' }, 'content_filter')] }), []), 'gemini'))
     expect(filtered.stopReason).toBe('refusal')

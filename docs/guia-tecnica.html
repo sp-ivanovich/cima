@@ -145,7 +145,7 @@ cuando quieras cambiar algo. Pensada para alguien que programa pero no conoce El
 <!-- ===================================================================== -->
 <h2 id="que-es">1. Qué es CIMA</h2>
 <p>CIMA es una aplicación de escritorio para Windows. El usuario describe una pieza o un ensamblaje en el
-chat; una IA (Gemini, un modelo local con Ollama o cualquier servidor compatible con OpenAI) devuelve un
+chat; una IA (cualquier servidor compatible con la API de OpenAI: OpenAI, una pasarela corporativa o un servidor local) devuelve un
 <strong>modelo paramétrico en JSON</strong>; CIMA lo valida, lo construye en 3D con un motor geométrico real
 (OpenCascade) y lo puede <strong>enviar a CATIA V5 o 3DEXPERIENCE</strong>, donde se reconstruye como un árbol de
 operaciones nativo (bocetos, Pad, Pocket, taladros, redondeos…) con parámetros de usuario y fórmulas.</p>
@@ -188,7 +188,7 @@ solo a través de un puente tipado, <code>window.cima</code>.</p>
   <div class="arrow span3">▼ fuera de la aplicación ▼</div>
   <div class="box ext">
     <h4>Proveedor de IA</h4>
-    <p>Gemini (endpoint OpenAI), Ollama local o servidor compatible con OpenAI. Siempre vía API de <em>Chat Completions</em>.</p>
+    <p>Solo proveedores compatibles con OpenAI (OpenAI, pasarelas, endpoint OpenAI de Gemini, Ollama, LM Studio…), siempre vía API de <em>Chat Completions</em>. Cada modelo se configura con sus entradas: texto, imágenes y vídeo.</p>
   </div>
   <div class="box ext">
     <h4>cscript.exe + VBScript</h4>
@@ -413,7 +413,8 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>model/examples.ts</td><td>Modelos de referencia (brida, escuadra, eje, caja, ensamblaje): modo demo, pruebas y ejemplos del prompt.</td></tr>
 <tr><td>templates/types.ts · catalog.ts · index.ts</td><td>Plantillas paramétricas probadas (9). <code>catalog.ts</code> define cada una; <code>index.ts</code> las instancia con valores y genera el resumen que ve la IA.</td></tr>
 <tr><td>audit/requirements.ts</td><td>Extrae del texto del usuario requisitos comprobables: medidas "120x80x40", "6 taladros", "Ø35", "espesor 10".</td></tr>
-<tr><td>ai/types.ts</td><td>Tipos del chat comunes a renderer y main: proveedores (<code>gemini</code>, <code>ollama</code>, <code>openai-compatible</code>), mensajes, partes (texto, imagen, documento), eventos de streaming.</td></tr>
+<tr><td>ai/types.ts</td><td>Tipos del chat comunes a renderer y main: proveedor (único tipo <code>openai-compatible</code>), modelos con capacidades (<code>ModelConfig</code>: texto, imágenes, vídeo, razonamiento, notas), mensajes, partes (texto, imagen, vídeo, documento), eventos de streaming y modelo que respondió (<code>servedModel</code>).</td></tr>
+<tr><td>ai/models.ts</td><td>Modelos de cada proveedor: normalización (migración y parches), capacidades de un modelo, qué entradas necesita un mensaje y cuáles faltan, modelos compatibles para ofrecer el cambio y comparación del modelo pedido con el que responde (alias y versiones fechadas cuentan como el mismo).</td></tr>
 <tr><td>ai/documents.ts</td><td>Documentos de requisitos: extensiones admitidas, límite de tamaño, normalización y recorte del texto, bloque <code>&lt;documento_requisitos&gt;</code>.</td></tr>
 <tr><td>catia/types.ts</td><td>Contratos del conector CATIA: opciones de envío, eventos del script, resultado de un trabajo, estado, inspección e importación.</td></tr>
 <tr><td>catia/roundtrip.ts</td><td>Ida y vuelta con CATIA: trocear/recomponer el JSON, interpretar valores de CATIA ("25mm"), aplicar valores cambiados y <code>structureKey()</code>.</td></tr>
@@ -424,7 +425,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>reference.ts</td><td>Tipos del resumen de la geometría de referencia y el bloque de texto <code>&lt;geometria_referencia&gt;</code> que recibe la IA.</td></tr>
 <tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
 <tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
-<tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor).</td></tr>
+<tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor); <code>migrateSettings</code> convierte los ajustes antiguos (proveedores Gemini/Ollama, listas de nombres de modelo) y <code>applySettingsPatch</code> valida cada cambio. Una instalación nueva empieza sin proveedores.</td></tr>
 <tr><td>project.ts</td><td>Formato del fichero de proyecto <code>.cima</code> (modelo, versiones, conversación, plano, etapas y estudio FEM).</td></tr>
 <tr><td>fem/types.ts · materials.ts</td><td>Contrato del cálculo FEM (estudio guardado con el proyecto: material, fijaciones, cargas, malla; caras por id + firma geométrica; entrada y resultado del solver) y biblioteca de materiales (E, ν, límite elástico, densidad) con la elección según el texto «material» de la pieza.</td></tr>
 <tr><td>fem/geometry.ts · voxel.ts</td><td>Caras B-rep de la malla (rangos de triángulos, firma centroide/normal/área y reencontrar una cara tras un cambio del modelo); malla de vóxeles: rayos por paridad con triángulos agrupados por columna, pared más fina estimada y tamaño de elemento por eje alineado con las caras planas principales.</td></tr>
@@ -445,15 +446,15 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><th>Fichero</th><th>Qué hace</th></tr>
 <tr><td>index.ts</td><td>Punto de entrada: crea la ventana, registra el protocolo <code>app://</code> con su CSP, inicia logs, ajustes, IA y CATIA, y registra el IPC.</td></tr>
 <tr><td>ipc.ts</td><td>Conecta cada método de <code>window.cima</code> con su implementación (<code>ipcMain.handle</code>).</td></tr>
-<tr><td>settings.ts</td><td>Guarda ajustes en <code>settings.json</code> y las claves API cifradas con <code>safeStorage</code> en <code>keys.json</code>. Las claves nunca salen de este proceso.</td></tr>
+<tr><td>settings.ts</td><td>Guarda ajustes en <code>settings.json</code> y las claves API cifradas con <code>safeStorage</code> en <code>keys.json</code> (por id de proveedor, que la migración conserva). Al migrar un formato antiguo deja una copia en <code>settings.before-models.json</code>. Las claves nunca salen de este proceso.</td></tr>
 <tr><td>files.ts</td><td>Diálogos de abrir/guardar proyectos <code>.cima</code> y exportaciones.</td></tr>
 <tr><td>documents.ts</td><td>Extrae el texto de documentos adjuntos (txt con detección de codificación, .docx, PDF).</td></tr>
 <tr><td>logs.ts</td><td>Log diario en <code>%APPDATA%\CIMA\logs</code> (14 días). Nunca lanza errores.</td></tr>
 <tr><td>start-models.ts</td><td>Descubre los modelos de inicio de CATIA del programa a partir de MODLOCAL / DLNames (sin alternativa por defecto).</td></tr>
-<tr><td>ai/index.ts</td><td>Servicio de IA: arranca/cancela peticiones, reenvía eventos al renderer y prueba la conexión de un proveedor.</td></tr>
-<tr><td>ai/openai.ts</td><td>Adaptador Chat Completions: convierte la conversación, define las herramientas, gestiona streaming, reintentos (503), el plan B sin herramientas y traduce errores a mensajes claros.</td></tr>
+<tr><td>ai/index.ts</td><td>Servicio de IA: arranca/cancela peticiones, reenvía eventos al renderer, registra cuando responde otro modelo, prueba la conexión de un proveedor, prueba un modelo (texto o imagen de prueba) y lista los modelos del servidor.</td></tr>
+<tr><td>ai/openai.ts</td><td>Adaptador Chat Completions: convierte la conversación según las capacidades del modelo (imágenes como <code>image_url</code>, vídeo como <code>video_url</code>; lo que el modelo no admite se sustituye por una nota), define las herramientas, gestiona streaming, reintentos (503), el plan B sin herramientas, compara el <code>model</code> del stream con el pedido y traduce errores a mensajes claros.</td></tr>
 <tr><td>ai/prompt.ts</td><td>Prompt de sistema: reglas de modelado, cómo usar cada operación y selector, chapa, documentos, plantillas, auditoría y ejemplos.</td></tr>
-<tr><td>ai/schema.ts</td><td>JSON Schema de las herramientas derivado del esquema zod, simplificado para que lo acepten Gemini y servidores locales.</td></tr>
+<tr><td>ai/schema.ts</td><td>JSON Schema de las herramientas derivado del esquema zod, simplificado para que lo acepte cualquier servidor compatible con OpenAI.</td></tr>
 <tr><td>ai/extract.ts</td><td>Rescata un modelo JSON escrito como texto y lo convierte en llamada a herramienta.</td></tr>
 <tr><td>ai/common.ts</td><td>Utilidades comunes de los adaptadores (contexto de petición, memoria de peculiaridades del proveedor, errores).</td></tr>
 <tr><td>ai/proxy.ts</td><td>Proxy HTTP y certificado CA propios para las peticiones a la IA (undici).</td></tr>
@@ -478,7 +479,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>index.html · src/main.tsx</td><td>Página y arranque de React; reenvía al log del proceso principal cualquier error de la interfaz.</td></tr>
 <tr><td>src/App.tsx</td><td>Composición de la pantalla: barra superior, chat, visor, panel derecho, barra de estado, diálogos, ayudas emergentes y divisores de columnas.</td></tr>
 <tr><td>store/model.ts</td><td>Estado del modelo: modelo actual, overrides, historial de versiones, resultado de construcción, selección y proyecto.</td></tr>
-<tr><td>store/chat.ts</td><td>Conversación y <strong>bucle del agente</strong>: enviar, recibir streaming, aplicar modelos, reparar automáticamente, avisos.</td></tr>
+<tr><td>store/chat.ts</td><td>Conversación y <strong>bucle del agente</strong>: enviar (bloquea imágenes o vídeo que el modelo elegido no admite), recibir streaming, aplicar modelos, reparar automáticamente, avisos.</td></tr>
 <tr><td>store/catia.ts</td><td>Estado de CATIA, modelos de inicio, trabajos de envío con su registro, importación y actualización en CATIA.</td></tr>
 <tr><td>store/drawing.ts</td><td>Opciones del plano (se guardan con el proyecto), hoja compuesta actual y acciones «Crear plano» y «Anotaciones 3D» en CATIA.</td></tr>
 <tr><td>components/DrawingTab.tsx</td><td>Pestaña Plano: vista previa, ampliación con zoom, PDF/SVG, opciones sencillas, cajetín y notas, y botones de CATIA.</td></tr>
@@ -486,7 +487,8 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>store/reference.ts</td><td>Geometría de referencia cargada (de CATIA o de un STEP): nombre, resumen, malla y visibilidad.</td></tr>
 <tr><td>store/settings.ts · store/ui.ts</td><td>Copia de los ajustes (sin secretos) y estado de interfaz (pestaña activa, anchos, avisos, diálogos).</td></tr>
 <tr><td>components/TopBar.tsx</td><td>Barra superior: proyecto, nuevo/abrir/guardar, plantillas, exportar, logo, ayuda y ajustes.</td></tr>
-<tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento y tiempo de razonamiento de cada respuesta, pantalla de bienvenida y caja de texto con adjuntos (clip para documentos, icono de imagen para imágenes; arrastrar y pegar admiten ambos).</td></tr>
+<tr><td>components/ChatPanel.tsx</td><td>Columna del asistente: mensajes, tarjetas de versión, razonamiento y tiempo de razonamiento de cada respuesta, aviso «Respondió X en lugar de Y», pantalla de bienvenida y caja de texto con adjuntos (clip para documentos, imagen y vídeo; sin límite de número, en una tira con desplazamiento horizontal; los adjuntos que el modelo no admite se marcan y bloquean el envío con la opción de cambiar de modelo).</td></tr>
+<tr><td>components/models/*</td><td><code>ModelsPanel</code> (Ajustes › Modelos de IA: proveedores, conexión, tabla de modelos con insignias Texto · Imágenes · Vídeo, añadir, editar, duplicar, quitar, probar), <code>ModelPicker</code> (selector de modelo del chat con las capacidades) y <code>Capabilities</code> (insignias). <code>HScroll.tsx</code>: tira horizontal con rueda, flechas y teclado.</td></tr>
 <tr><td>components/CimaLogo.tsx</td><td>Logo de CIMA: el logo plano pasa al logo 3D al pasar el ratón (inclinación, fundido, brillo; solo fundido con movimiento reducido).</td></tr>
 <tr><td>components/Viewport.tsx</td><td>Contenedor del visor: barra de vistas, rejilla, ejes, fondo claro/oscuro, cubo de orientación, medidas.</td></tr>
 <tr><td>components/RightPanel.tsx</td><td>Pestañas del panel derecho.</td></tr>
@@ -494,7 +496,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>components/TreeTab.tsx · ColorSwatch.tsx</td><td>Árbol de piezas/instancias/operaciones con estado de cada una, auditoría y selector de color.</td></tr>
 <tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: conexión (sesión y qué es el documento activo), enviar (modelo CIMA nuevo o cambios en una pieza existente, con modelo de inicio y opciones), traer desde CATIA (importar modelo CIMA, traer pieza como STEP) y registro.</td></tr>
 <tr><td>components/JsonTab.tsx</td><td>Editor del JSON del modelo con validar y aplicar.</td></tr>
-<tr><td>components/SettingsModal.tsx</td><td>Ajustes: proveedores (URL, modelos, clave, proxy, CA), opciones de IA, CATIA y visor.</td></tr>
+<tr><td>components/SettingsModal.tsx</td><td>Ajustes: Modelos de IA (<code>models/ModelsPanel</code>), opciones de IA, visor y Ajustín.</td></tr>
 <tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
 <tr><td>components/Audit.tsx · Markdown.tsx · Modal.tsx · Section.tsx · StatusBar.tsx · Icon.tsx · TooltipLayer.tsx</td><td>Piezas reutilizables: lista de auditoría, texto con formato, diálogos y avisos, secciones plegables, barra de estado, iconos SVG y capa de ayudas emergentes (siempre dentro de la ventana).</td></tr>
 <tr><td>viewer/Viewer.ts · viewer/clip.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, vista de corte (alámbrico a un lado de una línea vertical arrastrable, sólido al otro; planos de recorte recalculados con la cámara), capa FEM (pieza sola, elección de caras B-rep con resaltado, caras de fijaciones y cargas, flechas, mapas de color con textura 1D y deformada), render bajo demanda.</td></tr>
@@ -521,6 +523,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>audit.test.ts</td><td>Detección de requisitos y hallazgos de la auditoría.</td></tr>
 <tr><td>validate-normalize.test.ts</td><td>Que se aceptan modelos envueltos o con campos ausentes.</td></tr>
 <tr><td>ai-schema.test.ts · ai-openai.test.ts</td><td>Esquema de herramientas, conversión de mensajes, errores y reintentos del proveedor.</td></tr>
+<tr><td>ai-models.test.ts · settings-store.test.ts · chat-media.test.ts</td><td>Migración de los ajustes antiguos (claves conservadas, copia del fichero), parches de ajustes, capacidades por modelo (partes <code>image_url</code>/<code>video_url</code> o nota), bloqueo de adjuntos no admitidos en el chat, aviso de modelo distinto y pruebas de modelo.</td></tr>
 <tr><td>renderer.test.ts · renderer-nudge.test.ts</td><td>Lógica del bucle del agente y empujones cuando la IA no usa la herramienta.</td></tr>
 <tr><td>catia-generator.test.ts</td><td>Contenido de los scripts generados.</td></tr>
 <tr><td>catia-mock-run.test.ts + fixtures/mock-catia.js</td><td>Ejecuta de verdad los scripts con <code>cscript</code> contra un <strong>CATIA simulado</strong> en JScript: detecta errores de VBScript, argumentos mal pasados, ejes no ortonormales… Incluye la ida y vuelta y la reconstrucción en el documento.</td></tr>
@@ -567,7 +570,7 @@ TypeScript avisa si falta alguno.</p>
 <h2 id="disco">7. Qué guarda la aplicación en disco</h2>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Dónde</th><th>Qué</th></tr>
-<tr><td>%APPDATA%\CIMA\settings.json</td><td>Ajustes (proveedores, opciones de IA, CATIA, visor). Sin claves.</td></tr>
+<tr><td>%APPDATA%\CIMA\settings.json</td><td>Ajustes (proveedores y sus modelos con capacidades, opciones de IA, CATIA, visor). Sin claves. <code>settings.before-models.json</code>: copia del formato anterior al migrar.</td></tr>
 <tr><td>%APPDATA%\CIMA\keys.json</td><td>Claves API cifradas con el almacén de Windows del usuario (<code>safeStorage</code>).</td></tr>
 <tr><td>%APPDATA%\CIMA\logs\cima-AAAA-MM-DD.log</td><td>Todo lo que falla: IA, construcción, CATIA, errores de la interfaz. Se conservan 14 días.</td></tr>
 <tr><td>%TEMP%\cima\</td><td>Últimos scripts ejecutados contra CATIA (<code>cima-push-*.vbs</code>, <code>cima-status.vbs</code>…). Útiles para depurar.</td></tr>

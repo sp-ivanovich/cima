@@ -59,7 +59,6 @@ describe('requirement documents reach the AI as text', () => {
   it('documents are sent before the user text, in a <documento_requisitos> block', () => {
     const doc = { type: 'document' as const, name: 'req.pdf', format: 'pdf' as const, text: 'REQ-10: espesor 2 mm', chars: 20, pages: 1 }
     const out = toOpenAIMessages([{ role: 'user', content: [doc, { type: 'text', text: 'Hazme una escuadra' }] }], {
-      kind: 'gemini',
       model: 'gemini-flash-latest',
       tools: true,
     })

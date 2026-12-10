@@ -1,6 +1,13 @@
 /**
- * OpenAI-compatible provider (Chat Completions streaming): OpenAI, Gemini (OpenAI endpoint), Ollama and custom
- * OpenAI-compatible servers.
+ * OpenAI-compatible provider (Chat Completions streaming): the only provider kind. Works with OpenAI, corporate
+ * gateways and any server exposing the Chat Completions API (Gemini's OpenAI endpoint, Ollama, LM Studio, vLLM...).
+ *
+ * Media parts follow the model's configured capabilities (never guessed): images go as `image_url` parts and video
+ * as `video_url` parts ({ type: 'video_url', video_url: { url: 'data:video/mp4;base64,...' } }). The OpenAI SDK
+ * types have no video part (text, image_url, input_audio and file only); `video_url` is the de-facto extension of
+ * OpenAI-compatible servers for video input (vLLM, Qwen-VL / DashScope, OpenRouter) and the SDK sends the messages
+ * array as JSON unchanged, so it is added with a local type. A model without the capability gets a short text note
+ * instead of the media (e.g. images from earlier turns after switching to a text-only model).
  */
 import OpenAI, {
   APIConnectionError,
@@ -32,18 +39,19 @@ import {
   CAD_TOOL_NAME,
   type AssistantMessage,
   type ChatMessage,
+  type ModelCapabilities,
   type ProviderConfig,
-  type ProviderKind,
   type StopReason,
   type TokenUsage,
   type ToolCall,
 } from '../../shared/ai/types'
+import { TEXT_ONLY, findModel, sameModel } from '../../shared/ai/models'
 import type { AiSettings } from '../../shared/settings'
 import {
   errorText,
   looksLikeNoToolsSupport,
   looksLikeReasoningRejection,
-  looksLikeSchemaRejection,
+  looksLikeMediaRejection,
   looksLikeStreamOptionsRejection,
   messageForStatus,
   randomId,
@@ -62,9 +70,17 @@ import { buildNetworkDispatcher } from './proxy'
 import { documentPrompt } from '@shared/ai/documents'
 import { DRAWING_TOOL_DESCRIPTION, DRAWING_TOOL_NAME, DRAWING_TOOL_SCHEMA } from '@shared/drawing/tool'
 
-
-export const DEFAULT_OLLAMA_URL = 'http://localhost:11434/v1'
 const OPENAI_ID_MAX = 40
+
+/** Video input part of OpenAI-compatible servers (not in the OpenAI SDK types; see the file header). */
+export interface ChatCompletionContentPartVideo {
+  type: 'video_url'
+  video_url: { url: string }
+}
+
+/** Text sent instead of a media part the model does not accept. */
+export const IMAGE_OMITTED_NOTE = '[An image attached here was not sent: the selected model does not accept images.]'
+export const VIDEO_OMITTED_NOTE = '[A video attached here was not sent: the selected model does not accept video.]'
 
 // ---------------------------------------------------------------------------
 // Transport (injectable for tests)
@@ -73,6 +89,8 @@ const OPENAI_ID_MAX = 40
 export interface OpenAITransport {
   stream(params: ChatCompletionCreateParamsStreaming, options: { signal: AbortSignal }): Promise<AsyncIterable<ChatCompletionChunk>>
   create(params: ChatCompletionCreateParamsNonStreaming, options: { timeout: number; signal?: AbortSignal }): Promise<ChatCompletion>
+  /** Model ids offered by the server (GET /models). */
+  listModels?(options: { timeout: number }): Promise<string[]>
 }
 
 export type OpenAITransportFactory = (config: { apiKey: string; baseURL?: string; proxy?: string; caCertificate?: string }) => OpenAITransport
@@ -91,35 +109,30 @@ export const sdkOpenAITransport: OpenAITransportFactory = ({ apiKey, baseURL, pr
   return {
     stream: (params, options) => client.chat.completions.create(params, options),
     create: (params, options) => client.chat.completions.create(params, { ...options, maxRetries: 0 }),
+    async listModels(options) {
+      const ids: string[] = []
+      for await (const m of client.models.list({ timeout: options.timeout, maxRetries: 0 })) {
+        if (typeof m.id === 'string') ids.push(m.id)
+        if (ids.length >= 1000) break
+      }
+      return ids
+    },
   }
 }
 
-/** Resolves endpoint, key, proxy and CA for a provider (Ollama / keyless custom servers get a placeholder key). */
+/** Resolves endpoint, key, proxy and CA for a provider (keyless local servers get a placeholder key). */
 export function clientConfig(provider: ProviderConfig, apiKey: string | null): {
   apiKey: string
   baseURL?: string
   proxy?: string
   caCertificate?: string
 } {
-  const baseURL = provider.baseURL?.trim() || (provider.kind === 'ollama' ? DEFAULT_OLLAMA_URL : undefined)
   return {
     apiKey: apiKey && apiKey.length > 0 ? apiKey : 'not-needed',
-    baseURL,
+    baseURL: provider.baseURL?.trim() || undefined,
     proxy: provider.proxy?.trim() || undefined,
     caCertificate: provider.caCertificate?.trim() || undefined,
   }
-}
-
-// ---------------------------------------------------------------------------
-// Capabilities
-// ---------------------------------------------------------------------------
-
-/** OpenAI reasoning models (o-series, gpt-5 family) accept `reasoning_effort`. */
-export function supportsReasoningEffort(kind: ProviderKind, model: string): boolean {
-  // Official OpenAI reasoning models are no longer a provider kind; OpenAI-compatible servers vary.
-  void kind
-  void model
-  return false
 }
 
 export function mapReasoningEffort(effort: AiSettings['effort']): 'low' | 'medium' | 'high' {
@@ -130,18 +143,8 @@ export function mapReasoningEffort(effort: AiSettings['effort']): 'low' | 'mediu
 // Request building
 // ---------------------------------------------------------------------------
 
-export function buildOpenAITool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
-  if ((kind as string) === 'openai') {
-    return {
-      type: 'function',
-      function: {
-        name: CAD_TOOL_NAME,
-        description: CAD_TOOL_DESCRIPTION,
-        parameters: cadToolSchema(strict ? 'openai-strict' : 'openai'),
-        ...(strict ? { strict: true } : {}),
-      },
-    }
-  }
+/** emit_cad_model with the inlined, non-strict schema every OpenAI-compatible server accepts. */
+export function buildOpenAITool(): ChatCompletionFunctionTool {
   return { type: 'function', function: { name: CAD_TOOL_NAME, description: CAD_TOOL_DESCRIPTION, parameters: cadToolSchema('compat') } }
 }
 
@@ -156,15 +159,13 @@ export function buildOpenAIDrawingTool(): ChatCompletionFunctionTool {
   }
 }
 
-export function buildOpenAITemplateTool(kind: ProviderKind, strict: boolean): ChatCompletionFunctionTool {
-  void strict
-  const variant = 'compat' as const
+export function buildOpenAITemplateTool(): ChatCompletionFunctionTool {
   return {
     type: 'function',
     function: {
       name: TEMPLATE_TOOL_NAME,
       description: TEMPLATE_TOOL_DESCRIPTION,
-      parameters: templateToolSchema(variant),
+      parameters: templateToolSchema('compat'),
     },
   }
 }
@@ -183,12 +184,16 @@ function argumentsString(input: unknown): string {
 }
 
 export interface OpenAIMessageOptions {
-  kind: ProviderKind
   model: string
   /** false when the model cannot use tools: tool calls/results are rendered as text. */
   tools: boolean
   /** Template / audit options (default: both off = original prompt). */
   ai?: { templates?: boolean; audit?: boolean }
+  /**
+   * Inputs the model accepts (from its configuration). Images / video it does not accept are replaced by a text
+   * note. Omitted = everything is sent (tests and callers that already checked).
+   */
+  capabilities?: ModelCapabilities
 }
 
 /** Converts provider-neutral messages into Chat Completions messages (system prompt included). */
@@ -217,7 +222,8 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
         continue
       }
       const raw = m.raw
-      if (raw && raw.providerKind === o.kind && raw.model === o.model && raw.content && typeof raw.content === 'object') {
+      // Every provider speaks Chat Completions: the raw message of the same model is replayed as is.
+      if (raw && raw.model === o.model && raw.content && typeof raw.content === 'object') {
         const replay = raw.content as ChatCompletionAssistantMessageParam
         out.push(replay)
         pending = (replay.tool_calls ?? []).map((t) => t.id)
@@ -261,8 +267,16 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
     if (pending.length > 0) flushMissing(answered)
     pending = []
     const parts: ChatCompletionContentPart[] = []
+    const caps = o.capabilities
     for (const p of m.content) {
-      if (p.type === 'image') parts.push({ type: 'image_url', image_url: { url: dataUrl(p.mediaType, p.data) } })
+      if (p.type === 'image') {
+        if (!caps || caps.images) parts.push({ type: 'image_url', image_url: { url: dataUrl(p.mediaType, p.data) } })
+        else parts.push({ type: 'text', text: IMAGE_OMITTED_NOTE })
+      } else if (p.type === 'video') {
+        const video: ChatCompletionContentPartVideo = { type: 'video_url', video_url: { url: dataUrl(p.mediaType, p.data) } }
+        if (!caps || caps.video) parts.push(video as unknown as ChatCompletionContentPart)
+        else parts.push({ type: 'text', text: VIDEO_OMITTED_NOTE })
+      }
     }
     for (const t of orphanTexts) parts.push({ type: 'text', text: t })
     for (const p of m.content) {
@@ -286,14 +300,15 @@ export function toOpenAIMessages(messages: ReadonlyArray<ChatMessage>, o: OpenAI
 }
 
 export interface OpenAIRequestOptions {
-  kind: ProviderKind
   model: string
   messages: ChatMessage[]
   ai: AiSettings
-  strict: boolean
   tools: boolean
+  /** Send reasoning_effort (the model is configured for it and the server has not rejected it). */
   reasoning: boolean
   streamUsage: boolean
+  /** Inputs the model accepts (see OpenAIMessageOptions.capabilities). */
+  capabilities?: ModelCapabilities
   /** Force tool_choice "required" (default: only when the last user message is the tool nudge). */
   forceTool?: boolean
 }
@@ -308,18 +323,18 @@ export function isToolNudge(messages: ChatMessage[]): boolean {
 export function buildOpenAIParams(o: OpenAIRequestOptions): ChatCompletionCreateParamsStreaming {
   const params: ChatCompletionCreateParamsStreaming = {
     model: o.model,
-    messages: toOpenAIMessages(o.messages, { kind: o.kind, model: o.model, tools: o.tools, ai: o.ai }),
+    messages: toOpenAIMessages(o.messages, { model: o.model, tools: o.tools, ai: o.ai, capabilities: o.capabilities }),
     stream: true,
   }
   if (o.streamUsage) params.stream_options = { include_usage: true }
   if (o.tools) {
     params.tools = o.ai.templates
-      ? [buildOpenAITool(o.kind, o.strict), buildOpenAITemplateTool(o.kind, o.strict), buildOpenAIDrawingTool()]
-      : [buildOpenAITool(o.kind, o.strict), buildOpenAIDrawingTool()]
+      ? [buildOpenAITool(), buildOpenAITemplateTool(), buildOpenAIDrawingTool()]
+      : [buildOpenAITool(), buildOpenAIDrawingTool()]
     // After a text-only design answer the renderer nudges the model; force the tool on that turn.
     if (o.forceTool ?? isToolNudge(o.messages)) params.tool_choice = 'required'
   }
-  if (o.reasoning && supportsReasoningEffort(o.kind, o.model)) params.reasoning_effort = mapReasoningEffort(o.ai.effort)
+  if (o.reasoning) params.reasoning_effort = mapReasoningEffort(o.ai.effort)
   return params
 }
 
@@ -404,8 +419,13 @@ export class OpenAIStreamMapper {
     }
   }
 
+  /** Model reported by the server when it is not the requested one (fallback / re-routing), else undefined. */
+  servedInstead(requestModel: string): string | undefined {
+    return this.model && !sameModel(requestModel, this.model) ? this.model : undefined
+  }
+
   /** Builds the final assistant message (with the text-JSON fallback applied). */
-  finish(kind: ProviderKind, requestModel: string): { message: AssistantMessage; stopReason: StopReason; truncatedToolCall: boolean } {
+  finish(requestModel: string): { message: AssistantMessage; stopReason: StopReason; truncatedToolCall: boolean } {
     const calls = this.calls.map((c) => ({ ...c, id: c.id || randomId('call') }))
     let text = this.text
     const toolCalls: ToolCall[] = calls.map((c) => ({ id: c.id, name: c.name || CAD_TOOL_NAME, input: parseArgs(c.args) }))
@@ -421,7 +441,9 @@ export class OpenAIStreamMapper {
         synthetic = true
       }
     }
-    const message: AssistantMessage = { role: 'assistant', text }
+    const message: AssistantMessage = { role: 'assistant', text, requestedModel: requestModel }
+    const served = this.servedInstead(requestModel)
+    if (served) message.servedModel = served
     if (this.showThinking && this.reasoning) message.thinking = this.reasoning
     if (toolCalls.length > 0) message.toolCalls = toolCalls
     // A model written as text (synthetic tool call) is replayed as that same text, never as a function call:
@@ -433,7 +455,7 @@ export class OpenAIStreamMapper {
         (c) => ({ ...c.extra, id: c.id, type: 'function', function: { name: c.name || CAD_TOOL_NAME, arguments: c.args } }) as ChatCompletionMessageFunctionToolCall,
       )
     }
-    message.raw = { providerKind: kind, model: requestModel, content: rawMsg }
+    message.raw = { providerKind: 'openai-compatible', model: requestModel, content: rawMsg }
 
     let stopReason: StopReason
     switch (this.finishReason) {
@@ -473,7 +495,16 @@ export function parseArgs(args: string): unknown {
 // Errors
 // ---------------------------------------------------------------------------
 
-export function mapOpenAIError(err: unknown, label: string, kind?: ProviderKind): ChatError {
+/** True for endpoints on this machine (local model servers). */
+export function isLocalEndpoint(baseURL: string | undefined): boolean {
+  try {
+    return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/i.test(new URL(baseURL ?? '').hostname)
+  } catch {
+    return false
+  }
+}
+
+export function mapOpenAIError(err: unknown, label: string, baseURL?: string): ChatError {
   const detail = err instanceof APIError ? apiDetail(err) : errorText(err)
   if (err instanceof AuthenticationError) return messageForStatus(401, label, detail)
   if (err instanceof PermissionDeniedError) return messageForStatus(403, label, detail)
@@ -485,7 +516,9 @@ export function mapOpenAIError(err: unknown, label: string, kind?: ProviderKind)
     return { code: 'timeout', message: `${label} tardó demasiado en responder. Inténtalo de nuevo.`, retryable: true }
   }
   if (err instanceof APIConnectionError) {
-    const hint = kind === 'ollama' ? ' ¿Está Ollama en ejecución (ollama serve) y la URL base es correcta?' : ' Comprueba tu conexión y la URL base.'
+    const hint = isLocalEndpoint(baseURL)
+      ? ' ¿Está el servidor local en ejecución y la URL base es correcta?'
+      : ' Comprueba tu conexión, la URL base y, si lo usas, el proxy.'
     return { code: 'network', message: `No se pudo conectar con ${label}.${hint}`, retryable: true }
   }
   if (err instanceof InternalServerError) return messageForStatus(err.status, label, detail)
@@ -510,14 +543,16 @@ function apiDetail(err: APIError): string {
 
 export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITransportFactory = sdkOpenAITransport): Promise<void> {
   const { provider, model, settings, quirks, emit, signal } = ctx
-  const kind = provider.kind
   const transport = factory(clientConfig(provider, ctx.apiKey))
+  // Capabilities and options come from the model's configuration (an unknown model is text only).
+  const config = findModel(provider, model)
+  const capabilities = config?.capabilities ?? TEXT_ONLY
+  const hasMedia = ctx.request.messages.some((m) => m.role === 'user' && m.content.some((p) => p.type === 'image' || p.type === 'video'))
 
-  // Strict function calling was only used with the official OpenAI API (no longer a provider).
-  let strict = false
   let tools = !quirks.has('no-tools', provider.id, model)
-  let reasoning = !quirks.has('no-reasoning', provider.id, model)
-  let streamUsage = kind !== 'openai-compatible' && !quirks.has('no-stream-usage', provider.id, model)
+  let reasoning = !!config?.reasoning && !quirks.has('no-reasoning', provider.id, model)
+  // Token usage is not shown anywhere: never risk a 400 from servers that reject stream_options.
+  let streamUsage = false
 
   // Nudge turn (the model described a design without emitting it): force the tool call. Servers that
   // cannot force it (e.g. Gemini: "schema produces a constraint that has too many states") get the
@@ -531,7 +566,7 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
   for (let attempt = 0; attempt < 6; attempt++) {
     const mapper = new OpenAIStreamMapper(emit, settings.ai.showThinking)
     try {
-      const params = buildOpenAIParams({ kind, model, messages: ctx.request.messages, ai: settings.ai, strict, tools, reasoning, streamUsage, forceTool })
+      const params = buildOpenAIParams({ model, messages: ctx.request.messages, ai: settings.ai, tools, reasoning, streamUsage, forceTool, capabilities })
       const stream = await transport.stream(params, { signal })
       for await (const chunk of stream) mapper.handle(chunk)
       if (signal.aborted) throw new APIUserAbortError()
@@ -558,15 +593,22 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
           continue
         }
         if (err instanceof NotFoundError) {
-          emit({ type: 'error', error: mapOpenAIError(err, provider.label, kind) })
+          emit({ type: 'error', error: mapOpenAIError(err, provider.label, provider.baseURL) })
           return
         }
-        if (strict && looksLikeSchemaRejection(text)) {
-          strict = false
-          quirks.set('no-strict', provider.id, model)
-          continue
+        if (hasMedia && looksLikeMediaRejection(text)) {
+          const e = mapOpenAIError(err, provider.label, provider.baseURL)
+          emit({
+            type: 'error',
+            error: {
+              ...e,
+              code: 'media_rejected',
+              message: `${e.message} El modelo «${model}» parece no aceptar las imágenes o el vídeo adjuntos: revisa sus capacidades en Ajustes › Modelos de IA o elige otro modelo.`,
+            },
+          })
+          return
         }
-        if (reasoning && supportsReasoningEffort(kind, model) && looksLikeReasoningRejection(text)) {
+        if (reasoning && looksLikeReasoningRejection(text)) {
           reasoning = false
           quirks.set('no-reasoning', provider.id, model)
           continue
@@ -577,10 +619,10 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
           continue
         }
       }
-      emit({ type: 'error', error: mapOpenAIError(err, provider.label, kind) })
+      emit({ type: 'error', error: mapOpenAIError(err, provider.label, provider.baseURL) })
       return
     }
-    const { message, stopReason, truncatedToolCall } = mapper.finish(kind, model)
+    const { message, stopReason, truncatedToolCall } = mapper.finish(model)
     if (truncatedToolCall) {
       emit({
         type: 'error',
@@ -597,7 +639,10 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
         settings.language === 'en'
           ? 'The provider blocked this response (content filter). Try rephrasing the request.'
           : 'El proveedor bloqueó esta respuesta (filtro de contenido). Prueba a reformular la petición.'
-      emit({ type: 'done', message: { role: 'assistant', text: [message.text.trim(), note].filter(Boolean).join('\n\n') }, stopReason, usage: mapper.usage })
+      const text = [message.text.trim(), note].filter(Boolean).join('\n\n')
+      const refused: AssistantMessage = { role: 'assistant', text, requestedModel: model }
+      if (message.servedModel) refused.servedModel = message.servedModel
+      emit({ type: 'done', message: refused, stopReason, usage: mapper.usage })
       return
     }
     emit({ type: 'done', message, stopReason, usage: mapper.usage })
@@ -610,8 +655,39 @@ export async function runOpenAIChat(ctx: ProviderRunContext, factory: OpenAITran
 // Connection test
 // ---------------------------------------------------------------------------
 
-export async function testOpenAI(provider: ProviderConfig, apiKey: string | null, model: string, timeoutMs: number, factory: OpenAITransportFactory = sdkOpenAITransport): Promise<string> {
+/** 32×32 solid red PNG for the image test of a model. */
+export const TEST_IMAGE_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mN4JiJCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAFQIOD3mK1y1AAAAAElFTkSuQmCC'
+export const TEST_IMAGE_PROMPT = 'What is the main colour of this image? Answer with one word.'
+
+/**
+ * Short non-streaming request to a model. `image` attaches TEST_IMAGE_PNG (the answer should name red). Returns
+ * the reply and the model the server says answered.
+ */
+export async function testOpenAI(
+  provider: ProviderConfig,
+  apiKey: string | null,
+  model: string,
+  timeoutMs: number,
+  factory: OpenAITransportFactory = sdkOpenAITransport,
+  options: { image?: boolean } = {},
+): Promise<{ reply: string; servedModel?: string }> {
   const transport = factory(clientConfig(provider, apiKey))
-  const res = await transport.create({ model, messages: [{ role: 'user', content: 'Reply with OK' }] }, { timeout: timeoutMs })
-  return (res.choices?.[0]?.message?.content ?? '').trim()
+  const content: ChatCompletionContentPart[] | string = options.image
+    ? [
+        { type: 'image_url', image_url: { url: dataUrl('image/png', TEST_IMAGE_PNG) } },
+        { type: 'text', text: TEST_IMAGE_PROMPT },
+      ]
+    : 'Reply with OK'
+  const res = await transport.create({ model, messages: [{ role: 'user', content }] }, { timeout: timeoutMs })
+  const reply = (res.choices?.[0]?.message?.content ?? '').trim()
+  return { reply, servedModel: res.model && !sameModel(model, res.model) ? res.model : undefined }
+}
+
+/** Model ids offered by the provider's server (GET /models). */
+export async function listOpenAIModels(provider: ProviderConfig, apiKey: string | null, timeoutMs: number, factory: OpenAITransportFactory = sdkOpenAITransport): Promise<string[]> {
+  const transport = factory(clientConfig(provider, apiKey))
+  if (!transport.listModels) throw new Error('El transporte no permite listar modelos.')
+  const ids = await transport.listModels({ timeout: timeoutMs })
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b))
 }
