@@ -297,6 +297,14 @@ export function HelpOverlay() {
                   </li>
                 ))}
               </ul>
+              <h3>Chapa nativa (Aerospace Sheet Metal)</h3>
+              <ul className="help-list">
+                {CATIA_TEXT.sheetMetal.map((t) => (
+                  <li key={t}>
+                    <Markdown text={t} />
+                  </li>
+                ))}
+              </ul>
               <div className="two-col">
                 <div className="info-card ok">
                   <h3>

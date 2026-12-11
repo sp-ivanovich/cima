@@ -227,12 +227,15 @@ solo a través de un puente tipado, <code>window.cima</code>.</p>
   <li><strong>Parámetros</strong> (globales o de cada pieza): nombre, unidad (<code>mm</code>, <code>deg</code>, <code>none</code>), valor, rango y paso
   para el deslizador. Pueden ser <em>derivados</em> con una <code>expression</code> como <code>"(outer_d + bore_d) / 2"</code>.</li>
   <li><strong>Piezas</strong> con un árbol de operaciones ordenado: <code>pad</code>, <code>pocket</code>, <code>shaft</code>, <code>groove</code>,
-  <code>hole</code>, <code>fillet</code>, <code>chamfer</code>, <code>shell</code>, <code>mirror</code>, <code>linearPattern</code>, <code>circularPattern</code>.
-  Cada cota puede ser un número o una expresión de parámetros.</li>
+  <code>hole</code>, <code>fillet</code>, <code>chamfer</code>, <code>shell</code>, <code>mirror</code>, <code>linearPattern</code>, <code>circularPattern</code>
+  y, en piezas de chapa, <code>web</code> (alma: plano de su cara exterior y contorno de 4 esquinas) y <code>flange</code> (ala: borde del alma,
+  altura desde la línea de molde, ángulo, lado y radio). Cada cota puede ser un número o una expresión de parámetros.</li>
   <li><strong>Bocetos</strong> sobre un plano de origen (XY, YZ, ZX con desfase) o un plano libre, con perfiles de alto nivel:
   rectángulo, círculo, polígono, polígono regular, ranura o trayectoria de líneas y arcos.</li>
   <li><strong>Instancias</strong> (solo ensamblajes): qué pieza, posición, rotaciones, color, si está fija.</li>
-  <li>Opcional por pieza: <code>color</code>, <code>material</code> y <code>sheetMetal</code> (espesor y radio de plegado para chapa ASD).</li>
+  <li>Opcional por pieza: <code>color</code>, <code>material</code> y <code>sheetMetal</code> (espesor, radio de plegado y estándar de la
+  tabla de chapa ASD). Las convenciones del alma y las alas (líneas de molde, retranqueo del plegado
+  <code>(r + t)·tan(plegado/2)</code>, alivio en las esquinas) están en <code>src/shared/model/sheet-metal.ts</code>.</li>
 </ul>
 <pre><code>{
   "schemaVersion": 1, "name": "Placa", "units": "mm", "kind": "part",
@@ -292,6 +295,11 @@ solo a través de un puente tipado, <code>window.cima</code>.</p>
   <li>«Enviar a CATIA»: el generador traduce el modelo a un VBScript completo. Primero se resuelve la geometría
   común (perfiles → líneas y arcos numéricos) para que CATIA dibuje exactamente lo mismo que el visor.
   <span class="where">main · <code>catia/generator.ts</code> + shared · <code>model/geometry.ts</code></span></li>
+  <li>Chapa con alma y alas: en V5, con modelo de inicio ASD y la PowerCopy configurada (Ajustes › CATIA), un alma con un ala
+  se crea con operaciones reales de Aerospace Sheet Metal: se elige el estándar en la tabla de espesores del modelo de inicio,
+  se crean las entradas en Imported_Elements y se instancia la PowerCopy con <code>InstanceFactory</code>. Si no se puede (o la pieza
+  no encaja), las mismas piezas se construyen como pads y cajeras de Part Design, igual que en el visor.
+  <span class="where">shared · <code>catia/sheet-metal.ts</code> (<code>sheetMetalRoute</code>), <code>model/sheet-metal.ts</code> + main · <code>catia/generator.ts</code>, <code>catia/vbs-runtime.ts</code> (<code>CimaSm…</code>)</span></li>
   <li>El script incluye una librería de funciones VBScript (crear parámetros y fórmulas, buscar aristas y caras,
   medir volúmenes, invertir un Pocket que no quita material, aplicar colores, guardar el modelo CIMA dentro del documento…).
   <span class="where">main · <code>catia/vbs-runtime.ts</code></span></li>
@@ -409,8 +417,9 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>model/expr.ts</td><td>Lenguaje de expresiones seguro (<code>+ - * / ^</code>, funciones como <code>sin</code>, <code>sqrt</code>, <code>min</code>): analizador, evaluador y conversión a fórmulas de CATIA.</td></tr>
 <tr><td>model/evaluate.ts</td><td>Resuelve los valores de los parámetros (globales, de pieza, derivados y overrides de los deslizadores). <code>applyOverridesAsDefaults()</code>.</td></tr>
 <tr><td>model/geometry.ts</td><td>Geometría común a visor y CATIA: perfiles → lazos de líneas y arcos, marcos de los planos, transformaciones de instancias, patrones y selectores de aristas/caras.</td></tr>
+<tr><td>model/sheet-metal.ts</td><td>Chapa con alma y alas (conceptos de Aerospace Sheet Metal): convenciones (líneas de molde, altura «desde OML», retranqueo, alivio de esquinas), resolución con mensajes claros, sección de cada ala, su construcción como pads y cajeras (visor y Part Design), volumen exacto, plegados para el plano y entradas de la PowerCopy «alma + ala».</td></tr>
 <tr><td>model/validate.ts</td><td>Valida un modelo: normaliza la entrada (envoltorios, campos ausentes), comprueba el esquema y reglas semánticas, evalúa todas las expresiones. Mensajes en inglés porque vuelven a la IA.</td></tr>
-<tr><td>model/examples.ts</td><td>Modelos de referencia (brida, escuadra, eje, caja, ensamblaje): modo demo, pruebas y ejemplos del prompt.</td></tr>
+<tr><td>model/examples.ts</td><td>Modelos de referencia (brida, escuadra, eje, caja, ensamblaje, angular de chapa con alma y ala): modo demo, pruebas y ejemplos del prompt.</td></tr>
 <tr><td>templates/types.ts · catalog.ts · index.ts</td><td>Plantillas paramétricas probadas (9). <code>catalog.ts</code> define cada una; <code>index.ts</code> las instancia con valores y genera el resumen que ve la IA.</td></tr>
 <tr><td>audit/requirements.ts</td><td>Extrae del texto del usuario requisitos comprobables: medidas "120x80x40", "6 taladros", "Ø35", "espesor 10".</td></tr>
 <tr><td>ai/types.ts</td><td>Tipos del chat comunes a renderer y main: proveedor (único tipo <code>openai-compatible</code>), modelos con capacidades (<code>ModelConfig</code>: texto, imágenes, vídeo, razonamiento, notas), mensajes, partes (texto, imagen, vídeo, documento), eventos de streaming y modelo que respondió (<code>servedModel</code>).</td></tr>
@@ -423,7 +432,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>drawing/compose.ts</td><td>Compone la hoja: formato y escala, colocación de vistas, cotas, llamadas, ejes, secciones, notas, cajetín y lista de piezas. Devuelve SVG y layout.</td></tr>
 <tr><td>drawing/tool.ts</td><td>Herramienta <code>set_drawing</code> del asistente: esquema, validación y contexto <code>&lt;plano_actual&gt;</code>.</td></tr>
 <tr><td>reference.ts</td><td>Tipos del resumen de la geometría de referencia y el bloque de texto <code>&lt;geometria_referencia&gt;</code> que recibe la IA.</td></tr>
-<tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno.</td></tr>
+<tr><td>catia/sheet-metal.ts</td><td>Chapa ASD: detectar piezas de chapa, filtrar modelos de inicio con «ASD» y bloquear envíos sin uno; ajustes de las PowerCopies (valores por defecto y normalización) y cómo se crea cada pieza de chapa en CATIA (<code>sheetMetalRoute</code>: PowerCopy o Part Design, y por qué).</td></tr>
 <tr><td>ipc.ts</td><td>Interfaz tipada <code>CimaApi</code> (lo que expone <code>window.cima</code>) y los nombres de los canales IPC.</td></tr>
 <tr><td>settings.ts</td><td>Forma de los ajustes y valores por defecto (proveedores, IA, CATIA, visor); <code>migrateSettings</code> convierte los ajustes antiguos (proveedores Gemini/Ollama, listas de nombres de modelo) y <code>applySettingsPatch</code> valida cada cambio. Una instalación nueva empieza sin proveedores.</td></tr>
 <tr><td>project.ts</td><td>Formato del fichero de proyecto <code>.cima</code> (modelo, versiones, conversación, plano, etapas y estudio FEM).</td></tr>
@@ -435,7 +444,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <div class="folder" id="f-kernel"><h3>src/kernel/</h3><span class="pill p-ker">worker</span><span class="what">motor geométrico (funciona también en Node para las pruebas)</span></div>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Fichero</th><th>Qué hace</th></tr>
-<tr><td>builder.ts</td><td>Convierte el modelo CIMA en sólidos de OpenCascade operación a operación, con estado por operación (ok / error), variación de volumen y nº de sólidos. Exporta STEP.</td></tr>
+<tr><td>builder.ts</td><td>Convierte el modelo CIMA en sólidos de OpenCascade operación a operación, con estado por operación (ok / error), variación de volumen y nº de sólidos. El alma y las alas de chapa se construyen con sus pads y cajeras de <code>model/sheet-metal.ts</code>. Exporta STEP.</td></tr>
 <tr><td>drawing.ts</td><td>Vistas del plano con eliminación de líneas ocultas (HLR), secciones con caras de corte para el rayado, longitud real de los taladros pasantes y lista de piezas.</td></tr>
 <tr><td>reference.ts</td><td>Lee un STEP como geometría de referencia y la analiza: caja, taladros, cilindros salientes y caras planas principales.</td></tr>
 <tr><td>audit.ts</td><td>Auditoría tras construir: requisitos del usuario frente al modelo y comprobaciones geométricas (sólidos sueltos, operaciones sin efecto, interferencias y piezas flotando en ensamblajes, e interferencia con la geometría de referencia).</td></tr>
@@ -459,8 +468,8 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>ai/common.ts</td><td>Utilidades comunes de los adaptadores (contexto de petición, memoria de peculiaridades del proveedor, errores).</td></tr>
 <tr><td>ai/proxy.ts</td><td>Proxy HTTP y certificado CA propios para las peticiones a la IA (undici).</td></tr>
 <tr><td>catia/index.ts</td><td>Servicio CATIA: estado, generar script, enviar (bloquea si CATIA no está activo), cancelar, inspeccionar, importar y escribir parámetros.</td></tr>
-<tr><td>catia/generator.ts</td><td><strong>Traductor modelo → VBScript.</strong> Parámetros y fórmulas, bocetos con ejes explícitos, cada tipo de operación, patrones, ensamblajes, colores, modelos de inicio, guardado y reconstrucción en el documento abierto.</td></tr>
-<tr><td>catia/vbs-runtime.ts</td><td>Librería VBScript que se incrusta en cada script: registro de eventos, parámetros, fórmulas, búsqueda topológica, medición, redondeos con varios métodos de referencia, colores, guardar y limpiar el modelo CIMA.</td></tr>
+<tr><td>catia/generator.ts</td><td><strong>Traductor modelo → VBScript.</strong> Parámetros y fórmulas, bocetos con ejes explícitos, cada tipo de operación, patrones, ensamblajes, colores, modelos de inicio, guardado y reconstrucción en el documento abierto. Chapa con alma y ala: estándar, entradas e instanciación de la PowerCopy, con Part Design como alternativa.</td></tr>
+<tr><td>catia/vbs-runtime.ts</td><td>Librería VBScript que se incrusta en cada script: registro de eventos, parámetros, fórmulas, búsqueda topológica, medición, redondeos con varios métodos de referencia, colores, guardar y limpiar el modelo CIMA. Chapa nativa (<code>CimaSm…</code>): tabla de espesores (<code>DesignTable.Configuration</code>), planos y líneas de entrada, <code>InstanceFactory</code> paso a paso con el texto de error de CATIA y comparación de volumen.</td></tr>
 <tr><td>catia/drawing-script.ts</td><td>Scripts del plano nativo (CATDrawing: vistas, secciones, llamadas, notas, cajetín, lista de piezas, «Generar cotas») y de las anotaciones 3D FTA.</td></tr>
 <tr><td>catia/aux-scripts.ts</td><td>Scripts pequeños: estado de la sesión, lectura de parámetros del documento activo, escritura de parámetros.</td></tr>
 <tr><td>catia/runner.ts</td><td>Ejecuta un <code>.vbs</code> con <code>cscript.exe</code> (UTF-16), lee la salida línea a línea y gestiona cancelación y tiempo máximo.</td></tr>
@@ -494,9 +503,10 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>components/RightPanel.tsx</td><td>Pestañas del panel derecho.</td></tr>
 <tr><td>components/ParametersTab.tsx</td><td>Deslizadores de parámetros y «aplicar como valores por defecto».</td></tr>
 <tr><td>components/TreeTab.tsx · ColorSwatch.tsx</td><td>Árbol de piezas/instancias/operaciones con estado de cada una, auditoría y selector de color.</td></tr>
-<tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: conexión (sesión y qué es el documento activo), enviar (modelo CIMA nuevo o cambios en una pieza existente, con modelo de inicio y opciones), traer desde CATIA (importar modelo CIMA, traer pieza como STEP) y registro.</td></tr>
+<tr><td>components/CatiaTab.tsx</td><td>Pestaña CATIA: conexión (sesión y qué es el documento activo), enviar (modelo CIMA nuevo o cambios en una pieza existente, con modelo de inicio y opciones, y cómo se creará cada pieza de chapa), traer desde CATIA (importar modelo CIMA, traer pieza como STEP) y registro.</td></tr>
 <tr><td>components/JsonTab.tsx</td><td>Editor del JSON del modelo con validar y aplicar.</td></tr>
-<tr><td>components/SettingsModal.tsx</td><td>Ajustes: Modelos de IA (<code>models/ModelsPanel</code>), opciones de IA, visor y Ajustín.</td></tr>
+<tr><td>components/SettingsModal.tsx</td><td>Ajustes: Modelos de IA (<code>models/ModelsPanel</code>), opciones de IA, CATIA, visor y Ajustín.</td></tr>
+<tr><td>components/PowerCopySettings.tsx</td><td>Ajustes › CATIA › PowerCopies de chapa: CATPart de las PowerCopies, nombre de la PowerCopy «Alma + ala», nombres de sus entradas y parámetros publicados, e inversión de las normales de los planos de apoyo.</td></tr>
 <tr><td>components/TemplatesModal.tsx</td><td>Galería de plantillas paramétricas.</td></tr>
 <tr><td>components/Audit.tsx · Markdown.tsx · Modal.tsx · Section.tsx · StatusBar.tsx · Icon.tsx · TooltipLayer.tsx</td><td>Piezas reutilizables: lista de auditoría, texto con formato, diálogos y avisos, secciones plegables, barra de estado, iconos SVG y capa de ayudas emergentes (siempre dentro de la ventana).</td></tr>
 <tr><td>viewer/Viewer.ts · viewer/clip.ts</td><td>Visor three.js: cámara ortográfica/perspectiva, aristas, rejilla, selección, vistas estándar, fondo claro u oscuro, vista de corte (alámbrico a un lado de una línea vertical arrastrable, sólido al otro; planos de recorte recalculados con la cámara), capa FEM (pieza sola, elección de caras B-rep con resaltado, caras de fijaciones y cargas, flechas, mapas de color con textura 1D y deformada), render bajo demanda.</td></tr>
@@ -528,6 +538,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <tr><td>catia-generator.test.ts</td><td>Contenido de los scripts generados.</td></tr>
 <tr><td>catia-mock-run.test.ts + fixtures/mock-catia.js</td><td>Ejecuta de verdad los scripts con <code>cscript</code> contra un <strong>CATIA simulado</strong> en JScript: detecta errores de VBScript, argumentos mal pasados, ejes no ortonormales… Incluye la ida y vuelta y la reconstrucción en el documento.</td></tr>
 <tr><td>sheet-metal.test.ts</td><td>Reglas de chapa y modelos de inicio ASD.</td></tr>
+<tr><td>sheet-metal-native.test.ts</td><td>Alma y alas: validación con errores explícitos; geometría del núcleo frente al cálculo a mano (volumen, caja, radios interior y exterior, angular, U, Z, bandeja con alivio, alas abiertas y cerradas, lado oblicuo); ajustes y ruta de CATIA; y el script contra el CATIA simulado: estándar en la tabla de diseño, entradas en Imported_Elements, <code>InstanceFactory</code> (objeto o referencia, parámetros que faltan, entrada que falla, CATPart que hay que abrir, cuerpo nuevo) y alternativa de Part Design.</td></tr>
 <tr><td>drawing.test.ts · drawing-tool.test.ts</td><td>Planos de todos los ejemplos (vistas dentro del marco, formato y escala, llamadas, secciones, lista de piezas, proyección) y herramienta <code>set_drawing</code>.</td></tr>
 <tr><td>catia-drawing-run.test.ts</td><td>Ejecuta los scripts de plano y de anotaciones FTA contra el CATIA simulado.</td></tr>
 <tr><td>reference-edit.test.ts · catia-edit-run.test.ts</td><td>Modificar una pieza existente: resumen de chapa (espesor, colisas), cambios sobre el sólido exacto, auditoría y script que los añade a la pieza de CATIA (primera vez, misma sesión, otra sesión, pieza cerrada).</td></tr>
@@ -557,7 +568,7 @@ las anotaciones 3D (en el visor y como FTA en CATIA).</p>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Grupo</th><th>Métodos</th></tr>
 <tr><td>app</td><td><code>info</code>, <code>openExternal</code>, <code>showItemInFolder</code>, <code>openLogsFolder</code>, <code>clientLog</code></td></tr>
-<tr><td>settings</td><td><code>get</code>, <code>update</code>, <code>setApiKey</code>, <code>chooseDirectory</code></td></tr>
+<tr><td>settings</td><td><code>get</code>, <code>update</code>, <code>setApiKey</code>, <code>chooseDirectory</code>, <code>chooseFile</code></td></tr>
 <tr><td>ai</td><td><code>chat</code>, <code>cancel</code>, <code>onEvent</code> (streaming), <code>testProvider</code></td></tr>
 <tr><td>catia</td><td><code>status</code>, <code>generateScript</code>, <code>push</code>, <code>cancel</code>, <code>onEvent</code>, <code>exportMacro</code>, <code>inspect</code>, <code>importModel</code>, <code>exportReference</code>, <code>createDrawing</code>, <code>createAnnotations</code>, <code>setParameters</code>, <code>listStartModels</code></td></tr>
 <tr><td>files</td><td><code>openProject</code>, <code>saveProject</code>, <code>saveFile</code>, <code>extractDocument</code>, <code>openReferenceStep</code>, <code>exportDrawingPdf</code></td></tr>
@@ -570,7 +581,7 @@ TypeScript avisa si falta alguno.</p>
 <h2 id="disco">7. Qué guarda la aplicación en disco</h2>
 <div class="tablewrap"><table class="ftable">
 <tr><th>Dónde</th><th>Qué</th></tr>
-<tr><td>%APPDATA%\CIMA\settings.json</td><td>Ajustes (proveedores y sus modelos con capacidades, opciones de IA, CATIA, visor). Sin claves. <code>settings.before-models.json</code>: copia del formato anterior al migrar.</td></tr>
+<tr><td>%APPDATA%\CIMA\settings.json</td><td>Ajustes (proveedores y sus modelos con capacidades, opciones de IA, CATIA con las PowerCopies de chapa, visor). Sin claves. <code>settings.before-models.json</code>: copia del formato anterior al migrar.</td></tr>
 <tr><td>%APPDATA%\CIMA\keys.json</td><td>Claves API cifradas con el almacén de Windows del usuario (<code>safeStorage</code>).</td></tr>
 <tr><td>%APPDATA%\CIMA\logs\cima-AAAA-MM-DD.log</td><td>Todo lo que falla: IA, construcción, CATIA, errores de la interfaz. Se conservan 14 días.</td></tr>
 <tr><td>%TEMP%\cima\</td><td>Últimos scripts ejecutados contra CATIA (<code>cima-push-*.vbs</code>, <code>cima-status.vbs</code>…). Útiles para depurar.</td></tr>

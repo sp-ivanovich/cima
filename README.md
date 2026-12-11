@@ -68,8 +68,11 @@ Hole, EdgeFillet, Chamfer, Shell, Mirror) con **parámetros de usuario y fórmul
       cambios de CIMA para seguir editándolos.
     - **Diseñar piezas que encajen**: la pieza se ve translúcida y la auditoría avisa si lo nuevo interfiere.
   - **Chapa (Aerospace Sheet Metal)**: las piezas de chapa solo se crean desde modelos de inicio con
-    «ASD» en el nombre (llevan la tabla de parámetros de chapa); la pieza se construye como sólido de
-    espesor constante.
+    «ASD» en el nombre (llevan la tabla de parámetros de chapa). Descritas con **alma y alas**, un alma con
+    un ala se crea con operaciones Web y Surfacic Flange reales instanciando la PowerCopy configurada en
+    Ajustes › CATIA (tras elegir el estándar en la tabla de espesores del modelo de inicio); el resto, y
+    sin PowerCopy, como sólido de espesor constante de Part Design. Pasos de validación en
+    `docs/catia-validacion.md` (sección 6).
 - **Proveedores de IA**: Google Gemini (por defecto), Ollama (local, sin clave) y cualquier endpoint
   compatible con OpenAI. Las claves se guardan
   cifradas con `safeStorage` de Electron y nunca salen del proceso principal. Cada proveedor admite

@@ -51,6 +51,46 @@ export interface CatiaScriptOptions {
    * (appended to its main body, with fixed values). Applying the same session again replaces its changes.
    */
   edit?: CatiaEditTarget
+  /**
+   * V5 only: PowerCopies that build sheet-metal parts described with a web and flanges as Aerospace Sheet Metal
+   * features (Settings › CATIA). Without them those parts are built as Part Design solids.
+   */
+  powerCopies?: SheetMetalPowerCopies
+}
+
+/**
+ * The "web + one flange" PowerCopy: its name, the names of its inputs and of its published parameters, as defined in
+ * the CATPart (PowerCopy definition › Inputs / Parameters).
+ */
+export interface WebFlangePowerCopy {
+  /** PowerCopy name in the CATPart, e.g. "PowerCopy.1". */
+  name: string
+  /** Support plane of the web (outer face of the web). */
+  webPlane: string
+  /** Boundary line of the web on the flange edge. */
+  flangeEdge: string
+  /** Boundary line of the web opposite to the flange edge. */
+  oppositeEdge: string
+  /** Side boundary line at the start of the flange edge. */
+  sideEdge1: string
+  /** Side boundary line at the end of the flange edge. */
+  sideEdge2: string
+  /** Support plane of the flange (outer face of the flange, through the flange edge). */
+  flangePlane: string
+  /** Published parameters ('' = not published: the PowerCopy keeps its own value). */
+  heightParam: string
+  angleParam: string
+  radiusParam: string
+  /** Reverse the normal of the support planes (to settle the material side after the first test in CATIA). */
+  invertWebPlane: boolean
+  invertFlangePlane: boolean
+}
+
+/** PowerCopies of sheet metal (Aerospace Sheet Metal) available to CIMA. */
+export interface SheetMetalPowerCopies {
+  /** CATPart that holds the PowerCopies ('' = not configured). */
+  path: string
+  webFlange: WebFlangePowerCopy
 }
 
 /** Existing CATIA part that receives the changes of a model with base "reference". */

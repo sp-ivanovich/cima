@@ -4,6 +4,7 @@ import type { CatiaImportResult, CatiaJobEvent, CatiaJobResult, CatiaStatus } fr
 import type { CadModel } from '@shared/model/schema'
 import { structureKey } from '@shared/catia/roundtrip'
 import { sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
+import { isWebPart } from '@shared/model/sheet-metal'
 import { cima } from '../lib/bridge'
 import { errorText, uid } from '../lib/labels'
 import { catiaOptions } from '../lib/actions'
@@ -240,23 +241,32 @@ export const useCatia = create<CatiaState>((set, get) => {
       const key = structureKey(eff)
       set({ updating: true })
       try {
+        // Sheet metal described with a web and flanges is not driven by CATIA formulas (PowerCopy inputs and pads
+        // have fixed values): any change rebuilds the part.
         if (key === origin.key) {
           const values = changedValues(eff, origin.values)
           if (!values.length) {
             toast('info', 'No hay cambios de parámetros que enviar a CATIA.')
             return
           }
-          const r = await cima.catia.setParameters({ values })
-          if (r.ok) {
-            set({ origin: { ...origin, values: parameterValues(eff) } })
-            toast('success', `${values.length} parámetro(s) actualizados en «${origin.documentName}».`)
-          } else {
-            toast('error', `CATIA devolvió errores: ${r.errors.join('; ') || 'desconocido'}`)
+          if (!eff.parts.some(isWebPart)) {
+            const r = await cima.catia.setParameters({ values })
+            if (r.ok) {
+              set({ origin: { ...origin, values: parameterValues(eff) } })
+              toast('success', `${values.length} parámetro(s) actualizados en «${origin.documentName}».`)
+            } else {
+              toast('error', `CATIA devolvió errores: ${r.errors.join('; ') || 'desconocido'}`)
+            }
+            return
           }
-          return
         }
         if (model.kind !== 'part') {
-          toast('warning', 'La estructura del ensamblaje ha cambiado: usa «Enviar a CATIA» para crear un documento nuevo.')
+          toast(
+            'warning',
+            key === origin.key
+              ? 'Las piezas de chapa con alma y alas no se actualizan por parámetros: usa «Enviar a CATIA» para crear un documento nuevo.'
+              : 'La estructura del ensamblaje ha cambiado: usa «Enviar a CATIA» para crear un documento nuevo.',
+          )
           return
         }
         const ok = await useUi.getState().ask({

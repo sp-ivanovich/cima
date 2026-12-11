@@ -89,6 +89,8 @@ export interface CimaApi {
     setApiKey(providerId: string, apiKey: string | null): Promise<AppSettings>
     /** Lets the user pick a folder (e.g. CATIA save directory). */
     chooseDirectory(title?: string): Promise<string | null>
+    /** Lets the user pick an existing file (e.g. the CATPart of the sheet-metal PowerCopies). */
+    chooseFile(title?: string, filters?: FileFilter[]): Promise<string | null>
   }
   ai: {
     /** Starts a streamed chat turn. Resolves when the stream has finished (events arrive via onEvent). */
@@ -162,6 +164,7 @@ export const IPC_CHANNELS = {
   settingsUpdate: 'cima:settings:update',
   settingsSetApiKey: 'cima:settings:setApiKey',
   settingsChooseDirectory: 'cima:settings:chooseDirectory',
+  settingsChooseFile: 'cima:settings:chooseFile',
   aiChat: 'cima:ai:chat',
   aiCancel: 'cima:ai:cancel',
   aiEvent: 'cima:ai:event',

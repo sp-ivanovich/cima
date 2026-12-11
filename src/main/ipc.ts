@@ -55,6 +55,17 @@ export function registerIpc(deps: { settings: SettingsStore; ai: AiService; cati
     return res.canceled ? null : (res.filePaths[0] ?? null)
   })
 
+  ipcMain.handle(C.settingsChooseFile, async (e, title?: string, filters?: Array<{ name: string; extensions: string[] }>) => {
+    const win = winOf(e)
+    const opts = {
+      title: title ?? 'Seleccionar fichero',
+      properties: ['openFile' as const],
+      filters: [...(Array.isArray(filters) ? filters : []), { name: 'Todos los ficheros', extensions: ['*'] }],
+    }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return res.canceled ? null : (res.filePaths[0] ?? null)
+  })
+
   // --- ai ----------------------------------------------------------------
   ipcMain.handle(C.aiChat, async (e, request: ChatRequest) => {
     const sender = e.sender

@@ -49,6 +49,7 @@ import {
   type V2,
   type V3,
 } from '../shared/model/geometry'
+import { isWebPart, resolveSheetMetal, sheetMetalFeatures } from '../shared/model/sheet-metal'
 
 export type FeatureBuildStatus = 'ok' | 'error' | 'suppressed' | 'skipped'
 
@@ -453,6 +454,10 @@ function buildFeature(f: Feature, ctx: EvalContext, path: string, state: BuildSt
       }
       return
     }
+    case 'web':
+    case 'flange':
+      // Built by buildPart through their pads and pockets (sheetMetalFeatures).
+      throw new Error(`${f.type} "${f.id}" is built with the whole sheet-metal description of its part`)
   }
 }
 
@@ -500,6 +505,17 @@ export function buildPart(model: CadModel, part: Part, resolution: ModelParamete
     }
     state.shape = opts.reference.clone() as Shape3D
   }
+  // Sheet metal described with a web and flanges: every web / flange feature is built as its plain pads and pockets
+  // (the same construction the CATIA generator uses when ASD features are not available).
+  let sheet: Map<string, Feature[]> | null = null
+  let sheetError: string | null = null
+  if (isWebPart(part)) {
+    try {
+      sheet = sheetMetalFeatures(resolveSheetMetal(part, ctx))
+    } catch (e) {
+      sheetError = errorMessage(e)
+    }
+  }
   part.features.forEach((f, i) => {
     const base = { id: f.id, type: f.type, name: f.name }
     if (f.suppressed) {
@@ -510,7 +526,13 @@ export function buildPart(model: CadModel, part: Part, resolution: ModelParamete
     const snapshot = state.shape ? (state.shape.clone() as Shape3D) : null
     const before = safeVolume(snapshot)
     try {
-      buildFeature(f, ctx, `parts.${part.id}.features[${i}] (${f.id})`, state)
+      const path = `parts.${part.id}.features[${i}] (${f.id})`
+      if (f.type === 'web' || f.type === 'flange') {
+        if (sheetError) throw new Error(sheetError)
+        const steps = sheet?.get(f.id)
+        if (!steps) throw new Error(f.type === 'web' ? `web "${f.id}" is not the active web of the part` : `flange "${f.id}" does not belong to the active web of the part`)
+        steps.forEach((s, k) => buildFeature(s, ctx, `${path}/${k}`, state))
+      } else buildFeature(f, ctx, path, state)
       const after = safeVolume(state.shape)
       features.push({ ...base, status: 'ok', ...(before !== null && after !== null ? { volumeDelta: after - before } : {}) })
     } catch (e) {

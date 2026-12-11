@@ -120,6 +120,7 @@ function createMock(): CimaApi {
         return (settings = applyPatch(settings, {}, keys))
       },
       chooseDirectory: async () => 'C:\\CIMA\\salida',
+      chooseFile: async () => 'C:\\CIMA\\PowerCopies\\CHAPA_ALMA_ALA.CATPart',
     },
     ai: {
       chat,

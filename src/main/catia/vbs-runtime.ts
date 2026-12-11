@@ -665,10 +665,11 @@ Sub CimaStoreModel(owner, partId)
 End Sub
 
 ' Removes from a part everything a previous CIMA build created, so it can be rebuilt in place (call it
-' before CimaUsePart): solid features and sketches of the main body, the CIMA_Construccion sets, CIMA
-' formulas, the CIMA parameter set and the user parameters listed in names ("|a|b|", model parameters).
+' before CimaUsePart): solid features and sketches of the main body, the CIMA_Construccion sets, the CIMA_*
+' elements left in sets of the start model (planes, PowerCopy inputs), CIMA_* bodies (sheet metal made by a
+' PowerCopy), CIMA formulas, the CIMA parameter set and the user parameters listed in names ("|a|b|").
 Sub CimaClearPart(doc, editor, part, names)
-  Dim i, rel, prm, n, k, setsCol, sel, body
+  Dim i, rel, prm, n, k, setsCol, sel, body, nb
   On Error Resume Next
   If G_TARGET = "3dx" Then
     Set sel = editor.Selection
@@ -687,12 +688,19 @@ Sub CimaClearPart(doc, editor, part, names)
     If Left(part.HybridBodies.Item(i).Name, 17) = "CIMA_Construccion" Then
       sel.Add part.HybridBodies.Item(i)
     Else
-      ' CIMA planes left in a set of the start model (Working_Elements).
+      ' CIMA elements left in a set of the start model (planes in Working_Elements, PowerCopy inputs in Imported_Elements).
       For k = part.HybridBodies.Item(i).HybridShapes.Count To 1 Step -1
-        If Left(part.HybridBodies.Item(i).HybridShapes.Item(k).Name, 11) = "CIMA_Plano_" Then sel.Add part.HybridBodies.Item(i).HybridShapes.Item(k)
+        If Left(part.HybridBodies.Item(i).HybridShapes.Item(k).Name, 5) = "CIMA_" Then sel.Add part.HybridBodies.Item(i).HybridShapes.Item(k)
       Next
       Err.Clear
     End If
+  Next
+  nb = 0
+  nb = part.Bodies.Count
+  Err.Clear
+  For i = nb To 2 Step -1
+    If Left(part.Bodies.Item(i).Name, 5) = "CIMA_" Then sel.Add part.Bodies.Item(i)
+    Err.Clear
   Next
   If sel.Count > 0 Then sel.Delete
   sel.Clear
@@ -955,6 +963,549 @@ Sub CimaColor(obj, r, g, b)
   G_SEL.Add obj
   G_SEL.VisProperties.SetRealColor r, g, b, 1
   G_SEL.Clear
+  Err.Clear
+End Sub
+
+' ---------- sheet metal: Aerospace Sheet Metal features through PowerCopies ----------
+' G_SM_NATIVE: True once CATIA instantiated the PowerCopy of the current part (its web / flanges are not built again
+' with Part Design). Every step is logged with CATIA's own error text.
+Dim G_SM_NATIVE, G_SM_INST
+G_SM_NATIVE = False
+Set G_SM_INST = Nothing
+
+' Locale independent number from a cell or value text ("1.6", "1,6", "1.6mm").
+Function CimaToNum(s)
+  Dim x, sep
+  CimaToNum = -1
+  On Error Resume Next
+  x = Trim(LCase(CStr(s)))
+  x = Trim(Replace(Replace(x, "mm", ""), "deg", ""))
+  sep = Mid(CStr(1.5), 2, 1)
+  x = Replace(Replace(x, ",", sep), ".", sep)
+  If Len(x) > 0 And IsNumeric(x) Then CimaToNum = CDbl(x)
+  Err.Clear
+End Function
+
+Function CimaNameOf(o)
+  CimaNameOf = ""
+  On Error Resume Next
+  CimaNameOf = CStr(o.Name)
+  Err.Clear
+End Function
+
+' Geometrical set for the PowerCopy inputs: Imported_Elements, else Working_Elements (or CIMA's own set).
+Function CimaSmInputSet()
+  Dim i, n
+  Set CimaSmInputSet = G_CONSTR
+  On Error Resume Next
+  For i = 1 To G_PART.HybridBodies.Count
+    n = LCase(Replace(Replace(G_PART.HybridBodies.Item(i).Name, " ", "_"), "-", "_"))
+    If n = "imported_elements" Or n = "imported_element" Or n = "elementos_importados" Then
+      Set CimaSmInputSet = G_PART.HybridBodies.Item(i)
+      Exit For
+    End If
+  Next
+  Err.Clear
+  CimaLog "info", "Chapa nativa: entradas de la PowerCopy en el set geometrico «" & CimaNameOf(CimaSmInputSet) & "»"
+End Function
+
+' Plane a x + b y + c z = d (normal a, b, c) named name in the set hb; Nothing (and an error line) on failure.
+Function CimaSmPlane(hb, name, a, b, c, d)
+  Dim pl
+  Set CimaSmPlane = Nothing
+  On Error Resume Next
+  Err.Clear
+  Set pl = G_HSF.AddNewPlaneEquation(a, b, c, d)
+  If CimaErr("HybridShapeFactory.AddNewPlaneEquation (" & name & ")") Then
+    CimaLog "error", "Chapa nativa: " & CIMA_LASTERR
+    Exit Function
+  End If
+  hb.AppendHybridShape pl
+  pl.Name = name
+  G_PART.UpdateObject pl
+  If CimaErr("plano " & name) Then
+    CimaLog "error", "Chapa nativa: " & CIMA_LASTERR
+    Exit Function
+  End If
+  Set CimaSmPlane = pl
+End Function
+
+' Line between two points (created hidden in the same set) named name; Nothing (and an error line) on failure.
+Function CimaSmLine(hb, name, x1, y1, z1, x2, y2, z2)
+  Dim p1, p2, l
+  Set CimaSmLine = Nothing
+  On Error Resume Next
+  Err.Clear
+  Set p1 = G_HSF.AddNewPointCoord(x1, y1, z1)
+  hb.AppendHybridShape p1
+  p1.Name = name & "_Inicio"
+  Set p2 = G_HSF.AddNewPointCoord(x2, y2, z2)
+  hb.AppendHybridShape p2
+  p2.Name = name & "_Fin"
+  G_PART.UpdateObject p1
+  G_PART.UpdateObject p2
+  If CimaErr("HybridShapeFactory.AddNewPointCoord (" & name & ")") Then
+    CimaLog "error", "Chapa nativa: " & CIMA_LASTERR
+    Exit Function
+  End If
+  Set l = G_HSF.AddNewLinePtPt(G_PART.CreateReferenceFromObject(p1), G_PART.CreateReferenceFromObject(p2))
+  If CimaErr("HybridShapeFactory.AddNewLinePtPt (" & name & ")") Then
+    CimaLog "error", "Chapa nativa: " & CIMA_LASTERR
+    Exit Function
+  End If
+  hb.AppendHybridShape l
+  l.Name = name
+  G_PART.UpdateObject l
+  If CimaErr("linea " & name) Then
+    CimaLog "error", "Chapa nativa: " & CIMA_LASTERR
+    Exit Function
+  End If
+  CimaHide p1
+  CimaHide p2
+  Set CimaSmLine = l
+End Function
+
+' True for a design table (it has configurations).
+Function CimaIsDt(r)
+  Dim n
+  CimaIsDt = False
+  On Error Resume Next
+  n = Empty
+  n = r.ConfigurationsNb
+  If Err.Number = 0 And Not IsEmpty(n) Then
+    If n > 0 Then CimaIsDt = True
+  End If
+  Err.Clear
+End Function
+
+' Thickness design table of the start model: the design table whose name has "thickness" ("SheetMetal Thickness
+' Table"), else the first design table; first among Part.Relations, then under the Sheet Metal Parameter feature.
+Function CimaSmDesignTable()
+  Dim rels, i, k, r, cand, smp, names
+  Set CimaSmDesignTable = Nothing
+  Set cand = Nothing
+  On Error Resume Next
+  names = Array("Sheet Metal Parameter.1", "Sheet Metal Parameters.1", "SheetMetal Parameter.1", "Sheet Metal Parameter")
+  For k = 0 To 1
+    Set rels = Nothing
+    If k = 0 Then
+      Set rels = G_PART.Relations
+    Else
+      Set smp = Nothing
+      For i = 0 To UBound(names)
+        Err.Clear
+        Set smp = G_PART.FindObjectByName(names(i))
+        If Err.Number <> 0 Then Set smp = Nothing
+        If Not smp Is Nothing Then Exit For
+      Next
+      Err.Clear
+      If Not smp Is Nothing Then Set rels = G_PART.Relations.SubList(smp, True)
+      If Err.Number <> 0 Then Set rels = Nothing
+    End If
+    Err.Clear
+    If Not rels Is Nothing Then
+      For i = 1 To rels.Count
+        Set r = Nothing
+        Set r = rels.Item(i)
+        If Err.Number <> 0 Then Set r = Nothing
+        Err.Clear
+        If Not r Is Nothing Then
+          If CimaIsDt(r) Then
+            If InStr(LCase(CimaNameOf(r)), "thickness") > 0 Then
+              Set CimaSmDesignTable = r
+              Exit Function
+            End If
+            If cand Is Nothing Then Set cand = r
+          End If
+        End If
+      Next
+    End If
+    If Not cand Is Nothing Then
+      Set CimaSmDesignTable = cand
+      Exit Function
+    End If
+  Next
+End Function
+
+' Layout of a design table: row of the column names (0 or 1 in CellAsString numbering, -1 unknown) and the columns of
+' the standard (SheetMetalStandard / StandardName) and of the thickness.
+Sub CimaDtLayout(dt, hdr, colStd, colT)
+  Dim r, c, h, nc
+  hdr = -1
+  colStd = 0
+  colT = 0
+  On Error Resume Next
+  nc = dt.ColumnsNb
+  For r = 0 To 1
+    For c = 1 To nc
+      h = ""
+      h = LCase(Trim(dt.CellAsString(r, c)))
+      Err.Clear
+      If colStd = 0 And InStr(h, "standard") > 0 Then colStd = c
+      If colT = 0 And InStr(h, "thickness") > 0 Then colT = c
+    Next
+    If colStd > 0 Or colT > 0 Then
+      hdr = r
+      Exit Sub
+    End If
+  Next
+  Err.Clear
+End Sub
+
+' Row (CellAsString numbering) of standard std (any column when the standard column is unknown) or, with std = "",
+' the first row of thickness t. 0 when absent.
+Function CimaDtFind(dt, std, t, hdr, colStd, colT)
+  Dim r, c, nr, nc, v, r0
+  CimaDtFind = 0
+  On Error Resume Next
+  nr = dt.ConfigurationsNb
+  nc = dt.ColumnsNb
+  r0 = hdr + 1
+  If hdr < 0 Then r0 = 0
+  For r = r0 To nr + 1
+    If Len(std) > 0 Then
+      For c = 1 To nc
+        If colStd = 0 Or c = colStd Then
+          v = ""
+          v = Trim(dt.CellAsString(r, c))
+          Err.Clear
+          If StrComp(v, std, 1) = 0 Then
+            CimaDtFind = r
+            Exit Function
+          End If
+        End If
+      Next
+    ElseIf colT > 0 Then
+      v = ""
+      v = dt.CellAsString(r, colT)
+      Err.Clear
+      If Abs(CimaToNum(v) - t) < 0.0001 Then
+        CimaDtFind = r
+        Exit Function
+      End If
+    End If
+  Next
+  Err.Clear
+End Function
+
+' Parameter of the part whose own name (after the last "\\") is one of names ("|a|b|", lower case); those of the
+' sheet metal parameters first. Nothing when absent.
+Function CimaSmParam(names)
+  Dim i, p, n, k
+  Set CimaSmParam = Nothing
+  On Error Resume Next
+  For i = 1 To G_PART.Parameters.Count
+    Set p = Nothing
+    Set p = G_PART.Parameters.Item(i)
+    If Err.Number <> 0 Then Set p = Nothing
+    Err.Clear
+    If Not p Is Nothing Then
+      n = LCase(CimaNameOf(p))
+      k = InStrRev(n, "\\")
+      If InStr(names, "|" & Mid(n, k + 1) & "|") > 0 Then
+        If CimaSmParam Is Nothing Then Set CimaSmParam = p
+        If InStr(n, "sheet") > 0 Then
+          Set CimaSmParam = p
+          Exit Function
+        End If
+      End If
+    End If
+  Next
+  Err.Clear
+End Function
+
+' Value (mm) of the sheet metal parameter named in names, or -1.
+Function CimaSmValue(names)
+  Dim p
+  CimaSmValue = -1
+  On Error Resume Next
+  Set p = CimaSmParam(names)
+  If p Is Nothing Then Exit Function
+  CimaSmValue = p.Value
+  If Err.Number <> 0 Or IsEmpty(CimaSmValue) Then
+    Err.Clear
+    CimaSmValue = CimaToNum(p.ValueAsString)
+  End If
+  Err.Clear
+End Function
+
+' Sets the configuration of the thickness table and updates the part. Returns 1 when the Thickness parameter is then
+' t, 0 when it is another value, -1 when there is no Thickness parameter to check.
+Function CimaSmApplyConf(dt, conf, t)
+  Dim v
+  On Error Resume Next
+  Err.Clear
+  dt.Configuration = conf
+  If CimaErr("DesignTable.Configuration = " & conf) Then CimaLog "warn", "Chapa: " & CIMA_LASTERR
+  G_PART.Update
+  Err.Clear
+  v = CimaSmValue("|thickness|")
+  If v < 0 Then
+    CimaSmApplyConf = -1
+  ElseIf Abs(v - t) < 0.0001 Then
+    CimaSmApplyConf = 1
+  Else
+    CimaSmApplyConf = 0
+  End If
+End Function
+
+' Selects the sheet standard std in the thickness table of the start model (the row whose standard is std; without
+' it, the first row of thickness t) and checks the Thickness parameter; reports the bend radius of the standard.
+Sub CimaSmStandard(std, t, r)
+  Dim dt, nm, hdr, colStd, colT, row, conf, res, alt, rb, label
+  On Error Resume Next
+  Set dt = CimaSmDesignTable()
+  If dt Is Nothing Then
+    CimaLog "warn", "Chapa: el modelo de inicio no tiene tabla de espesores (tabla de diseno «SheetMetal Thickness Table»): no se selecciona el estandar " & std
+  Else
+    nm = CimaNameOf(dt)
+    CimaDtLayout dt, hdr, colStd, colT
+    row = 0
+    If Len(std) > 0 Then
+      row = CimaDtFind(dt, std, t, hdr, colStd, colT)
+      If row = 0 Then CimaLog "warn", "Chapa: el estandar " & std & " no esta en la tabla «" & nm & "»; se busca una fila de espesor " & CimaNum(t) & " mm"
+    End If
+    If row = 0 Then row = CimaDtFind(dt, "", t, hdr, colStd, colT)
+    If row = 0 Then
+      CimaLog "error", "Chapa: la tabla «" & nm & "» no tiene el estandar " & std & " ni una fila de espesor " & CimaNum(t) & " mm: queda la configuracion del modelo de inicio"
+    Else
+      ' CellAsString numbers the column names as row 0 (or 1): the configuration is the row below them.
+      conf = row
+      If hdr > 0 Then conf = row - hdr
+      res = CimaSmApplyConf(dt, conf, t)
+      If res = 0 Then
+        alt = row - 1
+        If hdr > 0 Then alt = row
+        If alt >= 1 And alt <> conf Then
+          If CimaSmApplyConf(dt, alt, t) = 1 Then
+            CimaLog "info", "Chapa: configuracion " & alt & " (la " & conf & " no daba el espesor " & CimaNum(t) & " mm)"
+            conf = alt
+            res = 1
+          Else
+            dt.Configuration = conf
+            G_PART.Update
+            Err.Clear
+          End If
+        End If
+      End If
+      label = std
+      If colStd > 0 Then
+        label = Trim(dt.CellAsString(row, colStd))
+        If Err.Number <> 0 Then label = std
+        Err.Clear
+      End If
+      If res = 1 Then
+        CimaLog "info", "Chapa: tabla «" & nm & "», configuracion " & conf & " (" & label & "): espesor " & CimaNum(t) & " mm comprobado"
+      ElseIf res = 0 Then
+        CimaLog "error", "Chapa: tras elegir la configuracion " & conf & " de «" & nm & "» el parametro Thickness vale " & CimaNum(CimaSmValue("|thickness|")) & " mm y no " & CimaNum(t) & " mm"
+      Else
+        CimaLog "warn", "Chapa: configuracion " & conf & " de «" & nm & "» elegida; no hay parametro Thickness para comprobar el espesor"
+      End If
+    End If
+  End If
+  Err.Clear
+  rb = CimaSmValue("|bend radius|bendradius|defaultbendradius|default bend radius|")
+  If rb >= 0 And Abs(rb - r) > 0.0001 Then
+    CimaLog "warn", "Chapa: el radio de plegado de la chapa en CATIA es " & CimaNum(rb) & " mm y en CIMA " & CimaNum(r) & " mm; el ala de la PowerCopy usa el de CATIA salvo que su radio sea un parametro publicado"
+  End If
+  Err.Clear
+End Sub
+
+' Puts one input of the PowerCopy: first the object itself, then a reference to it.
+Function CimaSmPutInput(f, name, obj)
+  Dim e0
+  CimaSmPutInput = False
+  On Error Resume Next
+  Err.Clear
+  f.PutInputData name, obj
+  If Err.Number = 0 Then
+    CimaLog "info", "PowerCopy: PutInputData """ & name & """ <- " & CimaNameOf(obj) & " (objeto)"
+    CimaSmPutInput = True
+    Exit Function
+  End If
+  e0 = Err.Description & " (" & Err.Number & ")"
+  Err.Clear
+  f.PutInputData name, G_PART.CreateReferenceFromObject(obj)
+  If Err.Number = 0 Then
+    CimaLog "info", "PowerCopy: PutInputData """ & name & """ <- " & CimaNameOf(obj) & " (referencia; con el objeto: " & e0 & ")"
+    CimaSmPutInput = True
+    Exit Function
+  End If
+  CimaLog "error", "PowerCopy: PutInputData """ & name & """ <- " & CimaNameOf(obj) & ": con el objeto " & e0 & "; con la referencia " & Err.Description & " (" & Err.Number & ")"
+  Err.Clear
+End Function
+
+' Values a published parameter of the PowerCopy ("30mm", "90deg"); a missing parameter is only a warning.
+Sub CimaSmSetParam(f, name, value)
+  Dim p
+  On Error Resume Next
+  Err.Clear
+  Set p = Nothing
+  Set p = f.GetParameter(name)
+  If Err.Number <> 0 Or p Is Nothing Then
+    CimaLog "warn", "PowerCopy: no existe el parametro publicado """ & name & """ (" & Err.Description & "): queda el valor de la PowerCopy"
+    Err.Clear
+    Exit Sub
+  End If
+  p.ValuateFromString value
+  If Err.Number <> 0 Then
+    CimaLog "warn", "PowerCopy: """ & name & """ = " & value & " no aplicado: " & Err.Description & " (" & Err.Number & ")"
+  Else
+    CimaLog "info", "PowerCopy: parametro """ & name & """ = " & value
+  End If
+  Err.Clear
+End Sub
+
+Sub CimaSmCloseDoc(d)
+  On Error Resume Next
+  If IsObject(d) Then
+    If Not d Is Nothing Then
+      d.Close
+      If Not G_DOC Is Nothing Then G_DOC.Activate
+    End If
+  End If
+  Err.Clear
+End Sub
+
+' Instantiates PowerCopy pcName of the CATPart file in G_PART (InstanceFactory). names / objs: input names and
+' objects; pnames / pvalues: published parameters and their values. True when CATIA instantiated it (G_SM_INST).
+Function CimaSmInstantiate(file, pcName, names, objs, pnames, pvalues)
+  Dim f, i, ok, e0, opened, ex
+  CimaSmInstantiate = False
+  Set G_SM_INST = Nothing
+  Set opened = Nothing
+  On Error Resume Next
+  Err.Clear
+  ex = True
+  ex = G_APP.FileSystem.FileExists(file)
+  If Err.Number <> 0 Then ex = True
+  Err.Clear
+  If Not ex Then
+    CimaLog "error", "PowerCopy: no se encuentra el CATPart de las PowerCopies: " & file
+    Exit Function
+  End If
+  Set f = G_PART.GetCustomerFactory("InstanceFactory")
+  If CimaErr("Part.GetCustomerFactory(""InstanceFactory"")") Then
+    CimaLog "error", "PowerCopy: " & CIMA_LASTERR
+    Exit Function
+  End If
+  f.BeginInstanceFactory pcName, file
+  If Err.Number <> 0 Then
+    e0 = Err.Description & " (" & Err.Number & ")"
+    Err.Clear
+    ' Some versions need the document of the PowerCopy open in the session: open it and try again.
+    ok = False
+    Set opened = G_APP.Documents.Open(file)
+    If Err.Number <> 0 Then
+      e0 = e0 & "; Documents.Open: " & Err.Description & " (" & Err.Number & ")"
+      Set opened = Nothing
+    Else
+      CimaLog "info", "PowerCopy: BeginInstanceFactory fallo (" & e0 & "); se abre " & file & " y se reintenta"
+      If Not G_DOC Is Nothing Then G_DOC.Activate
+      Err.Clear
+      f.BeginInstanceFactory pcName, file
+      If Err.Number = 0 Then
+        ok = True
+      Else
+        e0 = e0 & "; con el documento abierto: " & Err.Description & " (" & Err.Number & ")"
+      End If
+    End If
+    Err.Clear
+    If Not ok Then
+      CimaLog "error", "PowerCopy: BeginInstanceFactory """ & pcName & """, """ & file & """: " & e0
+      CimaSmCloseDoc opened
+      Exit Function
+    End If
+  End If
+  CimaLog "info", "PowerCopy: BeginInstanceFactory """ & pcName & """ correcto"
+  f.BeginInstantiate
+  If CimaErr("InstanceFactory.BeginInstantiate") Then
+    CimaLog "error", "PowerCopy: " & CIMA_LASTERR
+    f.EndInstanceFactory
+    Err.Clear
+    CimaSmCloseDoc opened
+    Exit Function
+  End If
+  ok = True
+  For i = 0 To UBound(names)
+    If Not CimaSmPutInput(f, names(i), objs(i)) Then ok = False
+  Next
+  If ok Then
+    For i = 0 To UBound(pnames)
+      CimaSmSetParam f, pnames(i), pvalues(i)
+    Next
+    Err.Clear
+    Set G_SM_INST = f.Instantiate()
+    If CimaErr("InstanceFactory.Instantiate") Then
+      CimaLog "error", "PowerCopy: " & CIMA_LASTERR
+      Set G_SM_INST = Nothing
+      ok = False
+    Else
+      CimaLog "info", "PowerCopy: Instantiate correcto (" & CimaNameOf(G_SM_INST) & ")"
+    End If
+  End If
+  Err.Clear
+  f.EndInstantiate
+  If CimaErr("InstanceFactory.EndInstantiate") Then CimaLog "warn", "PowerCopy: " & CIMA_LASTERR
+  f.EndInstanceFactory
+  If CimaErr("InstanceFactory.EndInstanceFactory") Then CimaLog "warn", "PowerCopy: " & CIMA_LASTERR
+  CimaSmCloseDoc opened
+  CimaSmInstantiate = ok
+End Function
+
+' After a successful instantiation: updates the part, lists what CATIA created (features of the body, new bodies),
+' moves on to a new body if the PowerCopy created one, compares the volume with CIMA's and reports the web and flange.
+Sub CimaSmReport(webId, flangeId, pcName, nb0, ns0, v0, vExpected)
+  Dim nb1, ns1, k, j, created, body, upd, v1, msg
+  On Error Resume Next
+  Err.Clear
+  upd = ""
+  G_PART.Update
+  If Err.Number <> 0 Then upd = Err.Description & " (" & Err.Number & ")"
+  Err.Clear
+  created = ""
+  ns1 = G_BODY.Shapes.Count
+  For k = ns0 + 1 To ns1
+    created = created & CimaNameOf(G_BODY.Shapes.Item(k)) & ", "
+  Next
+  nb1 = G_PART.Bodies.Count
+  If nb1 > nb0 Then
+    For k = nb0 + 1 To nb1
+      Set body = G_PART.Bodies.Item(k)
+      created = created & "cuerpo nuevo " & CimaNameOf(body) & " ("
+      For j = 1 To body.Shapes.Count
+        created = created & CimaNameOf(body.Shapes.Item(j)) & ", "
+      Next
+      created = created & ") "
+    Next
+    Set body = G_PART.Bodies.Item(nb1)
+    CimaLog "warn", "PowerCopy: CATIA ha creado el cuerpo «" & CimaNameOf(body) & "» (la PowerCopy contiene un cuerpo); se renombra CIMA_Chapa y las operaciones siguientes van en el"
+    body.Name = "CIMA_Chapa"
+    Set G_BODY = body
+    G_PART.InWorkObject = G_BODY
+  End If
+  Err.Clear
+  If Len(created) = 0 Then created = "sin operaciones nuevas visibles en el cuerpo"
+  CimaLog "info", "PowerCopy «" & pcName & "» instanciada: " & created
+  v1 = CimaVolume()
+  msg = ""
+  If v1 >= 0 And v0 >= 0 Then
+    msg = "volumen en CATIA " & CimaNum(Round(v1 - v0, 1)) & " mm3, en CIMA " & CimaNum(Round(vExpected, 1)) & " mm3"
+    If Abs(v1 - v0 - vExpected) <= 0.005 * vExpected Then
+      CimaLog "info", "Chapa nativa: " & msg & " (coinciden)"
+    ElseIf v1 - v0 <= 0.000001 Then
+      CimaLog "error", "Chapa nativa: la PowerCopy no ha anadido material al cuerpo (" & msg & ")"
+    Else
+      CimaLog "warn", "Chapa nativa: " & msg & ": revisa el espesor (estandar), el radio, la altura del ala y el lado del material (Ajustes › CATIA permite invertir la normal de los planos)"
+    End If
+  End If
+  If Len(upd) > 0 Then
+    CimaFeature webId, "error", "PowerCopy «" & pcName & "» instanciada, pero la pieza no se actualiza: " & upd
+    CimaFeature flangeId, "error", "PowerCopy «" & pcName & "» instanciada, pero la pieza no se actualiza: " & upd
+  Else
+    CimaFeature webId, "ok", "Aerospace Sheet Metal (PowerCopy «" & pcName & "»): " & created
+    CimaFeature flangeId, "ok", "Aerospace Sheet Metal (PowerCopy «" & pcName & "»)"
+  End If
   Err.Clear
 End Sub
 ' =================== end CIMA runtime ===================

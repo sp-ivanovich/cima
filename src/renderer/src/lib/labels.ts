@@ -13,6 +13,8 @@ export const FEATURE_LABELS: Record<FeatureType, string> = {
   mirror: 'Simetría',
   linearPattern: 'Patrón lineal',
   circularPattern: 'Patrón circular',
+  web: 'Alma (chapa)',
+  flange: 'Ala (chapa)',
 }
 
 /** Short glyph per feature type (rendered inside a small badge). */
@@ -28,6 +30,8 @@ export const FEATURE_GLYPHS: Record<FeatureType, string> = {
   mirror: '⇋',
   linearPattern: '⋯',
   circularPattern: '✲',
+  web: '▭',
+  flange: '⌐',
 }
 
 export function featureLabel(type: string): string {

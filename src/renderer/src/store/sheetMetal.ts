@@ -6,6 +6,7 @@
 import { create } from 'zustand'
 import type { CadModel } from '@shared/model/schema'
 import { partContext, resolveModelParameters } from '@shared/model/evaluate'
+import { isWebPart } from '@shared/model/sheet-metal'
 import { sheetMetalContext, type SheetMetalChoice, type SheetMetalTableCatalog } from '@shared/sheet-metal-table'
 import type { AuditFinding } from '../kernel/protocol'
 import { cima } from '../lib/bridge'
@@ -112,7 +113,7 @@ export function sheetMetalFindings(model: CadModel): AuditFinding[] {
         part: part.id,
         fix: true,
         message: `«${part.name}» no es una pieza de chapa (modo chapa activo).`,
-        llm: `Sheet-metal mode is on: part "${part.id}" must be a sheet-metal part (add the "sheetMetal" block, thickness ${choice.thickness} mm, inner bend radius ${choice.defaultBendRadius} mm, constant thickness walls).`,
+        llm: `Sheet-metal mode is on: part "${part.id}" must be a sheet-metal part (add the "sheetMetal" block: thickness ${choice.thickness} mm, inner bend radius ${choice.defaultBendRadius} mm, standard "${choice.standard}"; describe it with a web and flanges).`,
       })
       continue
     }
@@ -124,6 +125,42 @@ export function sheetMetalFindings(model: CadModel): AuditFinding[] {
       r = part.sheetMetal.bendRadius === undefined ? NaN : ctx.n(part.sheetMetal.bendRadius, 'sheetMetal.bendRadius')
     } catch {
       continue
+    }
+    const named = part.sheetMetal.standard
+    if (named) {
+      const row = rows.find((x) => x.standard === named)
+      if (!row) {
+        out.push({
+          severity: 'error',
+          code: 'sheetmetal',
+          part: part.id,
+          fix: true,
+          message: `Estándar «${named}» de «${part.name}»: no es un estándar válido de la tabla ${choice.table}.`,
+          llm: `Part "${part.id}" uses sheetMetal.standard "${named}", which is not a valid standard of the confirmed table. Use "${choice.standard}" (${choice.thickness} mm) or another valid standard of the table.`,
+        })
+        continue
+      }
+      if (Math.abs(row.thickness - t) > 1e-6) {
+        out.push({
+          severity: 'error',
+          code: 'sheetmetal',
+          part: part.id,
+          fix: true,
+          message: `El estándar «${named}» es de ${String(row.thickness).replace('.', ',')} mm y «${part.name}» tiene ${String(t).replace('.', ',')} mm.`,
+          llm: `Standard "${named}" has thickness ${row.thickness} mm but part "${part.id}" has sheet thickness ${t} mm: make them agree (thickness ${row.thickness} mm, or the standard of ${t} mm).`,
+        })
+        continue
+      }
+    }
+    if (!isWebPart(part)) {
+      out.push({
+        severity: 'info',
+        code: 'sheetmetal',
+        part: part.id,
+        fix: false,
+        message: `«${part.name}» está descrita como sólido de espesor constante: en CATIA se construye con Part Design, no con alma y alas de Aerospace Sheet Metal.`,
+        llm: `Part "${part.id}" is described as a constant-thickness solid, so CATIA gets a Part Design solid instead of Aerospace Sheet Metal features. If its shape fits a web (4-edge outline) with flanges, prefer that description; otherwise tell the user in one sentence why it cannot.`,
+      })
     }
     const std = rows.find((x) => Math.abs(x.thickness - t) < 1e-6)
     if (!std) {

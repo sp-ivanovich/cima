@@ -109,3 +109,36 @@
 .composer {
   position: relative;
 }
+
+/* Ajustes › CATIA: PowerCopies of sheet metal. */
+.pc-settings .pc-subhead {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* CATIA tab: how each sheet-metal part is built (Aerospace Sheet Metal or Part Design) and why. */
+.sm-route {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sm-route-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.sm-route-row.native {
+  color: var(--accent-3);
+}
+.sm-route-row.solid {
+  color: var(--text-2);
+}
+.sm-route-row > .icon {
+  flex: none;
+  margin-top: 2px;
+}

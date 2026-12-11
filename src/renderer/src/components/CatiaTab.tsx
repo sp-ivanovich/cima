@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CatiaScriptOptions, CatiaStartModel, CatiaStatus } from '@shared/catia/types'
-import { allowedStartModels, isSheetMetalModel, sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
+import { allowedStartModels, isSheetMetalModel, sheetMetalRoutes, sheetMetalStartModelProblem } from '@shared/catia/sheet-metal'
 import { useReference } from '../store/reference'
 import { useCatia } from '../store/catia'
 import { useModel } from '../store/model'
@@ -335,6 +335,42 @@ function ScriptModal({ onClose }: { onClose: () => void }) {
   )
 }
 
+/**
+ * How each sheet-metal part will be built in CATIA: Aerospace Sheet Metal features through the PowerCopy, or a Part
+ * Design solid (and why), with a shortcut to the PowerCopy settings.
+ */
+function SheetMetalRouteInfo() {
+  const model = useModel((s) => s.model)
+  const settings = useSettings((s) => s.settings)
+  const status = useCatia((s) => s.status)
+  const startModel = useCatia((s) => s.startModel)
+  const startModelName = useCatia((s) => s.startModelName)
+  const routes = useMemo(
+    () => (model ? sheetMetalRoutes(model, catiaOptions(settings, status, 'vbs', startModel, startModelName)) : []),
+    [model, settings, status, startModel, startModelName],
+  )
+  if (!model || routes.length === 0) return null
+  const configure = routes.some((r) => !r.route.native && r.route.reason.includes('Ajustes › CATIA'))
+  return (
+    <div className="sm-route">
+      {routes.map(({ part, route }) => (
+        <div key={part.id} className={`sm-route-row ${route.native ? 'native' : 'solid'}`}>
+          <Icon name={route.native ? 'check' : 'layers'} size={12} />
+          <span className="wrap-anywhere">
+            {model.parts.length > 1 ? <strong>{part.name}: </strong> : null}
+            {route.reason}
+          </span>
+        </div>
+      ))}
+      {configure && (
+        <button className="link-btn small" onClick={() => useUi.getState().setSettingsOpen(true, 'catia')}>
+          <Icon name="gear" size={12} /> Configurar las PowerCopies de chapa
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Banner that says what kind of work is going to CATIA. */
 function ModeBanner({ icon, title, children, tone }: { icon: Parameters<typeof Icon>[0]['name']; title: string; children: ReactNode; tone: 'cima' | 'native' }) {
   return (
@@ -394,6 +430,8 @@ function SendSection({ running, onScript }: { running: boolean; onScript: () => 
           )}
         </ModeBanner>
       )}
+
+      {model && !editsPart && <SheetMetalRouteInfo />}
 
       {model && !editsPart && (
         <>

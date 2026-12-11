@@ -5,9 +5,36 @@
 var MOCK = { sketches: 0, features: [], formulas: [], params: [], problems: [], saved: [], positions: [], volume: 0, strings: [], sets: 0, cleared: 0, lastDoc: null,
   views: [], texts: 0, leaders: 0, lines2d: 0, tables: 0, genDims: 0, annotations: 0, ftaDims: 0, faceRadius: 0,
   sections: 0, details: 0, ftaTexts: 0, docs: [], app: null, deleted: 0, docsAdded: 0, setsAdded: 0, planesIn: {},
-  dims: 0, dimMoves: 0, dimPrefixes: 0, dimTypes: [], gbs: [], tplWrites: [], closed: 0, watch: [] };
+  dims: 0, dimMoves: 0, dimPrefixes: 0, dimTypes: [], gbs: [], tplWrites: [], closed: 0, watch: [],
+  // Sheet metal: ASD start model (thickness design table) and the PowerCopy of the instance factory.
+  asd: null, pc: null, sm: { calls: [], puts: [], values: [], inputs: [], hidden: 0, instances: 0, conf: 0, thickness: -1, opened: 0 } };
 // FTA tests: makes the topology search return cylindrical faces of this radius (0 = no faces, as before).
 function MockSetFaceRadius(r) { MOCK.faceRadius = r; }
+
+// ASD start model opened by Documents.NewFrom(*.CATPart): sets Imported_Elements and Working_Elements and the design
+// table "SheetMetal Thickness Table" (rows "std,thickness,rmin,rdef;..."; the column names are CellAsString row
+// headerRow, 0 or 1). underSmp: the table is only reachable under the Sheet Metal Parameter feature (Relations.SubList).
+function MockAsdStart(rows, headerRow, underSmp) {
+  var data = [];
+  var list = String(rows).split(';');
+  for (var i = 0; i < list.length; i++) if (list[i]) data.push(list[i].split(','));
+  MOCK.asd = { rows: data, headerRow: headerRow || 0, underSmp: !!underSmp };
+}
+
+// PowerCopy known by the instance factory: inputs and published parameters ("a|b|c"), behaviour flags:
+// refOnly (PutInputData refuses objects), failInput=<name> (that input is refused), newBody (instantiation creates a
+// body), needOpen (BeginInstanceFactory fails until the document is opened), noFile (the CATPart does not exist),
+// failInstantiate (Instantiate raises an error). angle: expected angle between web and flange planes (degrees);
+// volume: volume the instantiated features add to the body (mm3).
+function MockPowerCopy(name, inputs, params, flags, angle, volume) {
+  MOCK.pc = { name: name, inputs: String(inputs).split('|'), params: params ? String(params).split('|') : [], flags: '|' + (flags || '') + '|', angle: angle || 90, volume: volume || 0 };
+}
+function pcFlag(f) { return MOCK.pc && MOCK.pc.flags.indexOf('|' + f + '|') >= 0; }
+function pcFlagValue(f) {
+  if (!MOCK.pc) return null;
+  var m = new RegExp('\\|' + f + '=([^|]*)\\|').exec(MOCK.pc.flags);
+  return m ? m[1] : null;
+}
 
 function mockProblem(msg) { MOCK.problems.push(msg); }
 function toArr(a) { try { return new VBArray(a).toArray(); } catch (e) { return null; } }
@@ -18,7 +45,9 @@ function limit() { return obj({ LimitMode: 0, Dimension: param(0) }); }
 // String parameters (CIMA model storage) and parameter sets of a Part or Product.
 function newParams() {
   var params = obj({ Count: 0 });
-  params.Item = function (i) { return param(0); };
+  var named = [];
+  params.Item = function (i) { return named[i - 1] || param(0); };
+  params.__add = function (p) { named.push(p); params.Count = named.length; };
   params.Remove = function () {};
   params.CreateString = function (n, v) {
     if (arguments.length !== 2 || typeof v !== 'string') mockProblem('CreateString expects (name, string)');
@@ -49,6 +78,152 @@ function newParams() {
   sets.Item = function (i) { return setList[i - 1] || obj({ Name: 'x' }); };
   params.RootParameterSet = obj({ ParameterSets: sets });
   return params;
+}
+
+// Shapes of a body: a real list (features created by a PowerCopy are listed; Part Design features of the mock are not).
+function newShapes() {
+  var list = [];
+  var s = obj({ Count: 0 });
+  s.Item = function (i) { return list[i - 1] || obj({}); };
+  s.__add = function (o) { list.push(o); s.Count = list.length; };
+  return s;
+}
+
+// Checks the geometry given to the web + flange PowerCopy: the four lines lie in the web plane, the flange edge
+// lies in the flange plane and both planes make the expected angle.
+function checkPowerCopyInputs(given) {
+  var names = MOCK.pc.inputs;
+  if (names.length !== 6) return;
+  var wp = given[names[0]], fp = given[names[5]];
+  if (!wp || !wp.eq || !fp || !fp.eq) { mockProblem('PowerCopy: planes expected for ' + names[0] + ' and ' + names[5]); return; }
+  var unit = function (e) { return Math.abs(Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) - 1) < 1e-9; };
+  if (!unit(wp.eq) || !unit(fp.eq)) mockProblem('PowerCopy: plane normals must be unit vectors');
+  var dist = function (e, p) { return Math.abs(e[0] * p[0] + e[1] * p[1] + e[2] * p[2] - e[3]); };
+  for (var i = 1; i <= 4; i++) {
+    var l = given[names[i]];
+    if (!l || !l.a || !l.b) { mockProblem('PowerCopy: line expected for ' + names[i]); continue; }
+    if (dist(wp.eq, l.a) > 1e-6 || dist(wp.eq, l.b) > 1e-6) mockProblem('PowerCopy: line ' + names[i] + ' is not in the web plane');
+  }
+  var edge = given[names[1]];
+  if (edge && edge.a && (dist(fp.eq, edge.a) > 1e-6 || dist(fp.eq, edge.b) > 1e-6)) mockProblem('PowerCopy: the flange edge is not in the flange plane');
+  var c = Math.abs(wp.eq[0] * fp.eq[0] + wp.eq[1] * fp.eq[1] + wp.eq[2] * fp.eq[2]);
+  if (Math.abs(c - Math.abs(Math.cos(MOCK.pc.angle * Math.PI / 180))) > 1e-6) mockProblem('PowerCopy: angle between the planes is not ' + MOCK.pc.angle);
+}
+
+// Part.GetCustomerFactory("InstanceFactory"): checks the call order and the inputs, and creates the features.
+function newInstanceFactory(part) {
+  var f = obj({}), state = 0, given = {};
+  f.BeginInstanceFactory = function (name, path) {
+    MOCK.sm.calls.push('BeginInstanceFactory');
+    if (arguments.length !== 2 || typeof name !== 'string' || typeof path !== 'string') mockProblem('BeginInstanceFactory(name, path)');
+    if (!MOCK.pc) throw new Error('no PowerCopy in this mock');
+    if (!/\.catpart$/i.test(path)) mockProblem('BeginInstanceFactory: document ' + path);
+    if (pcFlag('needOpen') && !MOCK.sm.opened) throw new Error('The document of the reference is not loaded');
+    if (name !== MOCK.pc.name) throw new Error('Reference ' + name + ' not found');
+    state = 1;
+  };
+  f.BeginInstantiate = function () {
+    MOCK.sm.calls.push('BeginInstantiate');
+    if (state !== 1) mockProblem('BeginInstantiate without BeginInstanceFactory');
+    state = 2;
+  };
+  f.PutInputData = function (name, o) {
+    if (state !== 2) mockProblem('PutInputData outside BeginInstantiate');
+    if (arguments.length !== 2) mockProblem('PutInputData(name, input)');
+    var known = false;
+    for (var i = 0; i < MOCK.pc.inputs.length; i++) if (MOCK.pc.inputs[i] === name) known = true;
+    if (!known || pcFlagValue('failInput') === name) throw new Error('Input ' + name + ' is not an input of the reference');
+    if (!o) { mockProblem('PutInputData(' + name + ', Nothing)'); throw new Error('no input'); }
+    var target = o.__ref ? o.target : o;
+    if (!target || !target.__hs) mockProblem('PutInputData(' + name + '): not a geometrical element');
+    if (!o.__ref && pcFlag('refOnly')) throw new Error('A reference is expected');
+    given[name] = target;
+    MOCK.sm.puts.push(name + '=' + target.Name + (o.__ref ? '(ref)' : ''));
+  };
+  f.GetParameter = function (name) {
+    if (state !== 2) mockProblem('GetParameter outside BeginInstantiate');
+    var known = false;
+    for (var i = 0; i < MOCK.pc.params.length; i++) if (MOCK.pc.params[i] === name) known = true;
+    if (!known) throw new Error('Parameter ' + name + ' is not published');
+    var p = param(0);
+    p.ValuateFromString = function (s) {
+      if (typeof s !== 'string' || !/^-?[0-9]+(\.[0-9]+)?(mm|deg)$/.test(s)) mockProblem('ValuateFromString(' + s + ')');
+      MOCK.sm.values.push(name + '=' + s);
+    };
+    return p;
+  };
+  f.Instantiate = function () {
+    MOCK.sm.calls.push('Instantiate');
+    if (state !== 2) mockProblem('Instantiate outside BeginInstantiate');
+    for (var i = 0; i < MOCK.pc.inputs.length; i++) if (!given[MOCK.pc.inputs[i]]) throw new Error('Input ' + MOCK.pc.inputs[i] + ' missing');
+    if (pcFlag('failInstantiate')) throw new Error('The instantiation failed');
+      checkPowerCopyInputs(given);
+    MOCK.sm.instances++;
+    var body = part.MainBody;
+    if (pcFlag('newBody')) body = part.Bodies.__add('Body.' + (part.Bodies.Count + 1));
+    body.Shapes.__add(obj({ Name: 'Web.' + MOCK.sm.instances }));
+    body.Shapes.__add(obj({ Name: 'Surfacic Flange.' + MOCK.sm.instances }));
+    MOCK.volume += MOCK.pc.volume || 0;
+    return obj({ Name: MOCK.pc.name });
+  };
+  f.EndInstantiate = function () {
+    MOCK.sm.calls.push('EndInstantiate');
+    if (state !== 2) mockProblem('EndInstantiate without BeginInstantiate');
+    state = 1;
+  };
+  f.EndInstanceFactory = function () {
+    MOCK.sm.calls.push('EndInstanceFactory');
+    if (state !== 1) mockProblem('EndInstanceFactory with the instantiation still open');
+    state = 0;
+  };
+  return f;
+}
+
+// Thickness design table of an ASD start model (see MockAsdStart).
+function newDesignTable(asd) {
+  var header = ['SheetMetalStandard', 'Thickness (mm)', 'MinimumBendRadius (mm)', 'DefaultBendRadius (mm)'];
+  var dt = obj({ Name: 'SheetMetal Thickness Table', Configuration: 1, ConfigurationsNb: asd.rows.length, ColumnsNb: 4 });
+  dt.CellAsString = function (r, c) {
+    if (arguments.length !== 2) mockProblem('CellAsString(row, column)');
+    var k = r - asd.headerRow;
+    if (c < 1 || c > 4 || k < 0 || k > asd.rows.length) throw new Error('CellAsString(' + r + ', ' + c + '): out of the table');
+    return k === 0 ? header[c - 1] : String(asd.rows[k - 1][c - 1]);
+  };
+  return dt;
+}
+
+// ASD content of a part created from an ASD start model: sets, design table and sheet metal parameters.
+function makeAsdPart(part) {
+  var asd = MOCK.asd;
+  part.HybridBodies.Add().Name = 'Imported_Elements';
+  part.HybridBodies.Add().Name = 'Working_Elements';
+  MOCK.setsAdded -= 2;
+  var dt = newDesignTable(asd);
+  var formula = obj({ Name: 'CornerReliefRadiusFormula' });
+  var thickness = obj({ Name: 'Sheet Metal Parameter.1\\Thickness', Value: Number(asd.rows[0][1]) });
+  var bend = obj({ Name: 'Sheet Metal Parameter.1\\Bend Radius', Value: Number(asd.rows[0][3]) });
+  part.Parameters.__add(thickness);
+  part.Parameters.__add(bend);
+  part.Relations.__add(formula);
+  if (!asd.underSmp) part.Relations.__add(dt);
+  var smp = obj({ Name: 'Sheet Metal Parameter.1', __smp: true });
+  part.FindObjectByName = function (n) { if (n === smp.Name) return smp; throw new Error('No object named ' + n); };
+  part.Relations.SubList = function (o, rec) {
+    if (!o || !o.__smp) mockProblem('Relations.SubList of another object');
+    var list = [formula, dt];
+    var c = obj({ Count: 2 });
+    c.Item = function (i) { return list[i - 1]; };
+    return c;
+  };
+  // The design table drives the sheet metal parameters when the part is updated.
+  part.__applyDesignTable = function () {
+    var row = asd.rows[dt.Configuration - 1];
+    MOCK.sm.conf = dt.Configuration;
+    if (!row) return;
+    thickness.Value = Number(row[1]);
+    bend.Value = Number(row[3]);
+    MOCK.sm.thickness = thickness.Value;
+  };
 }
 
 function newPart(doc) {
@@ -92,8 +267,7 @@ function newPart(doc) {
   sketchesObj.Count = 0;
   sketchesObj.Item = function (i) { return obj({}); };
   bodyObj.Sketches = sketchesObj;
-  bodyObj.Shapes = obj({ Count: 0 });
-  bodyObj.Shapes.Item = function (i) { return obj({}); };
+  bodyObj.Shapes = newShapes();
   var refOf = function (o) { return obj({ __ref: true, target: o, DisplayName: 'ref' }); };
   function feature(kind, sk, val) {
     var f = obj({
@@ -125,14 +299,45 @@ function newPart(doc) {
   sf.AddNewMirror = function (r) { if (!r || !r.__ref) mockProblem('mirror without plane reference'); return feature('mirror', null, 0); };
 
   var hsf = obj({});
+  var isNum = function (x) { return typeof x === 'number' && isFinite(x); };
   hsf.AddNewPlaneEquation = function (a, b, c, d) {
-    if (arguments.length !== 4) mockProblem('AddNewPlaneEquation expects 4 args');
-    return obj({ __plane: true, Name: 'Plane' });
+    if (arguments.length !== 4 || !isNum(a) || !isNum(b) || !isNum(c) || !isNum(d)) mockProblem('AddNewPlaneEquation(a, b, c, d)');
+    return obj({ __plane: true, __hs: true, Name: 'Plane', eq: [a, b, c, d] });
+  };
+  hsf.AddNewPointCoord = function (x, y, z) {
+    if (arguments.length !== 3 || !isNum(x) || !isNum(y) || !isNum(z)) mockProblem('AddNewPointCoord(x, y, z)');
+    return obj({ __point: true, __hs: true, Name: 'Point', xyz: [x, y, z] });
+  };
+  hsf.AddNewLinePtPt = function (r1, r2) {
+    if (arguments.length !== 2 || !r1 || !r1.__ref || !r2 || !r2.__ref) mockProblem('AddNewLinePtPt(reference, reference)');
+    var p1 = r1 && r1.target, p2 = r2 && r2.target;
+    if (!p1 || !p1.__point || !p2 || !p2.__point) { mockProblem('AddNewLinePtPt: references to points expected'); return obj({ __hs: true, Name: 'Line' }); }
+    var d = Math.sqrt(Math.pow(p1.xyz[0] - p2.xyz[0], 2) + Math.pow(p1.xyz[1] - p2.xyz[1], 2) + Math.pow(p1.xyz[2] - p2.xyz[2], 2));
+    if (!(d > 1e-6)) mockProblem('AddNewLinePtPt: coincident points');
+    return obj({ __line: true, __hs: true, Name: 'Line', a: p1.xyz, b: p2.xyz });
   };
   var part = obj({
     MainBody: bodyObj, ShapeFactory: sf, HybridShapeFactory: hsf, InWorkObject: null,
     OriginElements: obj({ PlaneXY: obj({}), PlaneYZ: obj({}), PlaneZX: obj({}) })
   });
+  // Bodies: the main body plus the bodies a PowerCopy may create.
+  var bodyList = [bodyObj];
+  var bodies = obj({ Count: 1 });
+  bodies.Item = function (i) { return bodyList[i - 1]; };
+  bodies.__add = function (name) {
+    var b = obj({ Name: name });
+    b.Shapes = newShapes();
+    b.Sketches = sketchesObj;
+    bodyList.push(b);
+    bodies.Count = bodyList.length;
+    return b;
+  };
+  part.Bodies = bodies;
+  part.GetCustomerFactory = function (n) {
+    if (n !== 'InstanceFactory') { mockProblem('GetCustomerFactory(' + n + ')'); throw new Error('unknown factory'); }
+    return newInstanceFactory(part);
+  };
+  part.FindObjectByName = function (n) { throw new Error('No object named ' + n); };
   part.CreateReferenceFromObject = function (o) { if (!o) mockProblem('CreateReferenceFromObject(null)'); return refOf(o); };
   part.UpdateObject = function (o) {
     if (o && o.__feat) {
@@ -141,7 +346,7 @@ function newPart(doc) {
       if (k === 'pocket' || k === 'groove' || k === 'hole') MOCK.volume -= 10;
     }
   };
-  part.Update = function () {};
+  part.Update = function () { if (part.__applyDesignTable) part.__applyDesignTable(); };
   var params = newParams();
   params.CreateDimension = function (n, kind, v) {
     if (kind !== 'LENGTH' && kind !== 'ANGLE') mockProblem('bad dimension kind ' + kind);
@@ -150,7 +355,9 @@ function newPart(doc) {
   params.CreateReal = function (n, v) { MOCK.params.push(n); return param(v); };
   part.Parameters = params;
   var rel = obj({ Count: 0 });
-  rel.Item = function (i) { return obj({ Name: 'r' }); };
+  var relList = [];
+  rel.Item = function (i) { return relList[i - 1] || obj({ Name: 'r' }); };
+  rel.__add = function (r) { relList.push(r); rel.Count = relList.length; };
   rel.Remove = function () {};
   rel.CreateFormula = function (name, comment, target, body) {
     if (arguments.length !== 4) mockProblem('CreateFormula expects 4 args');
@@ -210,7 +417,7 @@ function newSelection() {
   };
   s.Item = function (i) { return obj({ Reference: obj({ __ref: true }), Value: obj({}) }); };
   s.VisProperties = obj({});
-  s.VisProperties.SetShow = function () {};
+  s.VisProperties.SetShow = function (v) { for (var k = 0; k < items.length; k++) if (items[k] && items[k].__point && v === 1) MOCK.sm.hidden++; };
   s.VisProperties.SetRealColor = function (r, g, b, a) { if (arguments.length !== 4) mockProblem('SetRealColor expects 4 args'); };
   return s;
 }
@@ -236,6 +443,7 @@ var docCount = 0;
 function newDocument(kind) {
   docCount++;
   var d = obj({ Name: kind + docCount });
+  d.Activate = function () {};
   d.Selection = newSelection();
   d.GetWorkbench = function (n) { if (n !== 'SPAWorkbench') mockProblem('unknown workbench ' + n); return newSpa(); };
   d.SaveAs = function (p) { MOCK.saved.push(p); };
@@ -519,10 +727,26 @@ function MockCATIA() {
   };
   docs.Item = function (i) { return MOCK.docs[i - 1]; };
   docs.NewFrom = function (path) {
+    if (typeof path === 'string' && /\.catpart$/i.test(path)) {
+      // Part start model: an ASD one (MockAsdStart) brings its sets, thickness table and sheet metal parameters.
+      var pd = newDocument('Part');
+      if (MOCK.asd) makeAsdPart(pd.Part);
+      return pd;
+    }
     if (typeof path !== 'string' || !/\.catdrawing$/i.test(path)) mockProblem('Documents.NewFrom(' + path + ')');
     return newDrawing(path);
   };
+  // Opening the CATPart of the PowerCopies (InstanceFactory retry).
+  docs.Open = function (path) {
+    if (typeof path !== 'string' || !/\.catpart$/i.test(path)) mockProblem('Documents.Open(' + path + ')');
+    MOCK.sm.opened++;
+    var od = obj({ Name: 'PowerCopies.CATPart' });
+    od.Close = function () { MOCK.sm.calls.push('Close'); };
+    return od;
+  };
   app.Documents = docs;
+  app.FileSystem = obj({});
+  app.FileSystem.FileExists = function (p) { return !pcFlag('noFile'); };
   // In-place rebuild works on the active document: a pre-existing part.
   app.ActiveDocument = newDocument('Part');
   docs.Count = 1;
@@ -591,8 +815,27 @@ function mockTplWrites() {
   return out.concat(MOCK.tplWrites);
 }
 
+// Sheet metal: names of the elements of the Imported_Elements sets and of the bodies of the parts created.
+function mockSheetMetal() {
+  var imported = [], bodies = [];
+  for (var d = 0; d < MOCK.docs.length; d++) {
+    var p = MOCK.docs[d].Part;
+    if (!p || !p.HybridBodies) continue;
+    for (var i = 1; i <= p.HybridBodies.Count; i++) {
+      var hb = p.HybridBodies.Item(i);
+      if (hb.Name !== 'Imported_Elements') continue;
+      for (var k = 1; k <= hb.HybridShapes.Count; k++) imported.push(hb.HybridShapes.Item(k).Name);
+    }
+    for (var b = 2; b <= p.Bodies.Count; b++) bodies.push(p.Bodies.Item(b).Name);
+  }
+  var q = function (a) { return '"' + a.join('|').replace(/\\/g, '/').replace(/"/g, "'") + '"'; };
+  return '{"calls":' + q(MOCK.sm.calls) + ',"puts":' + q(MOCK.sm.puts) + ',"values":' + q(MOCK.sm.values) + ',"imported":' + q(imported) +
+    ',"bodies":' + q(bodies) + ',"instances":' + MOCK.sm.instances + ',"conf":' + MOCK.sm.conf + ',"thickness":' + MOCK.sm.thickness +
+    ',"hidden":' + MOCK.sm.hidden + ',"opened":' + MOCK.sm.opened + '}';
+}
+
 function MockReport() {
-  WScript.StdOut.WriteLine('@@MOCK@@' + '{"sketches":' + MOCK.sketches + ',"features":' + MOCK.features.length +
+  WScript.StdOut.WriteLine('@@MOCK@@' + '{"sketches":' + MOCK.sketches + ',"features":' + MOCK.features.length + ',"sm":' + mockSheetMetal() +
     ',"formulas":' + MOCK.formulas.length + ',"params":' + MOCK.params.length + ',"saved":' + MOCK.saved.length +
     ',"positions":' + MOCK.positions.length + ',"sets":' + MOCK.sets + ',"strings":' + MOCK.strings.length +
     ',"views":' + MOCK.views.length + ',"texts":' + MOCK.texts + ',"leaders":' + MOCK.leaders + ',"lines2d":' + MOCK.lines2d +

@@ -1,7 +1,8 @@
 /** Application settings (public view — API keys are stored encrypted in the main process only). */
 import type { Effort, ProviderConfig } from './ai/types'
 import { normalizeModel, normalizeModels } from './ai/models'
-import type { CatiaTarget } from './catia/types'
+import type { CatiaTarget, SheetMetalPowerCopies } from './catia/types'
+import { DEFAULT_POWERCOPIES, normalizePowerCopies } from './catia/sheet-metal'
 
 export interface AiSettings {
   /** Reasoning effort for providers and models that support it. */
@@ -27,6 +28,8 @@ export interface CatiaSettings {
   saveDirectory: string
   exportStep: boolean
   timeoutSec: number
+  /** PowerCopies that build sheet-metal parts with Aerospace Sheet Metal features (V5). */
+  powerCopies: SheetMetalPowerCopies
 }
 
 export interface ViewerSettings {
@@ -60,7 +63,10 @@ export type SettingsPatch = {
   /** Remove providers by id (their stored API keys are deleted too). */
   removeProviders?: string[]
   ai?: Partial<AiSettings>
-  catia?: Partial<CatiaSettings>
+  /** `powerCopies` may be partial too (only the fields to change). */
+  catia?: Partial<Omit<CatiaSettings, 'powerCopies'>> & {
+    powerCopies?: Partial<Omit<SheetMetalPowerCopies, 'webFlange'>> & { webFlange?: Partial<SheetMetalPowerCopies['webFlange']> }
+  }
   viewer?: Partial<ViewerSettings>
 }
 
@@ -152,7 +158,8 @@ export function migrateSettings(stored: unknown): AppSettings {
     activeProviderId: providers.some((p) => p.id === wanted) ? wanted : (providers.find((p) => p.enabled) ?? providers[0])?.id ?? '',
     providers,
     ai: { ...base.ai, ...obj<AiSettings>(s.ai) },
-    catia: { ...base.catia, ...obj<CatiaSettings>(s.catia) },
+    // Nested objects are completed field by field (settings written before a field existed lack it).
+    catia: { ...base.catia, ...obj<CatiaSettings>(s.catia), powerCopies: normalizePowerCopies(obj<CatiaSettings>(s.catia).powerCopies) },
     viewer: { ...base.viewer, ...obj<ViewerSettings>(s.viewer) },
   }
 }
@@ -165,7 +172,15 @@ export function applySettingsPatch(current: AppSettings, patch: SettingsPatch): 
   const s = structuredClone(current)
   if (patch.language === 'es' || patch.language === 'en') s.language = patch.language
   if (patch.ai) s.ai = { ...s.ai, ...patch.ai }
-  if (patch.catia) s.catia = { ...s.catia, ...patch.catia }
+  if (patch.catia) {
+    const { powerCopies, ...rest } = patch.catia
+    s.catia = { ...s.catia, ...rest }
+    // A partial PowerCopy patch (e.g. only the path) keeps the other fields.
+    if (powerCopies) {
+      const now = normalizePowerCopies(s.catia.powerCopies)
+      s.catia.powerCopies = normalizePowerCopies({ ...now, ...powerCopies, webFlange: { ...now.webFlange, ...(powerCopies.webFlange ?? {}) } })
+    }
+  }
   if (patch.viewer) s.viewer = { ...s.viewer, ...patch.viewer }
   const removed = (patch.removeProviders ?? []).filter((id) => s.providers.some((p) => p.id === id))
   if (removed.length) s.providers = s.providers.filter((p) => !removed.includes(p.id))
@@ -210,6 +225,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     saveDirectory: '',
     exportStep: false,
     timeoutSec: 600,
+    powerCopies: DEFAULT_POWERCOPIES,
   },
   viewer: { showEdges: true, showGrid: true, showAxes: true, background: 'dark', showAnnotations: false, clipView: false },
 }

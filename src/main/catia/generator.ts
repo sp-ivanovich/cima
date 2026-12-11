@@ -6,8 +6,19 @@
  * slider values) and, when requested, driven by formulas over CATIA user parameters.
  * Patterns are unrolled into copies of the patterned features (robust, no reference juggling).
  */
-import type { CatiaEditTarget, CatiaScriptOptions, CatiaScriptRequest } from '@shared/catia/types'
+import type { CatiaEditTarget, CatiaScriptOptions, CatiaScriptRequest, SheetMetalPowerCopies } from '@shared/catia/types'
 import type { CadModel, Expr, Feature, Part } from '@shared/model/schema'
+import {
+  isWebPart,
+  powerCopyGeometry,
+  resolveSheetMetal,
+  sheetMetalFeatures,
+  sheetMetalVolume,
+  type PlaneEq,
+  type ResolvedFlange,
+  type ResolvedSheetMetal,
+} from '@shared/model/sheet-metal'
+import { sheetMetalRoute, WEB_FLANGE_INPUTS } from '@shared/catia/sheet-metal'
 import {
   modelContext,
   partContext,
@@ -408,6 +419,11 @@ class PartWriter {
         case 'circularPattern':
           this.writePattern(f, index)
           return
+        case 'web':
+        case 'flange':
+          // Written by writeSheetMetalStart / writeSheetMetalFallback (with the whole description of the part).
+          body = [`  CimaFeature fid, "error", ${vs(`${f.type} sin su descripción de chapa`)}`]
+          break
       }
     } catch (e) {
       body = [`  CimaFeature fid, "error", ${vs(`No se pudo evaluar: ${(e as Error).message}`)}`]
@@ -574,6 +590,106 @@ class PartWriter {
     this.sub(f.id, `pattern ${f.id}`, [`  CimaFeature fid, "ok", ${vs(`${transforms.length} copias creadas como operaciones independientes`)}`])
   }
 
+  // --- sheet metal (web + flanges) -------------------------------------------------------------
+
+  /**
+   * Start of a part described with a web and flanges: the Aerospace Sheet Metal route (standard of the thickness
+   * table, PowerCopy inputs, instantiation) when the part fits the configured PowerCopy, or a log line saying why it
+   * is built with Part Design. Returns the Part Design construction of every web / flange (also the fallback when
+   * the PowerCopy cannot be instantiated), or the error that prevents it.
+   */
+  writeSheetMetalStart(): { features: Map<string, Feature[]> | null; error: string | null } {
+    let sm: ResolvedSheetMetal | null = null
+    let features: Map<string, Feature[]> | null = null
+    let error: string | null = null
+    try {
+      sm = resolveSheetMetal(this.part, this.ctx)
+      features = sheetMetalFeatures(sm)
+    } catch (e) {
+      error = (e as Error).message
+    }
+    const route = sheetMetalRoute(this.part, this.opts) ?? { native: false, reason: 'pieza sin bloque sheetMetal: se construye con Part Design.' }
+    this.out.lines.push('  G_SM_NATIVE = False')
+    if (sm && route.native && this.opts.powerCopies && sm.flanges.length === 1) this.writeSheetMetalNative(sm, sm.flanges[0]!, this.opts.powerCopies, route.reason)
+    else this.out.lines.push(`  CimaLog "info", ${vs(`Chapa: ${route.reason}`)}`)
+    return { features, error }
+  }
+
+  /** Part Design construction of one web / flange, run only when the PowerCopy was not instantiated. */
+  writeSheetMetalFallback(f: Feature, index: number, sheet: { features: Map<string, Feature[]> | null; error: string | null }): void {
+    this.out.lines.push('  If Not G_SM_NATIVE Then')
+    const first = this.out.lines.length
+    const steps = sheet.features?.get(f.id)
+    if (!steps) this.sub(f.id, `${f.type} ${f.id}`, [`  CimaFeature fid, "error", ${vs(`No se pudo evaluar la chapa: ${sheet.error ?? 'sin alma activa'}`)}`])
+    else for (const s of steps) this.writeFeature(s, index)
+    for (let i = first; i < this.out.lines.length; i++) this.out.lines[i] = `  ${this.out.lines[i]}`
+    this.out.lines.push('  End If')
+  }
+
+  /** Web + one flange through the "web + flange" PowerCopy (InstanceFactory). */
+  private writeSheetMetalNative(sm: ResolvedSheetMetal, fl: ResolvedFlange, pc: SheetMetalPowerCopies, reason: string): void {
+    const g = powerCopyGeometry(sm, fl)
+    const tpl = pc.webFlange
+    const flip = (p: PlaneEq, inv: boolean): PlaneEq => (inv ? { normal: v3.scale(p.normal, -1), d: -p.d } : p)
+    const wp = flip(g.webPlane, tpl.invertWebPlane)
+    const fp = flip(g.flangePlane, tpl.invertFlangePlane)
+    const role = (edge: number) =>
+      edge === g.flangeEdge ? 'Borde_Ala' : edge === g.oppositeEdge ? 'Borde_Opuesto' : edge === g.startEdge ? 'Lateral_1' : 'Lateral_2'
+    const obj: Record<(typeof WEB_FLANGE_INPUTS)[number], string> = {
+      webPlane: 'pw',
+      flangeEdge: `l${g.flangeEdge}`,
+      sideEdge1: `l${g.startEdge}`,
+      oppositeEdge: `l${g.oppositeEdge}`,
+      sideEdge2: `l${g.endEdge}`,
+      flangePlane: 'pf',
+    }
+    const params: Array<[string, string]> = []
+    if (tpl.heightParam.trim()) params.push([tpl.heightParam.trim(), `${vn(fl.height)}mm`])
+    if (tpl.angleParam.trim()) params.push([tpl.angleParam.trim(), `${vn(fl.angle)}deg`])
+    if (tpl.radiusParam.trim()) params.push([tpl.radiusParam.trim(), `${vn(fl.radius)}mm`])
+    const solid = 'el alma y el ala se construyen como sólido de Part Design'
+    const name = `${this.subPrefix}_sm`
+    const L: string[] = [
+      `Sub ${name}()`,
+      `  ' Aerospace Sheet Metal: web "${sm.webId}" + flange "${fl.id}" through the PowerCopy "${tpl.name.replace(/[\r\n"]/g, ' ')}"`,
+      '  Dim hb, pw, pf, l0, l1, l2, l3, nb0, ns0, v0, ok',
+      '  On Error Resume Next',
+      '  G_SM_NATIVE = False',
+      `  CimaLog "info", ${vs(`Chapa: ${reason}`)}`,
+      ...(params.length === 0
+        ? [`  CimaLog "warn", ${vs(`PowerCopy «${tpl.name}» sin parámetros publicados en Ajustes › CATIA: la altura del ala (${vn(fl.height)} mm) queda la de la PowerCopy`)}`]
+        : []),
+      `  CimaSmStandard ${vs(this.part.sheetMetal?.standard ?? '')}, ${vn(sm.thickness)}, ${vn(fl.radius)}`,
+      '  Set hb = CimaSmInputSet()',
+      `  Set pw = CimaSmPlane(hb, "CIMA_Alma_Plano", ${[...wp.normal, wp.d].map(vn).join(', ')})`,
+      ...g.lines.map((l, i) => `  Set l${i} = CimaSmLine(hb, "CIMA_Alma_${role(i)}", ${[...l.from, ...l.to].map(vn).join(', ')})`),
+      `  Set pf = CimaSmPlane(hb, "CIMA_Ala_Plano", ${[...fp.normal, fp.d].map(vn).join(', ')})`,
+      '  ok = Not (pw Is Nothing Or pf Is Nothing Or l0 Is Nothing Or l1 Is Nothing Or l2 Is Nothing Or l3 Is Nothing)',
+      '  If Not ok Then',
+      `    CimaLog "error", ${vs(`Chapa nativa: no se pudieron crear las entradas de la PowerCopy; ${solid}`)}`,
+      '    Exit Sub',
+      '  End If',
+      '  nb0 = 0',
+      '  nb0 = G_PART.Bodies.Count',
+      '  ns0 = 0',
+      '  ns0 = G_BODY.Shapes.Count',
+      '  v0 = CimaVolume()',
+      '  If v0 < 0 Then v0 = 0',
+      '  G_PART.InWorkObject = G_BODY',
+      '  Err.Clear',
+      `  If CimaSmInstantiate(${vs(pc.path.trim())}, ${vs(tpl.name.trim())}, Array(${WEB_FLANGE_INPUTS.map((k) => vs(tpl[k].trim())).join(', ')}), Array(${WEB_FLANGE_INPUTS.map((k) => obj[k]).join(', ')}), Array(${params.map((p) => vs(p[0])).join(', ')}), Array(${params.map((p) => vs(p[1])).join(', ')})) Then`,
+      '    G_SM_NATIVE = True',
+      `    CimaSmReport ${vs(sm.webId)}, ${vs(fl.id)}, ${vs(tpl.name.trim())}, nb0, ns0, v0, ${vn(sheetMetalVolume(sm))}`,
+      '  Else',
+      `    CimaLog "error", ${vs(`Chapa nativa: la PowerCopy «${tpl.name}» no se ha instanciado; ${solid}`)}`,
+      '  End If',
+      '  Err.Clear',
+      'End Sub',
+    ]
+    this.out.subs.push(L.join('\r\n'))
+    this.out.lines.push(`  ${name}`)
+  }
+
   writeParameters(): void {
     if (!this.opts.createParameters) return
     // Model-level parameters are copied into every part (CATIA parts are independent documents).
@@ -647,12 +763,15 @@ function partBuildSub(
   const out: Emitter = { lines: [], subs }
   const w = new PartWriter(model, part, ctx, opts, out, `CimaP${index}`)
   w.writeParameters()
+  // Sheet metal described with a web and flanges: Aerospace Sheet Metal features (PowerCopy) or Part Design.
+  const sheet = isWebPart(part) ? w.writeSheetMetalStart() : null
   part.features.forEach((f, i) => {
     if (f.suppressed) {
       out.lines.push(`  G_PARTID = ${vs(part.id)}: CimaFeature ${vs(f.id)}, "skipped", "suprimida"`)
       return
     }
-    w.writeFeature(f, i)
+    if (sheet && (f.type === 'web' || f.type === 'flange')) w.writeSheetMetalFallback(f, i, sheet)
+    else w.writeFeature(f, i)
   })
   const color = part.color ? hexToRgb(part.color) : null
   const name = `CimaBuildPart${index}`

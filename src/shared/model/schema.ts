@@ -17,6 +17,8 @@
  *  - Features are applied in order to a single solid body (like a CATIA PartBody).
  *  - Pad extrudes along +normal by default; pocket and hole cut along -normal by default
  *    (sketch on the "top" plane, material below).
+ *  - Sheet-metal parts may be described with a web and flanges (Aerospace Sheet Metal concepts); their
+ *    conventions (mould lines, bend setbacks, corner reliefs) are documented in ./sheet-metal.ts.
  *  - The schema is intentionally NOT recursive (LLM strict-mode tool schemas do not support recursion).
  */
 import { z } from 'zod'
@@ -398,6 +400,50 @@ export const CircularPatternFeatureSchema = z
   })
   .describe('Circular pattern of earlier features around a global axis.')
 
+// --- Sheet metal (Aerospace Sheet Metal concepts; conventions in ./sheet-metal.ts) ----------------------------
+
+export const WebFeatureSchema = z
+  .object({
+    ...featureBase,
+    type: z.literal('web'),
+    plane: PlaneSchema.describe(
+      'Plane of the OUTER face of the web (the side opposite to the flanges). The sheet thickness goes along +normal, like a pad of length t.',
+    ),
+    contour: z
+      .array(Vec2Schema)
+      .length(4)
+      .describe(
+        'The 4 corners [u, v] of the web outline in the plane, in order (convex quadrilateral). Edge i goes from corner i to corner i+1 ' +
+          '(edge 3 from corner 3 back to corner 0). On an edge with a flange the outer faces of web and flange meet on the edge ' +
+          '(outer mould line), so the contour gives the outer dimensions of the part.',
+      ),
+  })
+  .describe(
+    'Sheet-metal web (Aerospace Sheet Metal "Web"): flat plate of thickness sheetMetal.thickness bounded by a quadrilateral. ' +
+      'Only in a part with "sheetMetal"; it must be the first active feature, followed by its flanges.',
+  )
+
+export const FlangeFeatureSchema = z
+  .object({
+    ...featureBase,
+    type: z.literal('flange'),
+    web: z.string().describe('Id of the web the flange is bent from.'),
+    edge: z.number().int().min(0).max(3).describe('Edge of the web contour that carries the flange: edge i goes from contour[i] to contour[i+1].'),
+    height: ExprSchema.describe(
+      'Flange length from the outer mould line (mm): from the edge to the free edge, along the outer face of the flange. ' +
+        'For a 90 degree flange it is the outer height above the outer face of the web.',
+    ),
+    angle: ExprSchema.optional().describe('Angle between web and flange in degrees (default 90; < 90 closes the flange over the web, > 90 opens it).'),
+    side: z
+      .enum(['up', 'down'])
+      .optional()
+      .describe('up (default) = towards +normal of the web plane (the material side); down = the other side (only for flanges on both sides, e.g. Z sections).'),
+    radius: ExprSchema.optional().describe('Inner bend radius (mm). Default: sheetMetal.bendRadius.'),
+  })
+  .describe(
+    'Sheet-metal flange (Aerospace Sheet Metal "Surfacic Flange") bent from one edge of a web: constant thickness, inner bend radius r, outer radius r + t.',
+  )
+
 export const FeatureSchema = z.discriminatedUnion('type', [
   PadFeatureSchema,
   PocketFeatureSchema,
@@ -410,6 +456,8 @@ export const FeatureSchema = z.discriminatedUnion('type', [
   MirrorFeatureSchema,
   LinearPatternFeatureSchema,
   CircularPatternFeatureSchema,
+  WebFeatureSchema,
+  FlangeFeatureSchema,
 ])
 export type Feature = z.infer<typeof FeatureSchema>
 export type FeatureType = Feature['type']
@@ -424,9 +472,14 @@ export type ShellFeature = z.infer<typeof ShellFeatureSchema>
 export type MirrorFeature = z.infer<typeof MirrorFeatureSchema>
 export type LinearPatternFeature = z.infer<typeof LinearPatternFeatureSchema>
 export type CircularPatternFeature = z.infer<typeof CircularPatternFeatureSchema>
+export type WebFeature = z.infer<typeof WebFeatureSchema>
+export type FlangeFeature = z.infer<typeof FlangeFeatureSchema>
 
 /** Features whose tool body can be repeated by a pattern. */
 export const PATTERNABLE_TYPES: ReadonlyArray<FeatureType> = ['pad', 'pocket', 'hole', 'shaft', 'groove']
+
+/** Features allowed after the web of a sheet-metal part (they keep the constant thickness). */
+export const SHEET_METAL_FEATURE_TYPES: ReadonlyArray<FeatureType> = ['web', 'flange', 'hole', 'pocket', 'groove', 'fillet', 'chamfer', 'linearPattern', 'circularPattern']
 
 // ---------------------------------------------------------------------------
 // Parts, instances, model
@@ -436,8 +489,14 @@ export const SheetMetalSchema = z
   .object({
     thickness: ExprSchema.describe('Sheet thickness (mm): every wall of the part has exactly this thickness.'),
     bendRadius: ExprSchema.optional().describe('Inner bend radius (mm) of the flanges.'),
+    standard: z
+      .string()
+      .optional()
+      .describe('Sheet standard of the Aerospace Sheet Metal table (the "estandar" of a <chapa> block); CATIA selects it in the start model thickness table.'),
   })
-  .describe('Sheet-metal part (built in CATIA inside an Aerospace Sheet Metal "ASD" start model).')
+  .describe(
+    'Sheet-metal part (built in CATIA inside an Aerospace Sheet Metal "ASD" start model). Describe it with a web and flanges whenever possible.',
+  )
 export type SheetMetal = z.infer<typeof SheetMetalSchema>
 
 export const PartSchema = z
@@ -459,7 +518,9 @@ export const PartSchema = z
     features: z
       .array(FeatureSchema)
       .min(1)
-      .describe('Ordered feature tree. The first solid feature must be a pad or a shaft (except with base "reference": then only the changes).'),
+      .describe(
+        'Ordered feature tree. The first solid feature must be a pad or a shaft, or a web in a sheet-metal part (except with base "reference": then only the changes).',
+      ),
   })
   .describe('A part: parameters + ordered feature tree building one solid.')
 export type Part = z.infer<typeof PartSchema>

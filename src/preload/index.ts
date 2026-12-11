@@ -23,6 +23,7 @@ const api: CimaApi = {
     update: (patch) => ipcRenderer.invoke(C.settingsUpdate, patch),
     setApiKey: (providerId, apiKey) => ipcRenderer.invoke(C.settingsSetApiKey, providerId, apiKey),
     chooseDirectory: (title) => ipcRenderer.invoke(C.settingsChooseDirectory, title),
+    chooseFile: (title, filters) => ipcRenderer.invoke(C.settingsChooseFile, title, filters),
   },
   ai: {
     chat: (request) => ipcRenderer.invoke(C.aiChat, request),

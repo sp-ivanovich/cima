@@ -6,6 +6,7 @@
 import type { CadModel, Feature, Part } from '../model/schema'
 import { partContext, type EvalContext, type ModelParameterResolution } from '../model/evaluate'
 import { planeFrame, resolvePositions, resolveSketch, toWorld, toWorldDir, v3, type Loop, type LoopSegment, type V2, type V3 } from '../model/geometry'
+import { flangeBend, isWebPart, resolveSheetMetal } from '../model/sheet-metal'
 import type { Annotation3D, HoleHead } from './types'
 
 /** Number for drawings: up to 2 decimals, decimal comma (ISO / Spanish usage). */
@@ -221,6 +222,19 @@ function bendAnnotations(part: Part, ctx: EvalContext, out: Annotation3D[]): voi
     return
   }
   let n = 0
+  // Web and flanges: the bend of every flange (axis along its edge).
+  if (isWebPart(part)) {
+    try {
+      const sm = resolveSheetMetal(part, ctx)
+      for (const fl of sm.flanges.slice(0, 4)) {
+        const b = flangeBend(sm, fl)
+        out.push({ kind: 'bend', id: `bend_${n++}`, featureId: fl.id, center: b.center, axis: b.axis, inner: b.inner, thickness: t, from: b.from, to: b.to })
+      }
+    } catch {
+      /* reported by the validation */
+    }
+    return
+  }
   for (const f of part.features) {
     if (f.suppressed || f.type !== 'pad') continue
     let sk

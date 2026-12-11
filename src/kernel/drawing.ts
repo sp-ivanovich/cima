@@ -10,6 +10,7 @@ import { ProjectionCamera, drawProjection, makeBox, makeCompound, makeCylinder, 
 import type { CadModel, Part } from '../shared/model/schema'
 import { planeFrame, type V3 } from '../shared/model/geometry'
 import { partContext } from '../shared/model/evaluate'
+import { isWebPart, resolveSheetMetal } from '../shared/model/sheet-metal'
 import { deriveAnnotations, holeHasDetail } from '../shared/drawing/annotate'
 import type {
   Annotation3D,
@@ -84,6 +85,15 @@ function sideOf(axis: 0 | 1 | 2, sign: 1 | -1): MainView {
 /** Direction of the characteristic contour: normal of the sketch of the first pad or shaft of the part. */
 function contourAxis(model: CadModel, part: Part | undefined, built: ModelBuildResult): 0 | 1 | 2 | null {
   if (!part) return null
+  // Sheet metal with a web and flanges: the profile (web + flanges) is seen along the edge of the first flange.
+  if (isWebPart(part)) {
+    try {
+      const sm = resolveSheetMetal(part, partContext(model, part.id, built.resolution))
+      return axisIndex(sm.flanges[0]?.e ?? sm.frame.n)
+    } catch {
+      return null
+    }
+  }
   const base = part.features.find((f) => !f.suppressed && (f.type === 'pad' || f.type === 'shaft'))
   if (!base || (base.type !== 'pad' && base.type !== 'shaft')) return null
   try {

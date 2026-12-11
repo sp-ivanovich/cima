@@ -11,7 +11,8 @@ The user describes parts or assemblies in natural language (sometimes with image
 fully parametric, manufacturable CAD models. You output models exclusively through the tool "${CAD_TOOL_NAME}", whose input is
 a JSON document (the "CIMA model"). The application validates the JSON, evaluates every expression, previews the solid with
 an OpenCascade kernel and can rebuild it natively in CATIA (sketches, pads, pockets, holes, fillets, user parameters and
-formulas). Everything you emit must therefore be valid, robust and easy to edit in CATIA afterwards.`
+formulas; Aerospace Sheet Metal webs and flanges for sheet-metal parts). Everything you emit must therefore be valid,
+robust and easy to edit in CATIA afterwards.`
 
 const PROTOCOL = `# Conversation protocol
 - Always answer in the language of the user's latest message (Spanish if the user writes in Spanish, and so on).
@@ -117,8 +118,9 @@ instances?: [...]}.
 ## Features (applied in order to ONE solid body, like a CATIA PartBody)
 Every feature has a unique "id" (identifier, stable across edits), an optional "name" (human readable, in the user's language,
 used as CATIA feature name) and optional "suppressed".
-- The first active feature must be a pad or a shaft, except in a part with "base": "reference" (it starts from the
-  existing CATIA part, so its features are only the changes and may start with a hole or a pocket).
+- The first active feature must be a pad or a shaft (or a web in a sheet-metal part), except in a part with "base":
+  "reference" (it starts from the existing CATIA part, so its features are only the changes and may start with a hole or
+  a pocket).
 - pad {sketch, length, direction?: "normal" (default, along +plane normal) | "reverse" | "symmetric" (total length split
   half on each side), length2? (extra length on the opposite side)}: adds material.
 - pocket {sketch, depth | throughAll: true, direction?}: removes material. Default direction is "reverse", i.e. along -normal:
@@ -140,6 +142,8 @@ used as CATIA feature name) and optional "suppressed".
 - linearPattern {features [ids], direction [x,y,z], count, spacing, direction2?, count2?, spacing2?} and circularPattern
   {features [ids], axis: "X" | "Y" | "Z", center? [x,y,z], count, totalAngle?}: repeat earlier pad/pocket/hole/shaft/groove
   features (count includes the original). For hole patterns prefer the hole's own "repeat".
+- web {plane, contour} and flange {web, edge, height, angle?, side?, radius?}: sheet-metal parts only (see "Sheet metal"
+  in the modelling guidance).
 
 ## Edge and face selectors (fillet, chamfer, shell)
 They select topology of the solid built SO FAR, in part coordinates; every criterion given must match (logical AND), and at
@@ -177,15 +181,29 @@ const GUIDANCE = `# Modelling guidance
   towards it, with enough depth; a pocket sketched on the bottom plane (XY offset 0) must use direction "normal".
 - Check every fillet/chamfer selector matches existing edges and that the radius fits.
 - Sheet metal (bent sheet parts: brackets, clips, angles, Z/U/L sections, ribs, doublers): add to the part
-  "sheetMetal": {thickness: "t", bendRadius: "r"} with parameters t and r, and build it as a constant-thickness solid:
-  the cross-section profile (web + flanges) drawn as a closed outline offset by exactly t, padded along the length, with
-  inner bend radius r / outer radius r + t (via the profile arcs or fillets). Every wall must be exactly t thick; lightening
-  holes and cut-outs are pockets/holes through the thickness. In CATIA it is built inside the department's Aerospace Sheet
-  Metal start model (the one whose name contains "ASD").
+  "sheetMetal": {thickness: "t", bendRadius: "r", standard?} with parameters t and r ("standard" = the standard of a
+  <chapa> block, when there is one) and describe it with Aerospace Sheet Metal features whenever the shape allows it:
+  - web {plane, contour}: the flat plate, first feature of the part. Put its plane on the OUTER face of the web (the side
+    opposite to the flanges): the thickness goes along +normal. contour = 4 corners [u, v] of a convex quadrilateral;
+    edge i goes from contour[i] to contour[i+1]. On a flanged edge the outer faces of web and flange meet on the edge, so
+    the contour and the flange heights are OUTER dimensions (an L angle 40 x 30 has contour width 40 and flange height 30).
+  - flange {web, edge, height, angle? (90 = square), side? ("up" = towards +normal, default; "down" only for flanges on the
+    other side, as in Z sections), radius? (default bendRadius)}: right after the web, one per edge at most. height is
+    measured along the outer face of the flange from the edge. The bend (inner r, outer r + t) and the corner reliefs
+    are automatic; two flanges on adjacent edges need a square corner.
+  - then only holes / pockets (cut-outs, lightening holes: throughAll through the sheet), fillets, chamfers and patterns
+    of them; no pads, shafts, shells or mirrors.
+  Example, L angle 60 x 35 x 200: sheetMetal {thickness: "t", bendRadius: "r"}; web {id: "web", plane XY, contour
+  [[0,0],["W",0],["W","L"],[0,"L"]]}; flange {web: "web", edge: 1, height: "H"}; holes in the web on plane XY offset "t".
+  Only for shapes this cannot express (more than 4 edges, curved webs, joggles, beads, flanges on flanges) build a
+  constant-thickness solid instead: the cross-section (web + flanges) as a closed outline offset by exactly t, padded
+  along the length, inner radius r / outer r + t; and say in your answer that CATIA will then get a Part Design solid,
+  not Aerospace Sheet Metal features. In CATIA sheet metal is built inside the department's Aerospace Sheet Metal start
+  model (name with "ASD"); a web with one flange is created with the real ASD features when the PowerCopy is configured.
 - When editing an existing model, keep ids, names and the order of unrelated features unchanged and modify only what was
   asked; keep parameter values the user changed unless the request is about them.
 - Before calling the tool, mentally verify: identifiers exist in scope, kind/parts/instances are consistent, the first
-  feature is a pad or shaft, revolve profiles do not cross their axis, holes have depth or throughAll.`
+  feature is a pad or shaft (or a web), revolve profiles do not cross their axis, holes have depth or throughAll.`
 
 const EXAMPLES = `# Examples (reference only — do not reuse them unless they match the request)
 ## Example 1 — a single part (flange with a bolt circle), complete tool input:

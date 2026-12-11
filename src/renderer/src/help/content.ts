@@ -56,7 +56,11 @@ export const STEPS = [
 
 export const CAPABILITIES = [
   { icon: 'cube', title: 'Piezas y ensamblajes', text: 'Una pieza o varias piezas colocadas como instancias de un ensamblaje.' },
-  { icon: 'layers', title: 'Árbol de operaciones', text: 'Extrusión, cajera, revolución, ranura, taladro, redondeo, chaflán, vaciado, simetría y patrones.' },
+  {
+    icon: 'layers',
+    title: 'Árbol de operaciones',
+    text: 'Extrusión, cajera, revolución, ranura, taladro, redondeo, chaflán, vaciado, simetría, patrones y chapa con alma y alas (Aerospace Sheet Metal).',
+  },
   { icon: 'sliders', title: 'Parámetros vivos', text: 'Parámetros con unidades, rangos y expresiones derivadas, como en las fórmulas de CATIA.' },
   { icon: 'refresh', title: 'Reparación automática', text: 'Si el modelo no es válido o no se construye, la IA recibe los errores y lo corrige sola.' },
   {
@@ -221,6 +225,7 @@ export const CATIA_TEXT = {
     'Pad, Pocket, Shaft, Groove y Hole, también añadidos a piezas existentes',
     'Fillet, Chamfer, Shell y Mirror',
     'Products con instancias colocadas (V5)',
+    'Chapa: Web y Surfacic Flange de Aerospace Sheet Metal instanciando vuestra PowerCopy (V5)',
   ],
   limits: [
     'Las cotas internas de los bocetos son numéricas; las fórmulas actúan sobre las operaciones.',
@@ -229,6 +234,15 @@ export const CATIA_TEXT = {
     'Los cambios sobre una pieza nativa se crean con valores fijos (sin parámetros ni fórmulas de CIMA) para no alterar la estructura de la pieza.',
     'En 3DEXPERIENCE se crean 3D Shapes sueltas, sin ensamblaje.',
     'Plano y anotaciones 3D en 3DEXPERIENCE: pendientes de validar en vuestra versión.',
+    'Chapa nativa: de momento un alma con un ala (la PowerCopy disponible); con más alas, o sin PowerCopy, se crea un sólido de Part Design.',
+  ],
+  /** "Chapa nativa (Aerospace Sheet Metal)" block of the CATIA section. */
+  sheetMetal: [
+    'Con **Chapa** activado, la IA describe las piezas de chapa con un **alma** (placa plana de 4 lados) y sus **alas** (pestañas plegadas desde un borde, con su altura, ángulo y lado), con el espesor y el radio del estándar que confirmaste. El visor, el plano, el FEM y el STEP muestran ya la pieza plegada: radio interior r, exterior r + t y alivio en las esquinas entre alas.',
+    'Las medidas son **exteriores** (líneas de molde): el contorno del alma llega hasta la cara exterior del ala y la altura del ala se mide desde la cara exterior del alma.',
+    'En CATIA V5, con un modelo de inicio **ASD**, CIMA elige el estándar en la tabla de espesores del modelo de inicio, crea las entradas en **Imported_Elements** (plano del alma, cuatro líneas de borde y plano del ala, con nombres `CIMA_…`) e **instancia vuestra PowerCopy** «Alma + ala»: el resultado son operaciones **Web** y **Surfacic Flange** reales.',
+    'Configúrala en **Ajustes › CATIA**: el CATPart que contiene las PowerCopies, el nombre de la PowerCopy, los nombres de sus entradas y de los parámetros publicados (por ejemplo la altura del ala). Si un parámetro no está publicado, queda el valor de la PowerCopy y el registro lo avisa.',
+    'La pestaña CATIA dice antes de enviar cómo se va a crear cada pieza de chapa. Si la PowerCopy no se puede instanciar, el registro da el error de CATIA paso a paso y la pieza se crea como sólido de Part Design. Al terminar se compara el volumen de CATIA con el de CIMA.',
   ],
 }
 
@@ -295,7 +309,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: '¿Incluye chapa / Aerospace Sheet Metal?',
-    a: 'Activa **Chapa** junto al clip del asistente: CIMA lee las tablas `AEROSPACE-SHEETMETAL-TABLE` de tu programa (los estándares ANULADO no se ofrecen) y confirmas el estándar (espesor, radio mínimo y por defecto). Todas las piezas nuevas salen de chapa con esos valores y la auditoría lo comprueba. Hoy se construyen como sólido de espesor constante dentro del **modelo de inicio ASD**; las operaciones propias de Aerospace Sheet Metal (Web, Flange, Joggle) dependen de que vuestra versión de CATIA las exponga por automatización.',
+    a: 'Activa **Chapa** junto al clip del asistente: CIMA lee las tablas `AEROSPACE-SHEETMETAL-TABLE` de tu programa (los estándares ANULADO no se ofrecen) y confirmas el estándar (espesor, radio mínimo y por defecto). Las piezas nuevas salen de chapa con esos valores, descritas con **alma y alas**, y la auditoría lo comprueba. En CATIA V5 se crean dentro del **modelo de inicio ASD**: un alma con un ala, con las operaciones **Web** y **Surfacic Flange** de vuestra PowerCopy (Ajustes › CATIA); el resto, como sólido de espesor constante de Part Design. Aerospace Sheet Metal no tiene API de automatización propia: las PowerCopies son la vía para crear sus operaciones.',
   },
   {
     q: '¿Cómo saco el plano 2D?',

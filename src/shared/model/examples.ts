@@ -351,10 +351,69 @@ export const EXAMPLE_ASSEMBLY: CadModel = {
   ],
 }
 
+/** Sheet-metal L angle described with a web and one flange (Aerospace Sheet Metal concepts). */
+export const EXAMPLE_SHEET_ANGLE: CadModel = {
+  schemaVersion: 1,
+  name: 'Angular_chapa',
+  description: 'Angular de chapa en L: alma de 60 x 200 mm y ala de 35 mm a 90 grados (medidas exteriores), chapa de 1,6 mm, radio interior 2,4 mm y tres taladros en el alma.',
+  units: 'mm',
+  kind: 'part',
+  parameters: [],
+  parts: [
+    {
+      id: 'angular',
+      name: 'Angular_chapa',
+      material: 'Aluminio 2024-T3',
+      color: '#b7bfc6',
+      parameters: [
+        { name: 'web_w', value: 60, unit: 'mm', min: 20, max: 150, step: 1, description: 'Ancho exterior del alma' },
+        { name: 'length', value: 200, unit: 'mm', min: 60, max: 600, step: 5, description: 'Longitud' },
+        { name: 'flange_h', value: 35, unit: 'mm', min: 10, max: 100, step: 1, description: 'Altura exterior del ala' },
+        { name: 't', value: 1.6, unit: 'mm', min: 0.5, max: 4, step: 0.1, description: 'Espesor de chapa' },
+        { name: 'bend_r', value: 2.4, unit: 'mm', min: 0.5, max: 8, step: 0.1, description: 'Radio interior de plegado' },
+        { name: 'hole_d', value: 5, unit: 'mm', min: 3, max: 10, step: 0.1, description: 'Diámetro de los taladros' },
+        { name: 'hole_pitch', value: 0, unit: 'mm', description: 'Paso entre taladros', expression: '(length - 40) / 2' },
+      ],
+      sheetMetal: { thickness: 't', bendRadius: 'bend_r' },
+      features: [
+        {
+          id: 'web',
+          name: 'Alma',
+          type: 'web',
+          plane: { type: 'origin', base: 'XY' },
+          contour: [
+            [0, 0],
+            ['web_w', 0],
+            ['web_w', 'length'],
+            [0, 'length'],
+          ],
+        },
+        { id: 'flange', name: 'Ala', type: 'flange', web: 'web', edge: 1, height: 'flange_h' },
+        {
+          id: 'web_holes',
+          name: 'Taladros del alma',
+          type: 'hole',
+          plane: { type: 'origin', base: 'XY', offset: 't' },
+          positions: [['web_w/2 - 5', 20]],
+          repeat: { type: 'linear', count: 3, step: [0, 'hole_pitch'] },
+          diameter: 'hole_d',
+          throughAll: true,
+        },
+      ],
+    },
+  ],
+}
+
 export const EXAMPLES: ReadonlyArray<{ id: string; title: string; prompt: string; model: CadModel }> = [
   { id: 'flange', title: 'Brida con taladros', prompt: 'Brida DN50 de 160 mm con 6 taladros de 13.5 mm en círculo', model: EXAMPLE_FLANGE },
   { id: 'bracket', title: 'Escuadra en L', prompt: 'Escuadra en L de aluminio con taladros avellanados', model: EXAMPLE_BRACKET },
   { id: 'shaft', title: 'Eje escalonado', prompt: 'Eje escalonado Ø20/Ø30 con ranura para anillo elástico', model: EXAMPLE_SHAFT },
   { id: 'box', title: 'Caja vaciada', prompt: 'Caja de 120x80x40 vaciada con pared de 2.5 mm', model: EXAMPLE_BOX },
   { id: 'assembly', title: 'Mesa con columnas', prompt: 'Ensamblaje de dos placas unidas por cuatro columnas', model: EXAMPLE_ASSEMBLY },
+  {
+    id: 'sheet_angle',
+    title: 'Angular de chapa (alma + ala)',
+    prompt: 'Angular de chapa en L de 60 x 35 x 200 mm, 1,6 mm, con tres taladros de 5 mm en el alma',
+    model: EXAMPLE_SHEET_ANGLE,
+  },
 ]

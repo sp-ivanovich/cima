@@ -101,9 +101,12 @@ export function sheetMetalContext(c: SheetMetalChoice, rows: SheetMetalStandard[
   return [
     `<chapa tabla="${c.table.replace(/"/g, "'")}" estandar="${c.standard}" espesor="${c.thickness}" radio_minimo="${c.minBendRadius}" radio_por_defecto="${c.defaultBendRadius}">`,
     'The user confirmed this Aerospace Sheet Metal table: every new part is a sheet-metal part ("sheetMetal" block) with',
-    `thickness ${c.thickness} mm and inner bend radius ${c.defaultBendRadius} mm (never below ${c.minBendRadius} mm) unless the user asks for another`,
-    'standard of the table; another thickness must be one of these valid standards:',
+    `thickness ${c.thickness} mm, inner bend radius ${c.defaultBendRadius} mm (never below ${c.minBendRadius} mm) and standard "${c.standard}"`,
+    '(sheetMetal.standard) unless the user asks for another standard of the table; another thickness must be one of these',
+    'valid standards (then use its name as sheetMetal.standard and its default radius):',
     list,
+    'Describe the parts with a web and flanges (see "Sheet metal" in the guidance); a constant-thickness solid only for',
+    'shapes they cannot express, saying so.',
     '</chapa>',
   ].join('\n')
 }

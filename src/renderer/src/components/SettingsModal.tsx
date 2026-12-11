@@ -7,6 +7,7 @@ import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { AjustinIcon, AjustinSettings } from './ajustin'
 import { ModelsPanel } from './models/ModelsPanel'
+import { PowerCopySettings } from './PowerCopySettings'
 
 const EFFORTS: Array<{ id: Effort; label: string }> = [
   { id: 'low', label: 'Bajo' },
@@ -16,8 +17,8 @@ const EFFORTS: Array<{ id: Effort; label: string }> = [
   { id: 'max', label: 'Máximo' },
 ]
 
-type Section = 'models' | 'ai' | 'viewer' | 'ajustin'
-const SECTIONS: Section[] = ['models', 'ai', 'viewer', 'ajustin']
+type Section = 'models' | 'ai' | 'catia' | 'viewer' | 'ajustin'
+const SECTIONS: Section[] = ['models', 'ai', 'catia', 'viewer', 'ajustin']
 
 export function SettingsModal() {
   const open = useUi((s) => s.settingsOpen)
@@ -44,6 +45,9 @@ export function SettingsModal() {
           </button>
           <button className={section === 'ai' ? 'on' : ''} onClick={() => setSection('ai')}>
             <Icon name="brain" size={14} /> Opciones de IA
+          </button>
+          <button className={section === 'catia' ? 'on' : ''} onClick={() => setSection('catia')}>
+            <Icon name="layers" size={14} /> CATIA
           </button>
           <button className={section === 'viewer' ? 'on' : ''} onClick={() => setSection('viewer')}>
             <Icon name="cube" size={14} /> Visor
@@ -97,6 +101,15 @@ export function SettingsModal() {
                 razonamiento solo se envía a los modelos que tienen activada esa opción en Modelos de IA.
               </p>
             </div>
+          )}
+          {section === 'catia' && (
+            <>
+              <p className="muted small settings-hint">
+                Las opciones de envío (destino, parámetros, fórmulas, carpeta de guardado) y el modelo de inicio están en la pestaña <strong>CATIA</strong>.
+                Aquí, las <strong>PowerCopies de chapa</strong>.
+              </p>
+              <PowerCopySettings />
+            </>
           )}
           {section === 'viewer' && (
             <div className="form-grid">

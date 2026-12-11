@@ -3,8 +3,9 @@
  * Issue messages are in English because they are fed back to the LLM in repair loops.
  */
 import type { ZodError } from 'zod'
-import { CadModelSchema, PATTERNABLE_TYPES, type CadModel, type Feature, type Part } from './schema'
+import { CadModelSchema, PATTERNABLE_TYPES, SHEET_METAL_FEATURE_TYPES, type CadModel, type Feature, type Part } from './schema'
 import { RESERVED_NAMES, identifiersOf, parseExpr, ExprError } from './expr'
+import { resolveSheetMetal, SheetMetalError } from './sheet-metal'
 import { modelContext, partContext, resolveModelParameters, type EvalContext } from './evaluate'
 import {
   instanceTransform,
@@ -99,7 +100,7 @@ const EXPR_KEYS = new Set([
   'offset', 'origin', 'center', 'width', 'height', 'cornerRadius', 'angle', 'diameter', 'points', 'start', 'end',
   'to', 'via', 'count', 'step', 'count2', 'step2', 'totalAngle', 'length', 'length2', 'depth', 'positions',
   'headDiameter', 'headDepth', 'headAngle', 'radius', 'distance', 'thickness', 'spacing', 'spacing2', 'at',
-  'min', 'max', 'position',
+  'min', 'max', 'position', 'contour',
 ])
 
 /** Calls cb for every expression string found under an expression key. */
@@ -233,8 +234,8 @@ function partIssues(
     if (f.suppressed) return
 
     if (!sawSolid) {
-      if (f.type === 'pad' || f.type === 'shaft') sawSolid = true
-      else err(path, `the first active feature must be a pad or a shaft (found "${f.type}").`)
+      if (f.type === 'pad' || f.type === 'shaft' || f.type === 'web') sawSolid = true
+      else err(path, `the first active feature must be a pad or a shaft, or a web in a sheet-metal part (found "${f.type}").`)
     }
 
     // Geometry-level checks with default parameter values.
@@ -307,6 +308,16 @@ function partIssues(
           break
         case 'mirror':
           break
+        case 'web':
+          // Corners and plane here; the whole description (with its flanges) is checked after the loop.
+          planeFrame(f.plane, ctx, `${path}.plane`)
+          f.contour.forEach((p, i) => ctx.vec2(p, `${path}.contour[${i}]`))
+          break
+        case 'flange':
+          ctx.pos(f.height, `${path}.height`)
+          if (f.angle !== undefined) ctx.n(f.angle, `${path}.angle`)
+          if (f.radius !== undefined) ctx.pos(f.radius, `${path}.radius`)
+          break
         case 'linearPattern':
         case 'circularPattern': {
           for (const ref of f.features) {
@@ -334,5 +345,64 @@ function partIssues(
     }
   })
 
-  if (!sawSolid) err(`${base}.features`, `part "${part.id}" has no active pad or shaft.`)
+  if (!sawSolid) err(`${base}.features`, `part "${part.id}" has no active pad, shaft or web.`)
+  sheetMetalIssues(part, base, ctx, err, warn)
+}
+
+/**
+ * Sheet metal described with a web and flanges: structure (one web, first; flanges right after it; only features
+ * that keep the constant thickness) and buildability of the whole description (convex contour, setbacks...).
+ */
+function sheetMetalIssues(part: Part, base: string, ctx: EvalContext, err: (p: string, m: string) => void, warn: (p: string, m: string) => void): void {
+  const active = part.features.map((f, i) => ({ f, i })).filter((x) => !x.f.suppressed)
+  const webs = active.filter((x) => x.f.type === 'web')
+  const flanges = active.filter((x) => x.f.type === 'flange')
+  if (!webs.length && !flanges.length) return
+  const at = (i: number) => `${base}.features[${i}]`
+  let errors = 0
+  const e = (p: string, m: string) => {
+    errors++
+    err(p, m)
+  }
+  if (part.base === 'reference') e(base, 'web and flange features build a new sheet-metal part: they cannot modify the reference geometry (use holes and pockets instead).')
+  if (!part.sheetMetal) {
+    e(at((webs[0] ?? flanges[0])!.i), 'web and flange features need the part\'s "sheetMetal" block: {thickness, bendRadius, standard?}.')
+  }
+  webs.slice(1).forEach((w) => e(at(w.i), `only one web per part (the first is "${webs[0]!.f.id}"); describe other plates as flanges or as separate parts.`))
+  const web = webs[0]
+  if (web) {
+    if (active[0]!.i !== web.i) e(at(web.i), 'the web must be the first active feature of the part.')
+    let flangeBlock = true
+    for (const x of active) {
+      if (x.i <= web.i) continue
+      if (x.f.type === 'flange') {
+        if (!flangeBlock) e(at(x.i), 'flanges must come right after their web, before holes, pockets and other features.')
+      } else if (x.f.type !== 'web') {
+        flangeBlock = false
+        if (!SHEET_METAL_FEATURE_TYPES.includes(x.f.type)) {
+          e(
+            at(x.i),
+            `"${x.f.type}" is not allowed in a part described with a web and flanges (it would break the constant thickness): use flanges, holes, pockets, fillets and chamfers, or describe the whole part as a constant-thickness solid with pads instead.`,
+          )
+        }
+      }
+    }
+  }
+  for (const x of flanges) {
+    const fl = x.f as Extract<Feature, { type: 'flange' }>
+    if (!web) e(`${at(x.i)}.web`, `"${fl.web}": the part has no active web (a suppressed web needs its flanges suppressed too).`)
+    else if (fl.web !== web.f.id) e(`${at(x.i)}.web`, `"${fl.web}" must be the id of the part's web ("${web.f.id}").`)
+  }
+  if (!web || !part.sheetMetal || errors > 0) return
+  try {
+    resolveSheetMetal(part, ctx)
+  } catch (ex) {
+    const id = ex instanceof SheetMetalError ? ex.featureId : undefined
+    const idx = id ? part.features.findIndex((f) => f.id === id) : -1
+    err(idx >= 0 ? at(idx) : at(web.i), (ex as Error).message)
+    return
+  }
+  if (part.sheetMetal.bendRadius === undefined && flanges.some((x) => (x.f as Extract<Feature, { type: 'flange' }>).radius === undefined)) {
+    warn(`${base}.sheetMetal.bendRadius`, 'bendRadius is not set: the flanges use an inner bend radius equal to the thickness.')
+  }
 }

@@ -159,6 +159,8 @@ export function catiaOptions(
     ...(startModel && !inPlace ? { startModel, ...(startModelName?.trim() ? { startModelName: startModelName.trim() } : {}) } : {}),
     ...(inPlace ? { inPlace: true } : {}),
     ...(edit ? { edit } : {}),
+    // Sheet metal with Aerospace Sheet Metal features: the PowerCopies configured in Ajustes › CATIA.
+    ...(c.powerCopies?.path.trim() ? { powerCopies: c.powerCopies } : {}),
   }
 }
 
