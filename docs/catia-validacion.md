@@ -150,18 +150,27 @@ interior r (el del estándar) y exterior r + t.
    cada entrada y en **Parameters** los parámetros publicados. Publica al menos la longitud del ala (`F_EOPLength`
    de la Surfacic Flange, «Length from OML»; sin publicar, el ala sale siempre con la altura del CATPart de origen) y,
    si quieres, el ángulo. Guarda y cierra.
-2. En CIMA, **Ajustes › CATIA**: elige el CATPart con las PowerCopies y comprueba los nombres:
+2. En CIMA, **Ajustes › CATIA**: elige el CATPart de cada PowerCopy y comprueba los nombres (los valores por
+   defecto son los publicados en P1 y P1b; ajustes guardados con los nombres antiguos `Plane.1`, `Line.2`… se
+   actualizan solos):
 
-   | Campo de CIMA | Qué es | Por defecto |
-   |---|---|---|
-   | Nombre de la PowerCopy | | `PowerCopy.1` |
-   | Plano del alma | plano de apoyo del alma (su cara exterior) | `Plane.1` |
-   | Borde del ala | línea del contorno donde va el ala | `Line.2` |
-   | Lateral 1 | línea del lado al principio del borde del ala | `Line.1` |
-   | Borde opuesto | línea opuesta al borde del ala | `Line.3` |
-   | Lateral 2 | línea del lado al final del borde del ala | `Line.4` |
-   | Plano del ala | plano de apoyo del ala, por el borde del ala | `Plane.2` |
-   | Altura / ángulo / radio | parámetros publicados (vacío = no publicado). El plano del ala ya lleva el ángulo: el del ángulo solo si la PowerCopy lo define con un parámetro propio | vacíos |
+   | PowerCopy | Campo de CIMA | Qué es | Por defecto |
+   |---|---|---|---|
+   | Alma + ala (P1) | Nombre | | `PowerCopy.1` |
+   | | Plano del alma | plano de apoyo del alma (su cara exterior) | `PLANO_WEB` |
+   | | Borde del ala | línea del contorno donde va el ala | `BORDE_FLANGE` |
+   | | Lateral 1 | línea del lado al principio del borde del ala | `LATERAL_1` |
+   | | Borde opuesto | línea opuesta al borde del ala | `BORDE_OPUESTO` |
+   | | Lateral 2 | línea del lado al final del borde del ala | `LATERAL_2` |
+   | | Plano del ala | plano de apoyo del ala, por el borde del ala | `PLANO_FLANGE` |
+   | | Altura | longitud del ala (Length from OML) | `ALTURA_FLANGE` |
+   | | Ángulo / radio | el plano del ala ya lleva el ángulo: rellena el ángulo solo si el parámetro publicado es el ángulo alma-ala | vacíos |
+   | Alma (P1b) | CATPart | vacío = el mismo que P1 | vacío |
+   | | Nombre | | `PowerCopy.1` |
+   | | Plano del alma | | `PLANO_WEB` |
+   | | Bordes 1 a 4 | líneas en orden alrededor del contorno | `BORDE_1` … `BORDE_4` |
+
+   Un alma sin alas va por P1b; un alma con un ala, por P1; con dos o más alas, sólido de Part Design (falta P2).
 
 3. Carga el ejemplo **Angular de chapa (alma + ala)** (alma de 60 × 200 en XY, ala de 35 en el borde x = 60, chapa de
    1,6 y radio interior 2,4) o, con **Chapa** activado, pide «angular de chapa de 60 x 35 x 200 con tres taladros».

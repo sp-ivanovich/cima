@@ -4,8 +4,8 @@
  * the two orientation switches that settle the material side after the first test in CATIA.
  */
 import { useEffect, useState } from 'react'
-import type { WebFlangePowerCopy } from '@shared/catia/types'
-import { DEFAULT_WEB_FLANGE_POWERCOPY, WEB_FLANGE_INPUTS, WEB_FLANGE_INPUT_LABELS } from '@shared/catia/sheet-metal'
+import type { WebFlangePowerCopy, WebOnlyPowerCopy } from '@shared/catia/types'
+import { DEFAULT_WEB_FLANGE_POWERCOPY, DEFAULT_WEB_POWERCOPY, WEB_FLANGE_INPUTS, WEB_FLANGE_INPUT_LABELS, WEB_INPUTS, WEB_INPUT_LABELS } from '@shared/catia/sheet-metal'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/ui'
 import { cima } from '../lib/bridge'
@@ -46,11 +46,15 @@ export function PowerCopySettings() {
   const pc = useSettings((s) => s.settings.catia.powerCopies)
   const update = useSettings((s) => s.update)
   const w = pc.webFlange
+  const b = pc.web
   const set = (patch: Partial<WebFlangePowerCopy>) => void update({ catia: { powerCopies: { webFlange: patch } } })
-  const choose = async () => {
+  const setWeb = (patch: Partial<WebOnlyPowerCopy>) => void update({ catia: { powerCopies: { web: patch } } })
+  const choose = async (target: 'webFlange' | 'web') => {
     try {
-      const file = await cima.settings.chooseFile('CATPart con las PowerCopies de chapa', [{ name: 'CATPart', extensions: ['CATPart'] }])
-      if (file) void update({ catia: { powerCopies: { path: file } } })
+      const file = await cima.settings.chooseFile('CATPart con la PowerCopy de chapa', [{ name: 'CATPart', extensions: ['CATPart'] }])
+      if (!file) return
+      if (target === 'web') setWeb({ path: file })
+      else void update({ catia: { powerCopies: { path: file } } })
     } catch (e) {
       toast('error', errorText(e))
     }
@@ -58,6 +62,8 @@ export function PowerCopySettings() {
   const resetNames = () => {
     const { invertWebPlane: _a, invertFlangePlane: _b, ...names } = DEFAULT_WEB_FLANGE_POWERCOPY
     set(names)
+    const { invertWebPlane: _c, path: _d, ...webNames } = DEFAULT_WEB_POWERCOPY
+    setWeb(webNames)
   }
 
   return (
@@ -66,12 +72,13 @@ export function PowerCopySettings() {
         Las piezas de chapa descritas con <strong>alma y alas</strong> se crean en CATIA V5 con operaciones de Aerospace Sheet Metal instanciando estas
         PowerCopies dentro del modelo de inicio ASD. Sin configurar (o si la pieza no encaja en ninguna) se construyen como sólido de Part Design.
       </p>
-      <label>CATPart de las PowerCopies</label>
+      <div className="form-span pc-subhead">PowerCopy «Alma + ala» (P1: un alma con una pestaña)</div>
+      <label>CATPart de la PowerCopy</label>
       <div className="dir-picker">
         <span className={`dir-path ${pc.path ? 'rtl' : 'muted'}`} title={pc.path}>
           {pc.path || 'Sin configurar: chapa como sólido de Part Design'}
         </span>
-        <button className="btn btn-sm" onClick={() => void choose()} aria-label="Elegir el CATPart de las PowerCopies" data-tip="Elegir CATPart">
+        <button className="btn btn-sm" onClick={() => void choose('webFlange')} aria-label="Elegir el CATPart de la PowerCopy Alma + ala" data-tip="Elegir CATPart">
           <Icon name="folder" size={14} />
         </button>
         {pc.path && (
@@ -81,7 +88,6 @@ export function PowerCopySettings() {
         )}
       </div>
 
-      <div className="form-span pc-subhead">PowerCopy «Alma + ala» (un alma con una pestaña)</div>
       <label>Nombre de la PowerCopy</label>
       <NameField label="Nombre de la PowerCopy" value={w.name} placeholder={DEFAULT_WEB_FLANGE_POWERCOPY.name} onCommit={(v) => set({ name: v })} />
       {WEB_FLANGE_INPUTS.map((k) => (
@@ -96,6 +102,28 @@ export function PowerCopySettings() {
         El plano del ala ya se crea con el ángulo del ala: rellena «Ángulo del ala» solo si la PowerCopy define el ángulo con su propio parámetro.
       </p>
 
+      <div className="form-span pc-subhead">PowerCopy «Alma» (P1b: alma sin alas)</div>
+      <label>CATPart de la PowerCopy</label>
+      <div className="dir-picker">
+        <span className={`dir-path ${b.path ? 'rtl' : 'muted'}`} title={b.path}>
+          {b.path || (pc.path ? 'El mismo CATPart que «Alma + ala»' : 'Sin configurar: alma como sólido de Part Design')}
+        </span>
+        <button className="btn btn-sm" onClick={() => void choose('web')} aria-label="Elegir el CATPart de la PowerCopy Alma" data-tip="Elegir CATPart">
+          <Icon name="folder" size={14} />
+        </button>
+        {b.path && (
+          <button className="btn btn-sm ghost" onClick={() => setWeb({ path: '' })} data-tip="Quitar">
+            <Icon name="close" size={12} />
+          </button>
+        )}
+      </div>
+      <label>Nombre de la PowerCopy</label>
+      <NameField label="Nombre de la PowerCopy Alma" value={b.name} placeholder={DEFAULT_WEB_POWERCOPY.name} onCommit={(v) => setWeb({ name: v })} />
+      {WEB_INPUTS.map((k) => (
+        <InputRow key={k} label={WEB_INPUT_LABELS[k]} value={b[k]} placeholder={DEFAULT_WEB_POWERCOPY[k]} onCommit={(v) => setWeb({ [k]: v } as Partial<WebOnlyPowerCopy>)} />
+      ))}
+      <p className="muted small settings-hint form-span">Los bordes van en orden alrededor del contorno del alma (borde 1 = de la esquina 1 a la 2).</p>
+
       <div className="form-span pc-subhead">Orientación (solo para ajustar tras la primera prueba en CATIA)</div>
       <label />
       <label className="check">
@@ -106,6 +134,11 @@ export function PowerCopySettings() {
       <label className="check">
         <input type="checkbox" checked={w.invertFlangePlane} onChange={(e) => set({ invertFlangePlane: e.target.checked })} />
         Invertir la normal del plano del ala
+      </label>
+      <label />
+      <label className="check">
+        <input type="checkbox" checked={b.invertWebPlane} onChange={(e) => setWeb({ invertWebPlane: e.target.checked })} />
+        Invertir la normal del plano del alma en «Alma»
       </label>
       <p className="muted small settings-hint form-span">
         CIMA crea los planos de apoyo en las caras exteriores (líneas de molde) con la normal hacia el material. Si el material del alma o el ala sale al

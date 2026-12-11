@@ -1501,10 +1501,10 @@ Sub CimaSmReport(webId, flangeId, pcName, nb0, ns0, v0, vExpected)
   End If
   If Len(upd) > 0 Then
     CimaFeature webId, "error", "PowerCopy «" & pcName & "» instanciada, pero la pieza no se actualiza: " & upd
-    CimaFeature flangeId, "error", "PowerCopy «" & pcName & "» instanciada, pero la pieza no se actualiza: " & upd
+    If Len(flangeId) > 0 Then CimaFeature flangeId, "error", "PowerCopy «" & pcName & "» instanciada, pero la pieza no se actualiza: " & upd
   Else
     CimaFeature webId, "ok", "Aerospace Sheet Metal (PowerCopy «" & pcName & "»): " & created
-    CimaFeature flangeId, "ok", "Aerospace Sheet Metal (PowerCopy «" & pcName & "»)"
+    If Len(flangeId) > 0 Then CimaFeature flangeId, "ok", "Aerospace Sheet Metal (PowerCopy «" & pcName & "»)"
   End If
   Err.Clear
 End Sub

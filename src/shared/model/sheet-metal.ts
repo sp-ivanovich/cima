@@ -142,6 +142,8 @@ export interface ResolvedSheetMetal {
   web: WebFeature
   frame: Frame
   thickness: number
+  /** Bend radius of the part (sheetMetal.bendRadius, else the thickness). */
+  bendRadius: number
   /** Contour corners as given (web plane coordinates) and their orientation. */
   corners: V2[]
   ccw: boolean
@@ -366,7 +368,7 @@ export function resolveSheetMetal(part: Part, ctx: EvalContext): ResolvedSheetMe
       to,
     })
   }
-  return { partId: part.id, webId: web.id, webName: web.name, webIndex, web, frame, thickness: t, corners, ccw, flat, flanges }
+  return { partId: part.id, webId: web.id, webName: web.name, webIndex, web, frame, thickness: t, bendRadius: defaultRadius, corners, ccw, flat, flanges }
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000
@@ -519,10 +521,11 @@ export interface PowerCopyGeometry {
  * outer face of the web at the bend, with the material on its normal side, so a "down" flange is the same as an "up"
  * one on the plane at +t with the opposite normal.
  */
-export function powerCopyGeometry(sm: ResolvedSheetMetal, fl: ResolvedFlange): PowerCopyGeometry {
+/** Web support plane, contour corners and boundary lines (edge i from corner i to i + 1, extended past both corners). */
+export function webGeometry(sm: ResolvedSheetMetal, down = false): Pick<PowerCopyGeometry, 'webPlane' | 'corners' | 'lines' | 'extension'> {
   const n = sm.frame.n
-  const shift = fl.side === 'down' ? v3.scale(n, sm.thickness) : ([0, 0, 0] as V3)
-  const normal = fl.side === 'down' ? v3.scale(n, -1) : n
+  const shift = down ? v3.scale(n, sm.thickness) : ([0, 0, 0] as V3)
+  const normal = down ? v3.scale(n, -1) : n
   const corners = sm.corners.map((c) => v3.add(toWorld(sm.frame, c), shift))
   const lengths = corners.map((c, i) => v3.len(v3.sub(corners[(i + 1) % 4]!, c)))
   const extension = Math.min(5, Math.max(0.5, 0.1 * Math.min(...lengths)))
@@ -531,11 +534,16 @@ export function powerCopyGeometry(sm: ResolvedSheetMetal, fl: ResolvedFlange): P
     const e = v3.norm(v3.sub(next, c))
     return { from: v3.sub(c, v3.scale(e, extension)), to: v3.add(next, v3.scale(e, extension)) }
   })
+  return { webPlane: { normal, d: v3.dot(normal, corners[0]!) }, corners, lines, extension }
+}
+
+export function powerCopyGeometry(sm: ResolvedSheetMetal, fl: ResolvedFlange): PowerCopyGeometry {
+  const { webPlane, corners, lines, extension } = webGeometry(sm, fl.side === 'down')
   const alpha = fl.angle * DEG
   // Outer face of the flange: through the edge, direction -cos(a) o + sin(a) w; its inward normal -sin(a) o - cos(a) w.
   const nf = v3.norm(v3.add(v3.scale(fl.o, -Math.sin(alpha)), v3.scale(fl.w, -Math.cos(alpha))))
   return {
-    webPlane: { normal, d: v3.dot(normal, corners[0]!) },
+    webPlane,
     corners,
     lines,
     flangePlane: { normal: nf, d: v3.dot(nf, corners[fl.edge]!) },

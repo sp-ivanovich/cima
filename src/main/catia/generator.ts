@@ -11,6 +11,7 @@ import type { CadModel, Expr, Feature, Part } from '@shared/model/schema'
 import {
   isWebPart,
   powerCopyGeometry,
+  webGeometry,
   resolveSheetMetal,
   sheetMetalFeatures,
   sheetMetalVolume,
@@ -18,7 +19,7 @@ import {
   type ResolvedFlange,
   type ResolvedSheetMetal,
 } from '@shared/model/sheet-metal'
-import { sheetMetalRoute, WEB_FLANGE_INPUTS } from '@shared/catia/sheet-metal'
+import { sheetMetalRoute, WEB_FLANGE_INPUTS, WEB_INPUTS, webPowerCopyPath } from '@shared/catia/sheet-metal'
 import {
   modelContext,
   partContext,
@@ -611,6 +612,7 @@ class PartWriter {
     const route = sheetMetalRoute(this.part, this.opts) ?? { native: false, reason: 'pieza sin bloque sheetMetal: se construye con Part Design.' }
     this.out.lines.push('  G_SM_NATIVE = False')
     if (sm && route.native && this.opts.powerCopies && sm.flanges.length === 1) this.writeSheetMetalNative(sm, sm.flanges[0]!, this.opts.powerCopies, route.reason)
+    else if (sm && route.native && this.opts.powerCopies && sm.flanges.length === 0) this.writeSheetMetalWeb(sm, this.opts.powerCopies, route.reason)
     else this.out.lines.push(`  CimaLog "info", ${vs(`Chapa: ${route.reason}`)}`)
     return { features, error }
   }
@@ -682,6 +684,50 @@ class PartWriter {
       `    CimaSmReport ${vs(sm.webId)}, ${vs(fl.id)}, ${vs(tpl.name.trim())}, nb0, ns0, v0, ${vn(sheetMetalVolume(sm))}`,
       '  Else',
       `    CimaLog "error", ${vs(`Chapa nativa: la PowerCopy «${tpl.name}» no se ha instanciado; ${solid}`)}`,
+      '  End If',
+      '  Err.Clear',
+      'End Sub',
+    ]
+    this.out.subs.push(L.join('\r\n'))
+    this.out.lines.push(`  ${name}`)
+  }
+
+  /** Web without flanges through the "web only" PowerCopy (InstanceFactory). */
+  private writeSheetMetalWeb(sm: ResolvedSheetMetal, pc: SheetMetalPowerCopies, reason: string): void {
+    const g = webGeometry(sm)
+    const tpl = pc.web
+    const wp = tpl.invertWebPlane ? { normal: v3.scale(g.webPlane.normal, -1), d: -g.webPlane.d } : g.webPlane
+    const obj: Record<(typeof WEB_INPUTS)[number], string> = { webPlane: 'pw', edge1: 'l0', edge2: 'l1', edge3: 'l2', edge4: 'l3' }
+    const name = `${this.subPrefix}_sm`
+    const L: string[] = [
+      `Sub ${name}()`,
+      `  ' Aerospace Sheet Metal: web "${sm.webId}" through the PowerCopy "${tpl.name.replace(/[\r\n"]/g, ' ')}"`,
+      '  Dim hb, pw, l0, l1, l2, l3, nb0, ns0, v0, ok',
+      '  On Error Resume Next',
+      '  G_SM_NATIVE = False',
+      `  CimaLog "info", ${vs(`Chapa: ${reason}`)}`,
+      `  CimaSmStandard ${vs(this.part.sheetMetal?.standard ?? '')}, ${vn(sm.thickness)}, ${vn(sm.bendRadius)}`,
+      '  Set hb = CimaSmInputSet()',
+      `  Set pw = CimaSmPlane(hb, "CIMA_Alma_Plano", ${[...wp.normal, wp.d].map(vn).join(', ')})`,
+      ...g.lines.map((l, i) => `  Set l${i} = CimaSmLine(hb, "CIMA_Alma_Borde_${i + 1}", ${[...l.from, ...l.to].map(vn).join(', ')})`),
+      '  ok = Not (pw Is Nothing Or l0 Is Nothing Or l1 Is Nothing Or l2 Is Nothing Or l3 Is Nothing)',
+      '  If Not ok Then',
+      `    CimaLog "error", ${vs('Chapa nativa: no se pudieron crear las entradas de la PowerCopy; el alma se construye como sólido de Part Design')}`,
+      '    Exit Sub',
+      '  End If',
+      '  nb0 = 0',
+      '  nb0 = G_PART.Bodies.Count',
+      '  ns0 = 0',
+      '  ns0 = G_BODY.Shapes.Count',
+      '  v0 = CimaVolume()',
+      '  If v0 < 0 Then v0 = 0',
+      '  G_PART.InWorkObject = G_BODY',
+      '  Err.Clear',
+      `  If CimaSmInstantiate(${vs(webPowerCopyPath(pc))}, ${vs(tpl.name.trim())}, Array(${WEB_INPUTS.map((k) => vs(tpl[k].trim())).join(', ')}), Array(${WEB_INPUTS.map((k) => obj[k]).join(', ')}), Array(), Array()) Then`,
+      '    G_SM_NATIVE = True',
+      `    CimaSmReport ${vs(sm.webId)}, "", ${vs(tpl.name.trim())}, nb0, ns0, v0, ${vn(sheetMetalVolume(sm))}`,
+      '  Else',
+      `    CimaLog "error", ${vs(`Chapa nativa: la PowerCopy «${tpl.name}» no se ha instanciado; el alma se construye como sólido de Part Design`)}`,
       '  End If',
       '  Err.Clear',
       'End Sub',

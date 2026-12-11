@@ -65,7 +65,7 @@ export type SettingsPatch = {
   ai?: Partial<AiSettings>
   /** `powerCopies` may be partial too (only the fields to change). */
   catia?: Partial<Omit<CatiaSettings, 'powerCopies'>> & {
-    powerCopies?: Partial<Omit<SheetMetalPowerCopies, 'webFlange'>> & { webFlange?: Partial<SheetMetalPowerCopies['webFlange']> }
+    powerCopies?: Partial<Omit<SheetMetalPowerCopies, 'webFlange' | 'web'>> & { webFlange?: Partial<SheetMetalPowerCopies['webFlange']>; web?: Partial<SheetMetalPowerCopies['web']> }
   }
   viewer?: Partial<ViewerSettings>
 }
@@ -178,7 +178,7 @@ export function applySettingsPatch(current: AppSettings, patch: SettingsPatch): 
     // A partial PowerCopy patch (e.g. only the path) keeps the other fields.
     if (powerCopies) {
       const now = normalizePowerCopies(s.catia.powerCopies)
-      s.catia.powerCopies = normalizePowerCopies({ ...now, ...powerCopies, webFlange: { ...now.webFlange, ...(powerCopies.webFlange ?? {}) } })
+      s.catia.powerCopies = normalizePowerCopies({ ...now, ...powerCopies, webFlange: { ...now.webFlange, ...(powerCopies.webFlange ?? {}) }, web: { ...now.web, ...(powerCopies.web ?? {}) } })
     }
   }
   if (patch.viewer) s.viewer = { ...s.viewer, ...patch.viewer }

@@ -27,8 +27,8 @@ CIMA prepara las entradas (planos, líneas, puntos) y rellena los parámetros; l
 
 | Nº | Nombre de la PowerCopy | Qué crea | Prioridad |
 |---|---|---|---|
-| P1 | `CIMA_WEB_FLANGE` | Web + 1 flange (la que ya tienes) | Hecha: ajustar |
-| P1b | `CIMA_WEB` | Solo el web | Alta |
+| P1 | `CIMA_WEB_FLANGE` | Web + 1 flange | Hecha (en CIMA) |
+| P1b | `CIMA_WEB` | Solo el web | Hecha (en CIMA) |
 | P2 | `CIMA_FLANGE` | Flange sobre un web o flange existente | **Muy alta** |
 | P3 | `CIMA_JOGGLE` | Joggle en un flange | Alta |
 | P4 | `CIMA_ALIGERAMIENTO` | Aligeramiento con pestaña (Flanged Cutout) | Alta |

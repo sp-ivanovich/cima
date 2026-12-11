@@ -93,6 +93,18 @@ function newShapes() {
 // lies in the flange plane and both planes make the expected angle.
 function checkPowerCopyInputs(given) {
   var names = MOCK.pc.inputs;
+  if (names.length === 5) {
+    // Web only: a plane and the four lines on it, consecutive lines sharing a corner.
+    var w = given[names[0]];
+    if (!w || !w.eq) { mockProblem('PowerCopy: plane expected for ' + names[0]); return; }
+    for (var j = 1; j <= 4; j++) {
+      var ln = given[names[j]];
+      if (!ln || !ln.a || !ln.b) { mockProblem('PowerCopy: line expected for ' + names[j]); continue; }
+      var dd = function (e, p) { return Math.abs(e[0] * p[0] + e[1] * p[1] + e[2] * p[2] - e[3]); };
+      if (dd(w.eq, ln.a) > 1e-6 || dd(w.eq, ln.b) > 1e-6) mockProblem('PowerCopy: line ' + names[j] + ' is not in the web plane');
+    }
+    return;
+  }
   if (names.length !== 6) return;
   var wp = given[names[0]], fp = given[names[5]];
   if (!wp || !wp.eq || !fp || !fp.eq) { mockProblem('PowerCopy: planes expected for ' + names[0] + ' and ' + names[5]); return; }
@@ -162,7 +174,7 @@ function newInstanceFactory(part) {
     var body = part.MainBody;
     if (pcFlag('newBody')) body = part.Bodies.__add('Body.' + (part.Bodies.Count + 1));
     body.Shapes.__add(obj({ Name: 'Web.' + MOCK.sm.instances }));
-    body.Shapes.__add(obj({ Name: 'Surfacic Flange.' + MOCK.sm.instances }));
+    if (MOCK.pc.inputs.length !== 5) body.Shapes.__add(obj({ Name: 'Surfacic Flange.' + MOCK.sm.instances }));
     MOCK.volume += MOCK.pc.volume || 0;
     return obj({ Name: MOCK.pc.name });
   };

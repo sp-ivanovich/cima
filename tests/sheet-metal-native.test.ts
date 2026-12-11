@@ -341,7 +341,7 @@ describe('sheet metal in the kernel', () => {
 // Settings and route
 // ---------------------------------------------------------------------------
 
-const PC: SheetMetalPowerCopies = { path: 'C:\\PowerCopies\\CHAPA_ALMA_ALA.CATPart', webFlange: { ...DEFAULT_POWERCOPIES.webFlange, heightParam: 'Altura' } }
+const PC: SheetMetalPowerCopies = { path: 'C:\\PowerCopies\\CHAPA_ALMA_ALA.CATPart', webFlange: { ...DEFAULT_POWERCOPIES.webFlange, heightParam: 'Altura' }, web: DEFAULT_POWERCOPIES.web }
 const ASD = 'C:\\Modelos\\PROG_ASD_PART.CATPart'
 const opts = (o: Partial<CatiaScriptOptions> = {}): CatiaScriptOptions => ({
   target: 'v5',
@@ -358,21 +358,25 @@ describe('PowerCopy settings and route', () => {
   it('defaults to the names of the first PowerCopy and migrates old settings', () => {
     expect(DEFAULT_SETTINGS.catia.powerCopies.webFlange).toMatchObject({
       name: 'PowerCopy.1',
-      webPlane: 'Plane.1',
-      flangeEdge: 'Line.2',
-      oppositeEdge: 'Line.3',
-      sideEdge1: 'Line.1',
-      sideEdge2: 'Line.4',
-      flangePlane: 'Plane.2',
-      heightParam: '',
+      webPlane: 'PLANO_WEB',
+      flangeEdge: 'BORDE_FLANGE',
+      oppositeEdge: 'BORDE_OPUESTO',
+      sideEdge1: 'LATERAL_1',
+      sideEdge2: 'LATERAL_2',
+      flangePlane: 'PLANO_FLANGE',
+      heightParam: 'ALTURA_FLANGE',
       angleParam: '',
     })
+    expect(DEFAULT_SETTINGS.catia.powerCopies.web).toMatchObject({ path: '', name: 'PowerCopy.1', webPlane: 'PLANO_WEB', edge1: 'BORDE_1', edge4: 'BORDE_4' })
+    // Settings saved with the first input names (Plane.1, Line.2...) take the published names.
+    const legacy = migrateSettings({ catia: { powerCopies: { path: 'C:\\pc.CATPart', webFlange: { name: 'PowerCopy.1', webPlane: 'Plane.1', flangeEdge: 'Line.2', oppositeEdge: 'Line.3', sideEdge1: 'Line.1', sideEdge2: 'Line.4', flangePlane: 'Plane.2', heightParam: '' } } } })
+    expect(legacy.catia.powerCopies.webFlange).toMatchObject({ webPlane: 'PLANO_WEB', flangeEdge: 'BORDE_FLANGE', heightParam: 'ALTURA_FLANGE' })
     // Settings written before the PowerCopies existed, or with a partial object.
     const old = migrateSettings({ catia: { target: 'v5', saveDirectory: 'C:\\x' } })
     expect(old.catia.saveDirectory).toBe('C:\\x')
     expect(old.catia.powerCopies).toEqual(DEFAULT_POWERCOPIES)
     const partial = migrateSettings({ catia: { powerCopies: { path: 'C:\\pc.CATPart', webFlange: { name: 'PC2', heightParam: ' Altura ' } } } })
-    expect(partial.catia.powerCopies.webFlange).toMatchObject({ name: 'PC2', heightParam: 'Altura', webPlane: 'Plane.1' })
+    expect(partial.catia.powerCopies.webFlange).toMatchObject({ name: 'PC2', heightParam: 'Altura', webPlane: 'PLANO_WEB' })
     expect(normalizePowerCopies(null)).toEqual(DEFAULT_POWERCOPIES)
     // A patch changes only what it carries.
     const { settings } = applySettingsPatch(partial, { catia: { powerCopies: { webFlange: { angleParam: 'Angulo' } } } })
@@ -387,7 +391,12 @@ describe('PowerCopy settings and route', () => {
     expect(sheetMetalRoute(part, opts({ powerCopies: undefined }))!.reason).toMatch(/sin configurar \(Ajustes › CATIA\)/)
     expect(sheetMetalRoute(part, opts({ powerCopies: { ...PC, webFlange: { ...PC.webFlange, flangePlane: '' } } }))!.reason).toMatch(/falta: Plano del ala/)
     expect(sheetMetalRoute(sheet(RECT, [{ edge: 1, height: 30 }, { edge: 3, height: 30 }]).parts[0]!, opts())!.reason).toMatch(/tiene 2 alas/)
-    expect(sheetMetalRoute(sheet(RECT, []).parts[0]!, opts())!.reason).toMatch(/Alma sin alas/)
+    // A web without flanges: the "web only" PowerCopy, in its own CATPart or in the same one.
+    const web = sheet(RECT, []).parts[0]!
+    expect(sheetMetalRoute(web, opts())).toMatchObject({ native: true, reason: expect.stringMatching(/Alma con la PowerCopy.*CHAPA_ALMA_ALA/) })
+    expect(sheetMetalRoute(web, opts({ powerCopies: { ...PC, web: { ...PC.web, path: 'C:\\pc\\ALMA.CATPart' } } }))!.reason).toMatch(/ALMA\.CATPart/)
+    expect(sheetMetalRoute(web, opts({ powerCopies: { ...PC, web: { ...PC.web, edge3: '' } } }))!.reason).toMatch(/«Alma» incompleta.*Borde 3/)
+    expect(sheetMetalRoute(web, opts({ powerCopies: { ...PC, path: '' } }))!.reason).toMatch(/sin configurar/)
   })
 })
 
@@ -438,7 +447,7 @@ function runWithMock(name: string, vbs: string, before = '') {
 
 /** Thickness table of the mock start model: standard, thickness, minimum and default bend radius. */
 const TABLE = 'CHAPA-D010,1,1.5,2;CHAPA-D020,2,3,3;CHAPA-D030,3,4.5,4.5'
-const INPUTS = 'Plane.1|Line.2|Line.1|Line.3|Line.4|Plane.2'
+const INPUTS = 'PLANO_WEB|BORDE_FLANGE|LATERAL_1|BORDE_OPUESTO|LATERAL_2|PLANO_FLANGE'
 const VOLUME = 9000 + 400 * Math.PI + 5000
 const asdStart = (headerRow = 0, underSmp = false) => `MockAsdStart "${TABLE}", ${headerRow}, ${underSmp ? 'True' : 'False'}\r\n`
 const powerCopy = (params = 'Altura', flags = '', angleDeg = 90, volume = VOLUME) => `MockPowerCopy "PowerCopy.1", "${INPUTS}", "${params}", "${flags}", ${angleDeg}, ${volume}\r\n`
@@ -463,13 +472,13 @@ describe.skipIf(!isWin)('CATIA: web + flange through the PowerCopy (mock)', () =
     expect(vbs).toContain('Set l1 = CimaSmLine(hb, "CIMA_Alma_Borde_Ala", 50, -5, 0, 50, 105, 0)')
     expect(vbs).toContain('Set pf = CimaSmPlane(hb, "CIMA_Ala_Plano", -1, 0, 0, -50)')
     expect(vbs).toContain(
-      'If CimaSmInstantiate("C:\\PowerCopies\\CHAPA_ALMA_ALA.CATPart", "PowerCopy.1", Array("Plane.1", "Line.2", "Line.1", "Line.3", "Line.4", "Plane.2"), Array(pw, l1, l0, l3, l2, pf), Array("Altura"), Array("30mm")) Then',
+      'If CimaSmInstantiate("C:\\PowerCopies\\CHAPA_ALMA_ALA.CATPart", "PowerCopy.1", Array("PLANO_WEB", "BORDE_FLANGE", "LATERAL_1", "BORDE_OPUESTO", "LATERAL_2", "PLANO_FLANGE"), Array(pw, l1, l0, l3, l2, pf), Array("Altura"), Array("30mm")) Then',
     )
     const { report, out, logs, feature } = runWithMock('native', vbs, asdStart() + powerCopy())
     expect(report.problems, out).toEqual([])
     expect(logs('error'), out).toEqual([])
     expect(report.sm.calls).toBe('BeginInstanceFactory|BeginInstantiate|Instantiate|EndInstantiate|EndInstanceFactory')
-    expect(report.sm.puts).toBe('Plane.1=CIMA_Alma_Plano|Line.2=CIMA_Alma_Borde_Ala|Line.1=CIMA_Alma_Lateral_1|Line.3=CIMA_Alma_Borde_Opuesto|Line.4=CIMA_Alma_Lateral_2|Plane.2=CIMA_Ala_Plano')
+    expect(report.sm.puts).toBe('PLANO_WEB=CIMA_Alma_Plano|BORDE_FLANGE=CIMA_Alma_Borde_Ala|LATERAL_1=CIMA_Alma_Lateral_1|BORDE_OPUESTO=CIMA_Alma_Borde_Opuesto|LATERAL_2=CIMA_Alma_Lateral_2|PLANO_FLANGE=CIMA_Ala_Plano')
     expect(report.sm.values).toBe('Altura=30mm')
     expect(report.sm.instances).toBe(1)
     // Standard CHAPA-D020 is the second row of the table: configuration 2, thickness 2.
@@ -487,7 +496,7 @@ describe.skipIf(!isWin)('CATIA: web + flange through the PowerCopy (mock)', () =
     expect(report.features).toBe(2)
     expect(logs('info').join('\n')).toMatch(/configuracion 2 \(CHAPA-D020\): espesor 2 mm comprobado/)
     expect(logs('info').join('\n')).toMatch(/volumen en CATIA 15256[.,]6 mm3, en CIMA 15256[.,]6 mm3 \(coinciden\)/)
-    expect(logs('info').join('\n')).toMatch(/PutInputData "Line\.2" <- CIMA_Alma_Borde_Ala \(objeto\)/)
+    expect(logs('info').join('\n')).toMatch(/PutInputData "BORDE_FLANGE" <- CIMA_Alma_Borde_Ala \(objeto\)/)
   })
 
   it('falls back to a reference when PutInputData refuses the object', () => {
@@ -517,11 +526,11 @@ describe.skipIf(!isWin)('CATIA: web + flange through the PowerCopy (mock)', () =
     const { report, out, logs, feature } = runWithMock(
       'native-badinput',
       generateScript({ model: angle({}, WITH_HOLES), overrides: {}, options: opts() }),
-      asdStart() + powerCopy('Altura', 'failInput=Line.3'),
+      asdStart() + powerCopy('Altura', 'failInput=BORDE_OPUESTO'),
     )
     expect(report.problems, out).toEqual([])
     const errors = logs('error').join('\n')
-    expect(errors).toMatch(/PutInputData "Line\.3" <- CIMA_Alma_Borde_Opuesto: con el objeto Input Line\.3 is not an input of the reference/)
+    expect(errors).toMatch(/PutInputData "BORDE_OPUESTO" <- CIMA_Alma_Borde_Opuesto: con el objeto Input BORDE_OPUESTO is not an input of the reference/)
     expect(errors).toMatch(/no se ha instanciado; el alma y el ala se construyen como s.lido de Part Design/)
     // The instantiation was closed properly and nothing was instantiated.
     expect(report.sm.calls).toBe('BeginInstanceFactory|BeginInstantiate|EndInstantiate|EndInstanceFactory')
@@ -610,6 +619,20 @@ describe.skipIf(!isWin)('CATIA: web + flange through the PowerCopy (mock)', () =
     const inv = generateScript({ model: angle(), overrides: {}, options: opts({ powerCopies: { ...PC, webFlange: { ...PC.webFlange, invertWebPlane: true, invertFlangePlane: true } } }) })
     expect(inv).toContain('Set pw = CimaSmPlane(hb, "CIMA_Alma_Plano", 0, 0, -1, 0)')
     expect(inv).toContain('Set pf = CimaSmPlane(hb, "CIMA_Ala_Plano", 1, 0, 0, 50)')
+  })
+
+  it('web without flanges through the "web only" PowerCopy, from its own CATPart', () => {
+    const pc = { ...PC, web: { ...PC.web, path: 'C:\\PowerCopies\\ALMA.CATPart' } }
+    const vbs = generateScript({ model: sheet(RECT, []), overrides: {}, options: opts({ powerCopies: pc }) })
+    expect(vbs).toContain('If CimaSmInstantiate("C:\\PowerCopies\\ALMA.CATPart", "PowerCopy.1", Array("PLANO_WEB", "BORDE_1", "BORDE_2", "BORDE_3", "BORDE_4"), Array(pw, l0, l1, l2, l3), Array(), Array()) Then')
+    const { report, out, logs, feature } = runWithMock('native-web', vbs, asdStart() + 'MockPowerCopy "PowerCopy.1", "PLANO_WEB|BORDE_1|BORDE_2|BORDE_3|BORDE_4", "", "", 90, 10000\r\n')
+    expect(report.problems, out).toEqual([])
+    expect(logs('error'), out).toEqual([])
+    expect(report.sm.puts).toBe('PLANO_WEB=CIMA_Alma_Plano|BORDE_1=CIMA_Alma_Borde_1|BORDE_2=CIMA_Alma_Borde_2|BORDE_3=CIMA_Alma_Borde_3|BORDE_4=CIMA_Alma_Borde_4')
+    expect(report.sm.instances).toBe(1)
+    expect(report.features).toBe(0)
+    expect(feature('web')).toMatchObject({ status: 'ok', msg: expect.stringContaining('Web.1') })
+    expect(logs('info').join('\n')).toMatch(/volumen en CATIA 10000 mm3, en CIMA 10000 mm3 \(coinciden\)/)
   })
 
   it('Part Design when the route is not native: 3DEXPERIENCE, no PowerCopy, two flanges; trims of a skewed end', () => {

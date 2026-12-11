@@ -86,11 +86,29 @@ export interface WebFlangePowerCopy {
   invertFlangePlane: boolean
 }
 
+/** The "web only" PowerCopy: a web bounded by four lines on its support plane (no flange). */
+export interface WebOnlyPowerCopy {
+  /** CATPart that holds it ('' = the same CATPart as the web + flange PowerCopy). */
+  path: string
+  /** PowerCopy name in the CATPart, e.g. "PowerCopy.1". */
+  name: string
+  /** Support plane of the web (outer face of the web). */
+  webPlane: string
+  /** Boundary lines in order around the contour: edge i of the web goes to edges[i]. */
+  edge1: string
+  edge2: string
+  edge3: string
+  edge4: string
+  /** Reverse the normal of the web plane (material side, after the first test in CATIA). */
+  invertWebPlane: boolean
+}
+
 /** PowerCopies of sheet metal (Aerospace Sheet Metal) available to CIMA. */
 export interface SheetMetalPowerCopies {
-  /** CATPart that holds the PowerCopies ('' = not configured). */
+  /** CATPart that holds the web + flange PowerCopy ('' = not configured). */
   path: string
   webFlange: WebFlangePowerCopy
+  web: WebOnlyPowerCopy
 }
 
 /** Existing CATIA part that receives the changes of a model with base "reference". */
